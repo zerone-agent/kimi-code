@@ -134,7 +134,7 @@ describe('loop holds and quiesceAndClose', () => {
         return done('reply');
       }),
       executor,
-      input: { inbox: { normal: [createUserMessage('queued-normal', { promptId: 'p_normal' })] } },
+      input: { inbox: { commands: [{ kind: 'prompt', message: createUserMessage('queued-normal', { promptId: 'p_normal' }) }] } },
     });
     try {
       await loop.waitForIdle();
@@ -392,7 +392,7 @@ describe('loop holds and quiesceAndClose', () => {
     expect(loop.state.messages.map((message) => extractText(message))).toEqual([
       '<system-reminder>close-note</system-reminder>',
     ]);
-    expect(loop.state.inbox.normal).toHaveLength(0);
+    expect(loop.state.inbox.commands).toHaveLength(0);
     expect(loop.state.inbox.notify).toHaveLength(0);
     expect(loop.submit(createUserMessage('after close'))).toBeUndefined();
   });

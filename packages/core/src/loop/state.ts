@@ -1,13 +1,15 @@
 import { annotateBundledSkillParts, type UserPromptOrigin } from '#/llm/origin';
 import type { Message, ToolCall, ToolMessage, UserMessage } from '#/llm/message';
 import type { LoopHoldKind } from './contract/hold';
-import type { Inbox } from './contract/inbox';
+import type { Inbox, LoopHostCommand } from './contract/inbox';
 import type { LoopProfile } from './contract/profile';
 import type { LoopRecordState } from './record';
 import type { TurnState } from './turn';
 import type { LiveTool } from './live';
 
-export type LoopTurn = Pick<TurnState, 'id' | 'trigger' | 'step' | 'bypassMaxSteps'>;
+export type LoopTurn = Pick<TurnState, 'id' | 'trigger' | 'step' | 'bypassMaxSteps'> & {
+  readonly starting?: boolean;
+};
 
 export type LoopToolCall = Pick<LiveTool, 'toolCall' | 'turnId' | 'detached'>;
 
@@ -15,6 +17,7 @@ export interface LoopState {
   readonly status: 'idle' | 'running' | 'interrupted';
   readonly held: boolean;
   readonly resetting: boolean;
+  readonly activeCommand?: LoopHostCommand;
   readonly hold: LoopHoldKind | undefined;
   readonly gated: boolean;
   readonly quiescing: boolean;

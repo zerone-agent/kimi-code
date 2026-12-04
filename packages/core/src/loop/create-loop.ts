@@ -7,7 +7,7 @@ import type { LoopInput } from './contract/command';
 import type { LoopAck, LoopEmitted } from './contract/emitted';
 import type { LoopGate, LoopHold, LoopHoldKind, QuiesceAndCloseOptions } from './contract/hold';
 import type { LoopHooks } from './contract/hook';
-import type { RemindMessage } from './contract/inbox';
+import type { LoopHostCommand, RemindMessage } from './contract/inbox';
 import type { TurnOutcome } from './contract/outcome';
 import type { FullLoopLlmRequester, LoopLlmRunObserver, LoopRequestRuntime } from './request';
 import type { LoopState } from './state';
@@ -39,6 +39,8 @@ export interface CreateLoopOptions {
   readonly abortGraceMs?: number;
   readonly completionMessage?: ToolCompletionFactory;
   readonly shouldQueueTaskNotification?: (taskId: string) => boolean;
+  readonly runHostCommand?: (command: LoopHostCommand, context: { readonly signal: AbortSignal }) => void | Promise<void>;
+  readonly onHostCommandError?: (error: unknown, command: LoopHostCommand) => void;
   readonly onListenerError?: (error: unknown, event: LoopEmitted) => void;
 }
 
@@ -54,15 +56,36 @@ export interface Loop {
   setContext(messages: Message[], reason?: string): LoopAck<'context.settled' | 'context.rejected'> | undefined;
   setSystemPrompt(systemPrompt: string): LoopAck<'system_prompt.settled'> | undefined;
   /**
-   * Queues a user message at the tail of the normal inbox and emits
+   * Queues a user message at the tail of the command FIFO and emits
    * `prompt.submitted`. Releases the intake hold (`state.held`), so an idle
    * loop with no unsettled detached completions immediately schedules a new
-   * turn; a queued normal message takes priority over queued notify messages.
+   * turn; queued commands take priority over queued non-steer notify messages,
+   * while explicit steers (`sendNow` / `steer`) take priority over the FIFO.
    *
    * Returns `undefined` once the loop is closed and does not accept the
    * message. Throws `TypeError` when `message` is not a user message.
    */
   submit(message: UserMessage): LoopAck<'prompt.submitted'> | undefined;
+  /**
+   * Appends an opaque host command to the command FIFO behind earlier entries.
+   * When the command reaches the head and the loop is schedulable, the loop
+   * enters its `command` state and invokes `CreateLoopOptions.runHostCommand`,
+   * resuming the FIFO once the returned promise settles. Returns `false` when
+   * the loop is closed, no `runHostCommand` is configured, or `command.id`
+   * already exists in the FIFO.
+   */
+  submitCommand(command: LoopHostCommand): boolean;
+  /**
+   * Repositions a queued FIFO entry (`prompt` or host command) ahead of
+   * `beforeCommandId`, or to the tail when omitted. Returns `false` when either
+   * id is absent from the FIFO or the loop is closed.
+   */
+  moveQueued(commandId: string, beforeCommandId?: string): boolean;
+  /**
+   * Subscribes to synchronous mutations of the command FIFO (enqueue, move,
+   * cancel, steer removal, dispatch, restore, or clear).
+   */
+  onDidChangeQueue(listener: () => void): () => void;
   /**
    * Queues a user message at the tail of the notify inbox and emits
    * `prompt.notified`. Releases the intake hold but never interrupts the
@@ -121,7 +144,7 @@ export interface Loop {
    * up queued inbox input. The loop is created held, so input supplied via
    * `CreateLoopOptions.input.inbox` (or parked by `recordNotification`) is
    * not scheduled until `start` or another intake-releasing call. No-op once
-   * the loop is closed.
+   * the loop is closed or while a host command is executing.
    */
   start(): void;
   /**
@@ -151,11 +174,11 @@ export interface Loop {
   continue(options?: { readonly force?: boolean }): void;
   flushReminders(): void;
   /**
-   * Moves the named messages from the normal inbox to the notify inbox and
-   * emits `prompt.steered` with the messages that actually moved (unknown
-   * ids are ignored). When anything moved, releases the intake hold and
-   * interrupts the active turn's in-flight request as {@link Loop.sendNow}
-   * does.
+   * Moves the named prompt entries from the command FIFO to the priority
+   * steer lane ahead of remaining FIFO entries and emits `prompt.steered`
+   * with the messages that actually moved (unknown or non-prompt ids are
+   * ignored). When anything moved, releases the intake hold and interrupts
+   * the active turn's in-flight request as {@link Loop.sendNow} does.
    *
    * Returns `undefined` once the loop is closed. Throws `TypeError` when
    * `promptIds` is not an array of strings.
@@ -163,18 +186,18 @@ export interface Loop {
   steer(promptIds: readonly string[]): LoopAck<'prompt.steered'> | undefined;
   /**
    * Upgrades already-queued messages to immediate delivery: moves the named
-   * messages from the normal inbox to the notify inbox (emitting
+   * prompt entries from the command FIFO to the priority steer lane (emitting
    * `prompt.steered` for the moved ones), releases the intake hold, and
    * interrupts the active turn's in-flight request as {@link Loop.sendNow}
    * does. Validation is all-or-nothing: the call is a no-op when any id is
-   * duplicated or absent from both inboxes.
+   * duplicated or absent from the FIFO and notify lane.
    */
   sendNowQueued(promptIds: readonly string[]): void;
   /**
-   * Removes the queued message(s) carrying `promptId` from both the normal
-   * and the notify inbox and emits `prompt.canceled` (`canceled` reports
-   * whether anything matched). Does not affect a turn that has already
-   * consumed the message, does not release the intake hold, and does not
+   * Removes the queued entry carrying `promptId` (FIFO prompt, host command,
+   * steer, or notify message) and emits `prompt.canceled` (`canceled` reports
+   * whether anything matched). Does not affect a turn or host command that
+   * has already started, does not release the intake hold, and does not
    * interrupt the active turn.
    *
    * Returns `undefined` once the loop is closed. Throws `TypeError` when

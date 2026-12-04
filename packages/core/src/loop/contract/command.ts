@@ -1,5 +1,5 @@
 import type { Message, UserMessage } from '#/llm/message';
-import type { RemindMessage, TurnTrigger } from './inbox';
+import type { LoopQueuedCommand, RemindMessage, TurnTrigger } from './inbox';
 import type { LoopProfile } from './profile';
 
 export interface UnfinishedTurn {
@@ -14,7 +14,7 @@ export interface LoopInput {
   readonly profile?: LoopProfile;
   readonly messages?: readonly Message[];
   readonly inbox?: {
-    readonly normal?: readonly UserMessage[];
+    readonly commands?: readonly LoopQueuedCommand[];
     readonly notify?: readonly UserMessage[];
     readonly remind?: readonly RemindMessage[];
   };
