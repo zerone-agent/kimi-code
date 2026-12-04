@@ -83,7 +83,7 @@ describe('loop.wait', () => {
       submissionState = {
         status: loop.state.status,
         turnId: loop.state.turn?.id,
-        normal: loop.state.inbox.normal.length,
+        commands: loop.state.inbox.commands.length,
       };
     });
     expect(loop.submit(prompt('three'))).toMatchObject({ type: 'prompt.submitted' });
@@ -91,7 +91,7 @@ describe('loop.wait', () => {
     expect(submissionState).toEqual({
       status: 'running',
       turnId: 2,
-      normal: 0,
+      commands: 0,
     });
     expect(loop.state.status).toBe('running');
     await loop.waitForIdle();

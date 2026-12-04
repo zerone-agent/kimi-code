@@ -45,6 +45,7 @@ type PredictionOutcome =
 const ACTIVITY_CANCEL_REASONS = {
   turn_started: 'activity_turn_started',
   turn_ended: 'activity_turn_ended',
+  queue: 'queue',
   background: 'activity_background',
   interaction: 'activity_interaction',
   agent_lifecycle: 'activity_agent_lifecycle',

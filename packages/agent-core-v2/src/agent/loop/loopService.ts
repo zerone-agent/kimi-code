@@ -54,7 +54,9 @@ import {
   type ToolDescription as Tool,
   type UserMessage,
 } from '@moonshot-ai/core/llm/message';
-import { BugIndicatingError, ErrorCodes, Error2, isError2 } from '#/errors';
+import { BugIndicatingError, ErrorCodes, Error2, isError2, toKimiErrorPayload } from '#/errors';
+import { AgentErrorEvent } from '#/agent/mcp/mcpEvents';
+import { canDispatchImmediately, ISessionCommandQueue } from '#/features/commandQueue/commandQueue';
 import { OrderedHookSlot } from '#/hooks';
 import { ContextSpliced } from '#/agent/contextMemory/contextEvents';
 import { newMessageId } from '#/agent/contextMemory/messageId';
@@ -319,6 +321,14 @@ export class AgentLoopService extends Disposable implements IAgentLoopService {
     );
     const loop = createLoop({
       llmObserver: this.observer,
+      runHostCommand: async (command, { signal }) => {
+        const queue = this.instantiation.invokeFunction((accessor) => accessor.get(ISessionCommandQueue));
+        await queue.runHostCommand(this.scopeContext.agentId, command, signal);
+      },
+      onHostCommandError: (error) => {
+        const payload = toKimiErrorPayload(error);
+        void this.dispatcher.dispatch(new AgentErrorEvent({ ...payload, agentId: this.scopeContext.agentId }));
+      },
       shouldQueueTaskNotification: (taskId) => !this.suppressedTaskNotifications.has(taskId),
       completionMessage: (input: ToolCompletionInput) => {
         const handler = this.toolExecutor.handlerForCall(input.toolCall.id);
@@ -394,7 +404,7 @@ export class AgentLoopService extends Disposable implements IAgentLoopService {
     return (
       snapshot.profileBound ||
       (snapshot.input.messages?.length ?? 0) > 0 ||
-      (inbox?.normal?.length ?? 0) > 0 ||
+      (inbox?.commands?.length ?? 0) > 0 ||
       (inbox?.notify?.length ?? 0) > 0 ||
       (inbox?.remind?.length ?? 0) > 0 ||
       (snapshot.input.nextTurnId ?? 0) > 0 ||
@@ -717,7 +727,7 @@ export class AgentLoopService extends Disposable implements IAgentLoopService {
       this.startupGate = undefined;
       for (const completion of completions) loop.recordNotification(completion);
       if (loop.state.status === 'interrupted') loop.resume();
-      else if (loop.state.inbox.normal.length > 0 || loop.state.inbox.notify.length > 0) loop.start();
+      else if (loop.state.inbox.commands.length > 0 || loop.state.inbox.notify.length > 0) loop.start();
       if (initialTools !== undefined) this.journal.settleTools(tools);
       await this.taskReconciliation;
     } finally {
@@ -751,7 +761,7 @@ export class AgentLoopService extends Disposable implements IAgentLoopService {
       }
     }
     for (const completion of completions) loop.recordNotification(completion);
-    if (loop.state.inbox.normal.length > 0 || loop.state.inbox.notify.length > 0) loop.start();
+    if (loop.state.inbox.commands.length > 0 || loop.state.inbox.notify.length > 0) loop.start();
   }
 
   private async restorePendingTaskCompletions(seededMessages?: readonly Message[]): Promise<readonly UserMessage[]> {
@@ -942,9 +952,10 @@ export class AgentLoopService extends Disposable implements IAgentLoopService {
   submit(input: UserMessage): LoopSubmitResult;
   submit(input: UserMessage | PromptPayload): LoopSubmitResult | Promise<PromptLaunchResult | undefined> {
     if ('input' in input) return this.submitClient(input);
-    const { id, entry } = this.admit(input);
+    const queued = !canDispatchImmediately(this.loop);
+    const { id, entry } = this.admit(input, queued);
     this.loop.submit(entry);
-    return { id };
+    return { id, acceptedAs: queued ? 'queue' : 'turn' };
   }
 
   private async submitClient(payload: PromptPayload): Promise<PromptLaunchResult | undefined> {
@@ -952,15 +963,13 @@ export class AgentLoopService extends Disposable implements IAgentLoopService {
     const rejectIfBusy = payload.rejectIfBusy === true;
     const admission = this.beginPromptAdmission(payload.promptId);
     let id: string;
-    let wouldQueue: boolean;
+    let acceptedAs: LoopSubmitResult['acceptedAs'];
     try {
       if (!rejectIfBusy) await this.updatePromptMetadata(text);
-      const status = this.snapshot();
-      wouldQueue = status.state === 'running' || status.paused || status.queue.length > 0;
-      if (rejectIfBusy && wouldQueue) {
+      if (rejectIfBusy && !canDispatchImmediately(this.loop)) {
         throw new Error2(ErrorCodes.TURN_AGENT_BUSY, 'another turn is already in progress');
       }
-      ({ id } = this.submit({
+      ({ id, acceptedAs } = this.submit({
         role: 'user',
         content: [...payload.input],
         attributes: { promptId: payload.promptId, origin: { kind: 'user' } },
@@ -974,19 +983,17 @@ export class AgentLoopService extends Disposable implements IAgentLoopService {
         this.logger.warn('failed to update metadata for an accepted prompt', { error });
       });
     }
-    if (wouldQueue) return undefined;
+    if (acceptedAs === 'queue') return undefined;
     return this.launchResult(id);
   }
 
   async notifyClient(input: LoopNotifyMessage): Promise<SteerResult> {
     this.telemetry.track2('input_steer', { parts: input.content.length });
     await this.updatePromptMetadata(promptMetadataTextFromContentParts(input.content));
-    const status = this.snapshot();
-    const steerable = status.state === 'running';
-    const queued = status.state === 'running' || status.paused || status.queue.length > 0;
-    const { id } = steerable ? this.sendNow(input) : this.submit(input);
+    const steerable = this.loop.state.status === 'running';
+    const { id, acceptedAs } = steerable ? this.sendNow(input) : this.submit(input);
     const initial = this.promptSnapshot(id)!;
-    if (!steerable && queued) {
+    if (acceptedAs === 'queue') {
       return { prompt_id: id, created_at: initial.createdAt, state: 'queued', steered: false };
     }
     const { snapshot, turn } = await this.waitPrompt(id, 'launched-or-completed');
@@ -1023,36 +1030,61 @@ export class AgentLoopService extends Disposable implements IAgentLoopService {
     return turn.id === undefined ? undefined : { turn_id: turn.id };
   }
 
-  private admit(input: UserMessage): { readonly id: string; readonly entry: UserMessage } {
+  private admit(input: UserMessage, queued: boolean): { readonly id: string; readonly entry: UserMessage } {
     if (this.disposing) throw abortError('Agent loop disposed');
     if (this.dispatcher.restorePhase === 'ready') {
       void this.start().catch(() => this.close().catch(() => undefined));
     }
     this.runGate.begin();
-    const snapshot = this.snapshot();
-    return this.prompts.admit(input, snapshot.state === 'running' || snapshot.paused || snapshot.queue.length > 0);
+    return this.prompts.admit(input, queued);
   }
 
   async steer(promptIds: readonly string[]): Promise<void> {
+    await this.steerPending(promptIds, false, (ids) => this.loop.steer(ids));
+  }
+
+  private async steerPending(
+    promptIds: readonly string[],
+    includeNotify: boolean,
+    commit: (promptIds: readonly string[]) => void,
+  ): Promise<void> {
     if (this.disposing) throw abortError('Agent loop disposed');
     if (promptIds.length === 0) throw new Error2(ErrorCodes.REQUEST_INVALID, 'prompt_ids must not be empty');
     const loop = this.loop;
     if (loop.state.turn === undefined) throw new Error2(ErrorCodes.PROMPT_NOT_FOUND, 'no active prompt to steer into');
     const activeTurnId = loop.state.turn.id;
-    const queued = new Map(loop.state.inbox.normal.map((entry) => [entry.attributes?.promptId, entry] as const));
+    const pendingPromptIds = () => {
+      const ids = new Set(
+        loop.state.inbox.commands.flatMap((entry) =>
+          entry.kind === 'prompt' && entry.message.attributes?.promptId !== undefined ? [entry.message.attributes.promptId] : [],
+        ),
+      );
+      if (includeNotify) {
+        for (const message of loop.state.inbox.notify) {
+          if (message.attributes?.promptId !== undefined) ids.add(message.attributes.promptId);
+        }
+      }
+      return ids;
+    };
+    const queued = new Map(
+      loop.state.inbox.commands.flatMap((entry) =>
+        entry.kind === 'prompt' ? [[entry.message.attributes?.promptId, entry.message] as const] : [],
+      ),
+    );
+    const pending = pendingPromptIds();
     const ids = new Set(promptIds);
-    if (ids.size !== promptIds.length || ![...ids].every((id) => queued.has(id))) {
+    if (ids.size !== promptIds.length || ![...ids].every((id) => pending.has(id))) {
       throw new Error2(ErrorCodes.PROMPT_NOT_FOUND, 'one or more prompts are not pending');
     }
     for (const id of ids) {
       const entry = queued.get(id);
       if (entry !== undefined) await this.materializeDaemonRefs(entry);
     }
-    const pending = new Set(loop.state.inbox.normal.map((entry) => entry.attributes?.promptId));
-    if (loop.state.turn?.id !== activeTurnId || ![...ids].every((id) => pending.has(id))) {
+    const remaining = pendingPromptIds();
+    if (loop.state.turn?.id !== activeTurnId || ![...ids].every((id) => remaining.has(id))) {
       throw new Error2(ErrorCodes.PROMPT_NOT_FOUND, 'one or more prompts are no longer pending');
     }
-    loop.steer(promptIds);
+    commit(promptIds);
   }
 
   promptSnapshot(id: string): PromptSnapshot | undefined {
@@ -1134,9 +1166,9 @@ export class AgentLoopService extends Disposable implements IAgentLoopService {
   notify(note?: LoopNotify): LoopNotifyHandle;
   notify(note: LoopNotify | LoopNotifyMessage = {}): LoopSubmitResult | LoopNotifyHandle {
     if ('role' in note) {
-      const { id, entry } = this.admit(note);
+      const { id, entry } = this.admit(note, !canDispatchImmediately(this.loop));
       this.loop.notify(entry);
-      return { id };
+      return { id, acceptedAs: 'queue' };
     }
     if (this.disposing) throw abortError('Agent loop disposed');
     const id = note.message?.id ?? newMessageId();
@@ -1145,7 +1177,7 @@ export class AgentLoopService extends Disposable implements IAgentLoopService {
       origin: note.message?.origin,
       bypassMaxSteps: note.bypassMaxSteps === true,
     });
-    const admitted = this.admit(entry);
+    const admitted = this.admit(entry, !canDispatchImmediately(this.loop));
     this.notifications.register(id, note);
     this.loop.notify(admitted.entry);
     const notifications = this.notifications;
@@ -1162,33 +1194,13 @@ export class AgentLoopService extends Disposable implements IAgentLoopService {
   sendNow(input: LoopNotifyMessage | readonly string[]): LoopSubmitResult | Promise<void> {
     if (Array.isArray(input)) return this.sendNowEntries(input);
     const entry = input as LoopNotifyMessage;
-    const { id, entry: admitted } = this.admit(entry);
+    const { id, entry: admitted } = this.admit(entry, this.loop.state.status === 'running');
     this.loop.sendNow(admitted);
-    return { id };
+    return { id, acceptedAs: 'steer' };
   }
 
   private async sendNowEntries(promptIds: readonly string[]): Promise<void> {
-    if (this.disposing) throw abortError('Agent loop disposed');
-    if (promptIds.length === 0) throw new Error2(ErrorCodes.REQUEST_INVALID, 'prompt_ids must not be empty');
-    const loop = this.loop;
-    if (loop.state.turn === undefined) throw new Error2(ErrorCodes.PROMPT_NOT_FOUND, 'no active prompt to send now');
-    const activeTurnId = loop.state.turn.id;
-    const normal = new Map(loop.state.inbox.normal.map((entry) => [entry.attributes?.promptId, entry] as const));
-    const notify = new Set(loop.state.inbox.notify.map((entry) => entry.attributes?.promptId));
-    const ids = new Set(promptIds);
-    if (ids.size !== promptIds.length || ![...ids].every((id) => normal.has(id) || notify.has(id))) {
-      throw new Error2(ErrorCodes.PROMPT_NOT_FOUND, 'one or more prompts are not pending');
-    }
-    for (const id of ids) {
-      const entry = normal.get(id);
-      if (entry !== undefined) await this.materializeDaemonRefs(entry);
-    }
-    const pendingNormal = new Set(loop.state.inbox.normal.map((entry) => entry.attributes?.promptId));
-    const pendingNotify = new Set(loop.state.inbox.notify.map((entry) => entry.attributes?.promptId));
-    if (loop.state.turn?.id !== activeTurnId || ![...ids].every((id) => pendingNormal.has(id) || pendingNotify.has(id))) {
-      throw new Error2(ErrorCodes.PROMPT_NOT_FOUND, 'one or more prompts are no longer pending');
-    }
-    loop.sendNowQueued(promptIds);
+    await this.steerPending(promptIds, true, (ids) => this.loop.sendNowQueued(ids));
   }
 
   remind(...messages: readonly Message[]): void {
@@ -1209,13 +1221,13 @@ export class AgentLoopService extends Disposable implements IAgentLoopService {
 
   snapshot(): LoopSnapshot {
     const loop = this.loop;
-    const machineQueue = loop.state.inbox.normal;
+    const machineQueue = loop.state.inbox.commands.flatMap((entry) => entry.kind === 'prompt' ? [entry.message] : []);
     const inFlight = this.prompts.pendingEntries().filter(
       (entry) => !machineQueue.some((item) => item.attributes?.promptId === entry.attributes?.promptId),
     );
     const queue = [...machineQueue, ...inFlight];
     const notificationCount = loop.state.inbox.notify.length + loop.state.inbox.remind.length;
-    const paused = loop.state.hold === 'quiescence' || loop.state.quiescing;
+    const paused = loop.state.hold === 'quiescence' || loop.state.quiescing || loop.state.activeCommand !== undefined;
     return this.turns.snapshot(loop, queue, notificationCount, paused, this.hasPendingRequests());
   }
 
@@ -1315,8 +1327,9 @@ export class AgentLoopService extends Disposable implements IAgentLoopService {
     const state = this.loop.state;
     const turnId = state.turn?.id;
     if (turnId !== undefined) return this.prompts.pending(turnId)?.entry.attributes?.promptId;
-    for (const entry of state.inbox.normal) {
-      const promptId = entry.attributes?.promptId;
+    for (const entry of state.inbox.commands) {
+      if (entry.kind !== 'prompt') continue;
+      const promptId = entry.message.attributes?.promptId;
       if (promptId !== undefined) return promptId;
     }
     return undefined;
@@ -1373,7 +1386,7 @@ export class AgentLoopService extends Disposable implements IAgentLoopService {
     }
     this.turns.abort(activeTurnId, cancellation);
     const hasUserContinuation =
-      loop.state.inbox.normal.some((entry) => entry.attributes?.origin?.kind === 'user') ||
+      loop.state.inbox.commands.some((entry) => entry.kind === 'prompt' && entry.message.attributes?.origin?.kind === 'user') ||
       loop.state.inbox.notify.some((entry) => entry.attributes?.origin?.kind === 'user');
     loop.abort(cancellation, {
       continue: options?.continue ?? (!isUserCancellation(cancellation) || hasUserContinuation),
@@ -1385,7 +1398,7 @@ export class AgentLoopService extends Disposable implements IAgentLoopService {
     if (this.disposing) return false;
     if (this.initialized) return this.loop.state.hasPendingWork;
     const inbox = this.loop.state.inbox;
-    return inbox.normal.length > 0 || inbox.notify.length > 0 || (!this.loop.state.held && inbox.remind.length > 0);
+    return inbox.commands.length > 0 || inbox.notify.length > 0 || (!this.loop.state.held && inbox.remind.length > 0);
   }
 
   async settled(): Promise<TurnResult | undefined> {

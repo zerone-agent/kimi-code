@@ -15,6 +15,7 @@ export interface SessionActivityState {
 export type SessionActivityCause =
   | 'turn_started'
   | 'turn_ended'
+  | 'queue'
   | 'background'
   | 'interaction'
   | 'agent_lifecycle';

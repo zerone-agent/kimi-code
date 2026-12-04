@@ -790,7 +790,7 @@ describe('notify turn handoff', () => {
       hooks: [{ point: 'step.starting', hook: (event) => { starting.push(event.turnId) } }],
       input: {
         messages: [prompt('old')],
-        inbox: { normal: [prompt('queued')] },
+        inbox: { commands: [{ kind: 'prompt', message: prompt('queued') }] },
         nextTurnId: 1,
         unfinished: { turnId: 0, trigger: 'normal', step: 1, stepUnfinished: true, appended: true },
       },
@@ -821,7 +821,7 @@ describe('notify turn handoff', () => {
     const ordinary = createLoop({
       requester: requester(say('ordinary')),
       executor: createExecutor({}),
-      input: { inbox: { normal: [prompt('queued')] } },
+      input: { inbox: { commands: [{ kind: 'prompt', message: prompt('queued') }] } },
     });
     ordinary.subscribe((event) => ordinaryEvents.push(event));
     ordinary.notify(prompt('ordinary'));

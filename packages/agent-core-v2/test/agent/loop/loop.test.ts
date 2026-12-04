@@ -1572,7 +1572,7 @@ describe('Agent loop', () => {
         attributes: { promptId: 'queued-first', origin: { kind: 'user' } },
       }).turn;
       const launched = agentLoop.waitPrompt('queued-first', 'launched');
-      expect(agentLoop.loop.state.inbox.normal).toHaveLength(1);
+      expect(agentLoop.loop.state.inbox.commands).toHaveLength(1);
 
       expect(agentLoop.cancel()).toBe(true);
       await expect(launched).resolves.toBeUndefined();

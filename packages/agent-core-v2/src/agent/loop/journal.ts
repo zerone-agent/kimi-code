@@ -205,7 +205,7 @@ export function restoreLoopJournal(records: readonly WireRecord[]): LoopJournalS
       messages: historyFromContextPreservingToolNotes(
         context.map((message) => message.llmTiming === undefined ? message : { ...message, llmTiming: undefined }),
       ),
-      inbox: { normal: [], notify: [], remind: [] },
+      inbox: { commands: [], notify: [], remind: [] },
       nextTurnId: clock.nextTurnId,
     },
   };

@@ -41,7 +41,7 @@ import { emptyUsage, grandTotal, inputTotal, type TokenUsage } from '@moonshot-a
 import { IEventBus } from '#/app/event/eventBus';
 import type { CompactionFailedEvent, CompactionFinishedEvent } from '#/app/telemetry/events';
 import { ITelemetryService } from '#/app/telemetry/telemetry';
-import { ErrorCodes, Error2, fromErrorPayload, isCodedError, isError2, toKimiErrorPayload, unwrapErrorCause } from "#/errors";
+import { BugIndicatingError, ErrorCodes, Error2, fromErrorPayload, isCodedError, isError2, toKimiErrorPayload, unwrapErrorCause } from "#/errors";
 import type { KimiErrorPayload } from "#/_base/errors/serialize";
 import { AgentErrorEvent } from '#/agent/mcp/mcpEvents';
 import { IEventDispatcher } from '#/state/eventDispatcher';
@@ -52,6 +52,7 @@ import {
   IAgentFullCompactionService,
   type FullCompactionInput,
   type FullCompactionTask,
+  type QueuedManualCompactionInput,
 } from './fullCompaction';
 import {
   RuntimeCompactionStrategy,
@@ -342,18 +343,39 @@ export class AgentFullCompactionService extends Service implements IAgentFullCom
   }
 
   begin(input: FullCompactionInput): boolean {
-    if (this._compacting) return false;
+    return this.start(input, false) !== undefined;
+  }
+
+  async runQueued(input: QueuedManualCompactionInput, signal: AbortSignal): Promise<void> {
+    if (signal.aborted) return;
+    const task = this.start({ source: 'manual', instruction: input.instruction }, true);
+    if (task === undefined) return;
+    const onAbort = () => task.abortController.abort();
+    signal.addEventListener('abort', onAbort, { once: true });
+    try {
+      await task.promise;
+    } catch {
+    } finally {
+      signal.removeEventListener('abort', onAbort);
+    }
+  }
+
+  private start(input: FullCompactionInput, fromQueue: boolean): FullCompactionTask | undefined {
+    if (this._compacting) return undefined;
+    if (fromQueue && this.loopService.loop.state.activeCommand === undefined) {
+      throw new BugIndicatingError('Queued manual compaction requires an active loop command');
+    }
     const data: CompactionBeginData = { source: input.source, instruction: input.instruction };
     if (data.source === 'manual') {
       this.runGate.begin();
     }
-    if (!this.reserveCompactionSlot(data.source)) return false;
+    if (!this.reserveCompactionSlot(data.source)) return undefined;
 
-    const tokenCount = this.validateCompactionStart(data.source);
-    const quiescence = data.source === 'manual'
+    const tokenCount = this.validateCompactionStart(data.source, fromQueue);
+    const quiescence = data.source === 'manual' && !fromQueue
       ? this.loopService.tryAcquireHold('quiescence')
       : undefined;
-    if (data.source === 'manual' && quiescence === undefined) {
+    if (data.source === 'manual' && !fromQueue && quiescence === undefined) {
       throw new Error2(
         ErrorCodes.COMPACTION_UNABLE,
         'Cannot compact while a turn is active or another context change is running. Wait for it to finish, then retry.',
@@ -378,7 +400,7 @@ export class AgentFullCompactionService extends Service implements IAgentFullCom
       );
       void this.compactionWorker(active.task, data).then(active.resolve, active.reject);
       void active.task.promise.catch(() => undefined);
-      return true;
+      return active.task;
     } catch (error) {
       quiescence?.dispose();
       throw error;
@@ -394,12 +416,15 @@ export class AgentFullCompactionService extends Service implements IAgentFullCom
     return this.compactionCountInTurn <= this.strategy.maxCompactionPerTurn;
   }
 
-  private validateCompactionStart(source: CompactionBeginData['source']): number {
+  private validateCompactionStart(source: CompactionBeginData['source'], fromQueue = false): number {
     const history = this.loopService.rawHistory();
     if (history.length === 0) {
       throw new Error2(ErrorCodes.COMPACTION_UNABLE, 'No messages to compact in current history.');
     }
-    if (source === 'manual' && this.loopService.snapshot().state !== 'idle') {
+    const turnActive = fromQueue
+      ? this.loopService.loop.state.status === 'running'
+      : this.loopService.snapshot().state !== 'idle';
+    if (source === 'manual' && turnActive) {
       throw new Error2(
         ErrorCodes.COMPACTION_UNABLE,
         'Cannot compact while a turn is active. Wait for it to finish, then retry.',

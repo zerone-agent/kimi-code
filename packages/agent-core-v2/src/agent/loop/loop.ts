@@ -172,6 +172,7 @@ export interface Turn {
 
 export interface LoopSubmitResult {
   readonly id: string;
+  readonly acceptedAs: 'turn' | 'steer' | 'queue';
 }
 
 export interface LoopCancelTarget {

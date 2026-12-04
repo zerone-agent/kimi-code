@@ -203,8 +203,7 @@ export class AgentSkillService extends Disposable implements IAgentSkillService 
       for (const activation of prepared) {
         void this.recordActivation(activation.origin);
       }
-      const status = this.loop.snapshot();
-      const steerable = input.steerIfActive === true && status.state === 'running';
+      const steerable = input.steerIfActive === true && this.loop.loop.state.status === 'running';
       const submission = {
         role: 'user' as const,
         content: [...prepared.map((activation) => activation.part), ...input.input],
@@ -218,13 +217,13 @@ export class AgentSkillService extends Disposable implements IAgentSkillService 
           } as PromptOrigin,
         },
       };
-      const { id } = steerable ? this.loop.sendNow(submission) : this.loop.submit(submission);
+      const { id, acceptedAs } = steerable ? this.loop.sendNow(submission) : this.loop.submit(submission);
       if (admission.cancellation !== undefined) this.loop.cancel({ promptId: id }, admission.cancellation);
       return {
         id,
         prepared,
         steerable,
-        queued: !steerable && (status.state === 'running' || status.paused || status.queue.length > 0),
+        queued: acceptedAs === 'queue',
       };
     } finally {
       admission.dispose();
