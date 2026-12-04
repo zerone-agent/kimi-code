@@ -46,6 +46,8 @@ import type {
   WorkspaceUpdate,
 } from '@moonshot-ai/kap-server/protocol/workspace';
 
+import { randomUUID } from 'node:crypto';
+
 import { unwrap } from './envelope.js';
 import { fetchWithReport, recordReportEvent } from './report.js';
 
@@ -300,8 +302,10 @@ export class HttpClient {
   listPrompts(sid: string): Promise<PromptListResponse> {
     return this.request('GET', `/sessions/${encodeURIComponent(sid)}/prompts`, undefined);
   }
-  submitPrompt(sid: string, body: PromptSubmission): Promise<PromptSubmitResult> {
-    return this.request('POST', `/sessions/${encodeURIComponent(sid)}/prompts`, body);
+  submitPrompt(sid: string, body: PromptSubmission & { prompt_id?: string }): Promise<PromptSubmitResult> {
+    const { prompt_id, ...rest } = body;
+    const promptId = prompt_id ?? `prompt_${randomUUID()}`;
+    return this.request('PUT', `/sessions/${encodeURIComponent(sid)}/prompts/${encodeURIComponent(promptId)}`, rest);
   }
   steerPrompts(sid: string, promptIds: readonly string[]): Promise<PromptSteerResult> {
     return this.request(

@@ -143,6 +143,10 @@ export interface PostRouteHost {
   post: RouteMethod<{ id: string; body: unknown; params: unknown; headers: Record<string, unknown> }>;
 }
 
+export interface PutRouteHost {
+  put: RouteMethod<{ id: string; body: unknown; params: unknown; headers: Record<string, unknown> }>;
+}
+
 export interface PatchRouteHost {
   patch: RouteMethod<{ id: string; body: unknown; params: unknown }>;
 }

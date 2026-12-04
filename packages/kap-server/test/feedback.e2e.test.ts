@@ -1452,7 +1452,7 @@ default_model = "alternate"
   it('rates the selected historical turn, updates that rating, and uploads a session without diagnostics', async () => {
     const { data: session } = await request<{ id: string }>('POST', '/sessions', { metadata: { cwd: home } });
     async function replyTo(text: string, count: number, model: 'stub' | 'alternate'): Promise<{ turnId: string; replyId: string }> {
-      const prompt = await request('POST', `/sessions/${session.id}/prompts`, {
+      const prompt = await request('PUT', `/sessions/${session.id}/prompts/p_${count}`, {
         content: [{ type: 'text', text }], model, permission_mode: 'yolo',
       });
       expect(prompt.code).toBe(0);
@@ -1559,7 +1559,7 @@ default_model = "alternate"
       withRequestId(`${prefix}-final`, say('The review is complete.')),
     );
     managed.script(withRequestId(`${prefix}-helper`, say('The helper reviewed the example.')));
-    const prompt = await request('POST', `/sessions/${session.id}/prompts`, {
+    const prompt = await request('PUT', `/sessions/${session.id}/prompts/p_${prefix}_review`, {
       content: [{ type: 'text', text: 'Review with a helper.' }], model: 'stub', permission_mode: 'yolo',
     });
     expect(prompt.code).toBe(0);
@@ -1626,7 +1626,7 @@ default_model = "alternate"
     const result = model.hold('background-result');
     try {
       const base = `/sessions/${session.id}`;
-      await request('POST', `${base}/prompts`, { content: [{ type: 'text', text: 'Start a background helper.' }], permission_mode: 'yolo' });
+      await request('PUT', `${base}/prompts/p_bg_helper`, { content: [{ type: 'text', text: 'Start a background helper.' }], permission_mode: 'yolo' });
       const first = await completedTurn(session.id, 'The helper is running.');
       await result.reached();
       const rate = async (turnId: string) => {
@@ -1639,7 +1639,7 @@ default_model = "alternate"
         request_id: 'background-running',
         participating_models: [{ ...main, step: 1 }, { role: 'subagent', model_id: 'different-model', is_kfc: true }, { ...main, step: 2 }],
       } });
-      await request('POST', `${base}/prompts`, { content: [{ type: 'text', text: 'A separate question.' }], permission_mode: 'yolo' });
+      await request('PUT', `${base}/prompts/p_bg_separate`, { content: [{ type: 'text', text: 'A separate question.' }], permission_mode: 'yolo' });
       const next = await completedTurn(session.id, 'A separate reply.');
       expect(await rate(next.turn_id)).toMatchObject({ info: { request_id: 'separate-reply', participating_models: [{ ...main, step: 1 }] } });
     } finally {

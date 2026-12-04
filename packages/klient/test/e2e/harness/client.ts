@@ -213,7 +213,7 @@ export class DaemonClient {
   }
   submitPromptStateful(
     sid: string,
-    body: PromptSubmission,
+    body: PromptSubmission & { prompt_id?: string },
   ): Promise<PromptSubmitResult> {
     return this.http.submitPrompt(sid, body);
   }
@@ -372,7 +372,7 @@ export class DaemonClient {
 
   async submitAndWaitStateful(
     sid: string,
-    body: PromptSubmission,
+    body: PromptSubmission & { prompt_id?: string },
     opts: SubmitAndWaitOptions = {},
   ): Promise<SubmitAndWaitResult> {
     const { result, finalFrame } = await this.runUntilIdle(

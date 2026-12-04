@@ -33,6 +33,7 @@ import { sessionsContract } from './global/sessions.js';
 import { workspacesContract } from './global/workspaces.js';
 import { sessionApprovalContract } from './session/approval.js';
 import { sessionActivityViewContract } from './session/activity.js';
+import { sessionCommandQueueContract } from './session/commandQueue.js';
 import { sessionInteractionContract } from './session/interaction.js';
 import { sessionManagerContract } from './session/lifecycle.js';
 import { sessionMetadataContract } from './session/metadata.js';
@@ -68,6 +69,7 @@ export const globalContract: KlientContract = {
   sessionSkillCatalog: sessionSkillCatalogContract,
   sessionTitleService: sessionTitleContract,
   sessionActivityView: sessionActivityViewContract,
+  sessionCommandQueue: sessionCommandQueueContract,
   agentSkillService: agentSkillContract,
   agentLoopService: agentLoopContract,
   agentPermissionModeService: agentPermissionModeContract,

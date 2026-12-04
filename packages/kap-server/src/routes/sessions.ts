@@ -20,6 +20,7 @@ import {
   ISessionTitleService,
   IEventService,
   SessionCreated,
+  ISessionCommandQueue,
   ISessionManager,
   patchSessionMetadata,
   IHostFileSystem,
@@ -903,20 +904,19 @@ async function compactSessionAction(
   ctx: SessionActionCtx<z.infer<typeof compactSessionRequestSchema>>,
 ): Promise<void> {
   const { core, req, reply, id, body } = ctx;
-  await reloadOnStale(core.accessor, id, async () => {
-    const agent = await resolveMainAgent(core, id);
-    const started = agent.accessor
-      .get(IAgentFullCompactionService)
-      .begin({ source: 'manual', instruction: normalizeOptional(body.instruction) });
-    if (!started) {
-      throw new Error2(
-        ErrorCodes.COMPACTION_UNABLE,
-        'A compaction is already running. Wait for it to finish, then retry.',
-      );
+  const ack = await reloadOnStale(core.accessor, id, async () => {
+    const session = await resumeSessionById(core.accessor, id);
+    if (session === undefined) {
+      throw new Error2(ErrorCodes.SESSION_NOT_FOUND, `session ${id} does not exist`);
     }
+    await ensureMainAgent(session);
+    return session.accessor.get(ISessionCommandQueue).submitCompact({
+      agentId: MAIN_AGENT_ID,
+      instruction: normalizeOptional(body.instruction),
+    });
   });
-  requestLog(req)?.info({ session_id: id, action: 'compact' }, 'session action completed');
-  reply.send(okEnvelope({}, req.id));
+  requestLog(req)?.info({ session_id: id, action: 'compact', accepted_as: ack.acceptedAs }, 'session action completed');
+  reply.send(okEnvelope({ accepted_as: ack.acceptedAs, prompt_id: ack.commandId }, req.id));
 }
 
 async function undoSessionAction(
@@ -1239,10 +1239,18 @@ async function reloadSessionAction(ctx: SessionActionCtx): Promise<void> {
   const indexEntry =
     live === undefined ? await core.accessor.get(ISessionIndex).get(id) : undefined;
   if (live !== undefined) {
+    const commandQueue = live.accessor.get(ISessionCommandQueue);
     const agentLifecycle = live.accessor.get(IAgentLifecycleService);
     for (const agent of agentLifecycle.list()) {
       const agentHandle = agentLifecycle.handleOf(agent.agentId);
       if (agentHandle === undefined) continue;
+      if (!commandQueue.isIdle(agent.agentId)) {
+        throw new Error2(
+          ErrorCodes.SESSION_BUSY,
+          `Session "${id}" cannot be reloaded while commands are queued or running`,
+          { details: { sessionId: id } },
+        );
+      }
       if (agentHandle.accessor.get(IAgentLoopService).snapshot().state === 'running') {
         throw new Error2(
           ErrorCodes.SESSION_BUSY,

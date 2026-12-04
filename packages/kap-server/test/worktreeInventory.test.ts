@@ -30,7 +30,7 @@ interface Deletion {
 
 describe('server-v2 worktree inventory', () => {
   const fixture = useWorktreeServer('worktree-inventory');
-  const { post, get, createRepo, addRemote, project, settledWorktree, forceRunning, stored, sessionEvents } =
+  const { post, put, get, createRepo, addRemote, project, settledWorktree, forceRunning, stored, sessionEvents } =
     fixture;
 
   async function listWorktrees(query = ''): Promise<{ items: WorktreeWire[]; total_size_bytes?: number }> {
@@ -244,7 +244,7 @@ describe('server-v2 worktree inventory', () => {
 
     const removal = post('/worktrees:remove', { path });
     await started.promise;
-    const prompt = await post(`/sessions/${session.id}/prompts`, { content: [{ type: 'text', text: 'hello' }] });
+    const prompt = await put(`/sessions/${session.id}/prompts/p_inv`, { content: [{ type: 'text', text: 'hello' }] });
     held.resolve();
 
     expect(prompt.code).toBe(ErrorCode.SESSION_BUSY);

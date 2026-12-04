@@ -149,6 +149,10 @@ export function useWorktreeServer(name: string, options: { extraConfig?: string 
     return request<T>('POST', path, body);
   }
 
+  function put<T>(path: string, body?: unknown): Promise<Envelope<T>> {
+    return request<T>('PUT', path, body);
+  }
+
   function get<T>(path: string): Promise<Envelope<T>> {
     return request<T>('GET', path);
   }
@@ -320,6 +324,8 @@ export function useWorktreeServer(name: string, options: { extraConfig?: string 
     },
     request,
     post,
+
+    put,
     get,
     createRepo,
     addRemote,

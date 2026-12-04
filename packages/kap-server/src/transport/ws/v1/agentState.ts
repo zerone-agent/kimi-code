@@ -11,6 +11,7 @@ import {
   missingConfiguredModelAlias,
   planKey,
   type IAgentScopeHandle,
+  type PromptOrigin,
   type ServiceIdentifier,
 } from '@moonshot-ai/agent-core-v2';
 
@@ -18,9 +19,11 @@ import type {
   AgentState,
   ContextState,
   GoalState,
+  QueuedInput,
   TodoItemState,
 } from '../../../protocol/ws-agent';
 import { readLegacyStatus } from '../../../services/legacyStatus/legacyStatus';
+import { projectPromptContentParts } from '../../../services/messages/messageProjection';
 
 interface ProfileSnapshot {
   readonly key: string;
@@ -88,6 +91,49 @@ export function readGoalState(handle: IAgentScopeHandle): GoalState | undefined 
 export function readTodoItems(handle: IAgentScopeHandle): TodoItemState[] {
   const todos = optionalService(handle, IAgentTodoService)?.get() ?? [];
   return todos.map((todo) => ({ title: todo.title, status: todo.status }));
+}
+
+export function readQueueItems(handle: IAgentScopeHandle): QueuedInput[] {
+  const loop = optionalService(handle, IAgentLoopService)?.loop;
+  if (loop === undefined) return [];
+  return loop.state.inbox.commands.flatMap((entry): QueuedInput[] => {
+    if (entry.kind === 'host') {
+      const payload = entry.command.payload as { readonly instruction?: unknown } | undefined;
+      const instruction = text(typeof payload?.instruction === 'string' ? payload.instruction : undefined);
+      return [{
+        command_id: entry.command.id,
+        prompt_id: entry.command.id,
+        kind: 'compact',
+        user_message_id: entry.command.id,
+        content: [{ type: 'text', text: instruction === undefined ? '/compact' : `/compact ${instruction}` }],
+        ...(instruction === undefined ? {} : { instruction }),
+        created_at: entry.command.createdAt ?? new Date().toISOString(),
+      }];
+    }
+    const message = entry.message;
+    const promptId = text(message.attributes?.promptId);
+    if (promptId === undefined) return [];
+    const origin = message.attributes?.origin as PromptOrigin | undefined;
+    const user = origin?.kind === 'user' ? origin : undefined;
+    const skills = user?.skillActivations?.map((activation) => ({
+      name: activation.skillName,
+      ...(activation.skillPath === undefined ? {} : { path: activation.skillPath }),
+      ...(activation.skillArgs === undefined ? {} : { args: activation.skillArgs }),
+    }));
+    const clientMetadata = user?.clientMetadata?.[0];
+    const userMessageId = text(typeof message.attributes?.userMessageId === 'string' ? message.attributes.userMessageId : undefined);
+    const createdAt = text(typeof message.attributes?.createdAt === 'string' ? message.attributes.createdAt : undefined);
+    return [{
+      command_id: promptId,
+      prompt_id: promptId,
+      kind: 'prompt',
+      user_message_id: userMessageId ?? promptId,
+      content: projectPromptContentParts(message.content),
+      ...(skills === undefined || skills.length === 0 ? {} : { skills }),
+      ...(clientMetadata === undefined ? {} : { client_metadata: clientMetadata }),
+      created_at: createdAt ?? new Date().toISOString(),
+    }];
+  });
 }
 
 function profileRevision(handle: IAgentScopeHandle, key: string): number {

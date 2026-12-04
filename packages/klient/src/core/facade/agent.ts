@@ -40,6 +40,10 @@ export type PromptWithSkillsInput = Omit<Parameters<IAgentSkillService['promptWi
   input: readonly ContentPart[];
 };
 export type PromptWithSkillsResult = Awaited<ReturnType<IAgentSkillService['promptWithSkills']>>;
+export type AgentCompactResult = {
+  readonly commandId: string;
+  readonly acceptedAs: 'turn' | 'steer' | 'queue' | 'compact';
+};
 export type ShellCommandResult = Awaited<ReturnType<IAgentShellCommandService['run']>>;
 export type SetModelResult = Awaited<ReturnType<IAgentLoopService['setModel']>>;
 export type ThinkingLevel = ReturnType<IAgentLoopService['getEffectiveThinkingLevel']>;
@@ -103,7 +107,7 @@ export interface AgentFacade {
   stopTask(input: { taskId: string; reason?: string }): Promise<void>;
   getTaskOutput(input: { taskId: string; tail?: number }): Promise<string>;
   getMcpServers(): Promise<readonly McpServerEntry[]>;
-  compact(input?: { instruction?: string }): Promise<boolean>;
+  compact(input?: { instruction?: string }): Promise<AgentCompactResult>;
 }
 
 export function createAgentFacade(call: ScopedCaller, scope: ScopeRef): AgentFacade {
@@ -199,8 +203,8 @@ export function createAgentFacade(call: ScopedCaller, scope: ScopeRef): AgentFac
     getMcpServers: () =>
       call(scope, 'agentMcpService', 'list', []) as Promise<readonly McpServerEntry[]>,
     compact: (input) =>
-      call(scope, 'agentFullCompactionService', 'begin', [
-        { source: 'manual', instruction: input?.instruction },
-      ]) as Promise<boolean>,
+      call(scope, 'sessionCommandQueue', 'submitCompact', [
+        { agentId: scope.agentId ?? 'main', instruction: input?.instruction },
+      ]) as Promise<AgentCompactResult>,
   };
 }

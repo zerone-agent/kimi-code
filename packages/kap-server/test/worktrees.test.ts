@@ -49,6 +49,7 @@ describe('server-v2 session worktrees', () => {
 
   const {
     post,
+    put,
     get,
     addRemote,
     commitOnRemote,
@@ -487,7 +488,7 @@ describe('server-v2 session worktrees', () => {
 
     const { sessionId, during } = await duringWorktreeSwitch(
       async () => (await createWorktreeSession(workspaceId)).id,
-      (id) => post<{ prompt_id: string; status: string }>(`/sessions/${id}/prompts`, {
+      (id) => put<{ prompt_id: string; status: string }>(`/sessions/${id}/prompts/p_held_ready`, {
         content: [{ type: 'text', text: 'held hello' }],
       }),
     );
@@ -550,7 +551,7 @@ describe('server-v2 session worktrees', () => {
     const path = join(skillDir, 'SKILL.md');
 
     const activated = await post(`/sessions/${ready.id}/skills/late-skill:activate`, { path });
-    const prompted = await post(`/sessions/${ready.id}/prompts`, {
+    const prompted = await put(`/sessions/${ready.id}/prompts/p_skill`, {
       content: [{ type: 'text', text: 'with the skill' }],
       skills: [{ name: 'late-skill', path }],
     });
@@ -565,11 +566,11 @@ describe('server-v2 session worktrees', () => {
     const created = await createWorktreeSession(workspaceId, { use_remote: true });
     await untilStep(created.id, 'fetch', 'running');
 
-    const first = await post<{ prompt_id: string; status: string }>(`/sessions/${created.id}/prompts`, {
+    const first = await put<{ prompt_id: string; status: string }>(`/sessions/${created.id}/prompts/p_held_1`, {
       content: [{ type: 'text', text: 'first while waiting' }],
     });
     expect(first).toMatchObject({ code: 0, data: { status: 'queued' } });
-    const second = await post(`/sessions/${created.id}/prompts`, {
+    const second = await put(`/sessions/${created.id}/prompts/p_held_2`, {
       content: [{ type: 'text', text: 'second while waiting' }],
     });
     expect(second.code).toBe(ErrorCode.WORKTREE_STATE_INVALID);
@@ -619,8 +620,8 @@ describe('server-v2 session worktrees', () => {
     await untilStep(created.id, 'fetch', 'running');
 
     const held = (await (
-      await authedFetch(fixture.server, base, `/api/v1/sessions/${created.id}/prompts`, {
-        method: 'POST',
+      await authedFetch(fixture.server, base, `/api/v1/sessions/${created.id}/prompts/p_desktop`, {
+        method: 'PUT',
         headers: { 'content-type': 'application/json', 'x-kimi-caller-client-kind': 'desktop' },
         body: JSON.stringify({ content: [{ type: 'text', text: 'from desktop' }] }),
       })
@@ -642,7 +643,7 @@ describe('server-v2 session worktrees', () => {
     hangingRemote.addTo(root);
     const created = await createWorktreeSession(workspaceId, { use_remote: true });
     await untilStep(created.id, 'fetch', 'running');
-    const held = await post<{ prompt_id: string }>(`/sessions/${created.id}/prompts`, {
+    const held = await put<{ prompt_id: string }>(`/sessions/${created.id}/prompts/p_abort`, {
       content: [{ type: 'text', text: 'never mind' }],
       skills: [{ name: 'update-config' }],
     });
@@ -878,7 +879,7 @@ describe('server-v2 session worktree recovery', () => {
 
   afterAll(() => hangingRemote.close());
 
-  const { post, get, project, createWorktreeSession, settledWorktree, untilStep, forceRunning, stored } = fixture;
+  const { post, put, get, project, createWorktreeSession, settledWorktree, untilStep, forceRunning, stored } = fixture;
 
   function recoveryService(options: SessionWorktreeServiceOptions = {}): SessionWorktreeService {
     const service = new SessionWorktreeService(fixture.server.core, options);
@@ -976,7 +977,7 @@ describe('server-v2 session worktree recovery', () => {
     hangingRemote.addTo(root);
     const created = await createWorktreeSession(workspaceId, { use_remote: true });
     await untilStep(created.id, 'fetch', 'running');
-    const held = await post<{ prompt_id: string }>(`/sessions/${created.id}/prompts`, {
+    const held = await put<{ prompt_id: string }>(`/sessions/${created.id}/prompts/p_restart`, {
       content: [{ type: 'text', text: 'maybe sent' }],
     });
     await post<Session>(`/sessions/${created.id}/worktree:cancel`);
@@ -991,7 +992,7 @@ describe('server-v2 session worktree recovery', () => {
       prompt_id: held.data.prompt_id,
       failure: { code: ErrorCode.INTERNAL_ERROR },
     });
-    const next = await post<{ status: string }>(`/sessions/${created.id}/prompts`, {
+    const next = await put<{ status: string }>(`/sessions/${created.id}/prompts/p_sent_again`, {
       content: [{ type: 'text', text: 'sent again' }],
     });
     expect(next.code).toBe(0);

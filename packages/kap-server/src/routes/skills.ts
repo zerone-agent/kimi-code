@@ -52,7 +52,7 @@ import {
   type PromptMediaPreparation,
 } from '../lib/promptMedia';
 import { requestLog } from '../lib/requestLog';
-import { defineRoute } from '../middleware/defineRoute';
+import { defineRoute, type GetRouteHost, type PostRouteHost } from '../middleware/defineRoute';
 import { ErrorCode } from '../protocol/error-codes';
 import { ensureMainAgent as ensureMainAgentHandle } from '../transport/mainAgent';
 import {
@@ -73,24 +73,7 @@ import {
 import { holdSkillActivationForWorktree } from './worktreeHold';
 import { skillsForCheckout } from './checkoutSkillPaths';
 
-interface SkillsRouteHost {
-  get(
-    path: string,
-    options: { preHandler: unknown[]; schema?: Record<string, unknown> },
-    handler: (
-      req: { id: string; params: unknown },
-      reply: { send(payload: unknown): unknown },
-    ) => Promise<void> | void,
-  ): unknown;
-  post(
-    path: string,
-    options: { preHandler: unknown[]; schema?: Record<string, unknown> },
-    handler: (
-      req: { id: string; body: unknown; params: unknown },
-      reply: { send(payload: unknown): unknown },
-    ) => Promise<void> | void,
-  ): unknown;
-}
+type SkillsRouteHost = GetRouteHost & PostRouteHost;
 
 const sessionIdParamSchema = z.object({
   session_id: z.string().min(1),

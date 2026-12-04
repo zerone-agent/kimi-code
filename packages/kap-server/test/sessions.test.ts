@@ -58,6 +58,7 @@ import {
   ISessionActivityView,
   ISessionIndex,
   ISessionIndexMirror,
+  ISessionCommandQueue,
   ISessionManager,
   ISessionMcpHandle,
   ISessionMetadata,
@@ -276,10 +277,11 @@ describe('server-v2 /api/v1/sessions', () => {
   async function postJson<T>(
     path: string,
     body?: unknown,
+    method = 'POST',
   ): Promise<{ status: number; body: Envelope<T> }> {
     const hasBody = body !== undefined;
     const res = await fetch(`${base}${path}`, {
-      method: 'POST',
+      method,
       headers: authHeaders(
         server as RunningServer,
         hasBody ? { 'content-type': 'application/json' } : {},
@@ -1563,10 +1565,11 @@ describe('server-v2 /api/v1/sessions', () => {
       metadata: { cwd: home as string },
     });
     const id = created.body.data.id;
-    for (const text of ['first REST prompt', 'second REST prompt', 'third REST prompt']) {
+    for (const [index, text] of ['first REST prompt', 'second REST prompt', 'third REST prompt'].entries()) {
       const submitted = await postJson<{ prompt_id: string }>(
-        `/api/v1/sessions/${id}/prompts`,
+        `/api/v1/sessions/${id}/prompts/p_title_${index}`,
         { content: [{ type: 'text', text }] },
+        'PUT',
       );
       expect(submitted.body.code).toBe(0);
     }
@@ -2908,7 +2911,7 @@ describe('server-v2 /api/v1/sessions', () => {
     }
   });
 
-  it('returns 40910 when :compact is requested while a compaction is already running', async () => {
+  it('queues :compact through the session command queue when the agent is busy', async () => {
     const created = await postJson<SessionWire>('/api/v1/sessions', {
       metadata: { cwd: home as string },
     });
@@ -2918,17 +2921,17 @@ describe('server-v2 /api/v1/sessions', () => {
     await session.accessor
       .get(IAgentLifecycleService)
       .create({ agentId: MAIN_AGENT_ID });
-    const agent = session.accessor.get(IAgentLifecycleService).handleOf(MAIN_AGENT_ID)!;
-    const begin = vi
-      .spyOn(agent.accessor.get(IAgentFullCompactionService), 'begin')
-      .mockReturnValue(false);
+    const submitCompact = vi
+      .spyOn(session.accessor.get(ISessionCommandQueue), 'submitCompact')
+      .mockReturnValue({ commandId: 'cmd_compact_1', acceptedAs: 'queue' });
 
     try {
-      const response = await postJson<null>(`/api/v1/sessions/${id}:compact`, { instruction: 'keep the plan' });
-      expect(response.body.code).toBe(40910);
-      expect(begin).toHaveBeenCalledWith({ source: 'manual', instruction: 'keep the plan' });
+      const response = await postJson<{ accepted_as: string; prompt_id: string }>(`/api/v1/sessions/${id}:compact`, { instruction: 'keep the plan' });
+      expect(response.body.code).toBe(0);
+      expect(response.body.data).toEqual({ accepted_as: 'queue', prompt_id: 'cmd_compact_1' });
+      expect(submitCompact).toHaveBeenCalledWith({ agentId: MAIN_AGENT_ID, instruction: 'keep the plan' });
     } finally {
-      begin.mockRestore();
+      submitCompact.mockRestore();
     }
   });
 
@@ -4117,8 +4120,9 @@ describe('server-v2 /api/v1/sessions', () => {
       .subscribe((event) => events.push(event as unknown as { type: string; payload: unknown }));
 
     const submitted = await postJson<{ prompt_id: string; status: string }>(
-      `/api/v1/sessions/${id}/prompts`,
+      `/api/v1/sessions/${id}/prompts/p_web_title`,
       { content: [{ type: 'text', text: 'hello web title' }] },
+      'PUT',
     );
     expect(submitted.body.code).toBe(0);
     sub.dispose();
@@ -4649,9 +4653,9 @@ describe('server-v2 /api/v1/sessions:btw', () => {
     }
   });
 
-  async function postJson<T>(path: string, body: unknown): Promise<Envelope<T>> {
+  async function postJson<T>(path: string, body: unknown, method = 'POST'): Promise<Envelope<T>> {
     const res = await fetch(`${base}${path}`, {
-      method: 'POST',
+      method,
       headers: authHeaders(server as RunningServer, { 'content-type': 'application/json' }),
       body: JSON.stringify(body),
     } as never);
@@ -4686,10 +4690,10 @@ describe('server-v2 /api/v1/sessions:btw', () => {
     const sessionId = created.data.id;
     await agentTurns(sessionId, 'main');
     mainLane.script(say(mainAnswer));
-    await postJson(`/api/v1/sessions/${sessionId}/prompts`, {
+    await postJson(`/api/v1/sessions/${sessionId}/prompts/p_btw_main`, {
       content: [{ type: 'text', text: 'main question' }],
       model: 'fake',
-    });
+    }, 'PUT');
     await vi.waitFor(
       async () => {
         expect((await agentTurns(sessionId, 'main')).map(endOf)).toEqual(['completed']);
@@ -4700,11 +4704,11 @@ describe('server-v2 /api/v1/sessions:btw', () => {
     sideLane.script(held('side-answer', say(sideAnswer)));
     const btw = await postJson<{ agent_id: string }>(`/api/v1/sessions/${sessionId}:btw`, {});
     const agentId = btw.data.agent_id;
-    await postJson(`/api/v1/sessions/${sessionId}/prompts`, {
+    await postJson(`/api/v1/sessions/${sessionId}/prompts/p_btw_side`, {
       content: [{ type: 'text', text: 'side question' }],
       agent_id: agentId,
       model: 'fake',
-    });
+    }, 'PUT');
     await agentTurns(sessionId, agentId);
     model.hold('side-answer').release();
 
@@ -4813,9 +4817,9 @@ describe('POST /api/v1/sessions/{id}:wait and live turns buffer flush', () => {
   });
 
   it('runs queued source prompts while a running fork is held before copying', async () => {
-    const post = async <T>(path: string, payload: unknown): Promise<Envelope<T>> => {
+    const post = async <T>(path: string, payload: unknown, method = 'POST'): Promise<Envelope<T>> => {
       const res = await fetch(`${base}${path}`, {
-        method: 'POST',
+        method,
         headers: authHeaders(server as RunningServer, { 'content-type': 'application/json' }),
         body: JSON.stringify(payload),
       } as never);
@@ -4847,11 +4851,10 @@ describe('POST /api/v1/sessions/{id}:wait and live turns buffer flush', () => {
       held('fork-second-gate', say('second answer')),
     );
     try {
-      await post(`/api/v1/sessions/${sid}/prompts`, {
-        prompt_id: 'p-fork-active',
+      await post(`/api/v1/sessions/${sid}/prompts/p-fork-active`, {
         content: [{ type: 'text', text: 'first question' }],
         model: 'fake',
-      });
+      }, 'PUT');
       await vi.waitFor(() => {
         expect(loop.snapshot().activeTurnId).toBe(0);
       });
@@ -4921,11 +4924,10 @@ describe('POST /api/v1/sessions/{id}:wait and live turns buffer flush', () => {
 
     model.script(held('model-gate', reply(say('halfway '), say('done')), 1));
 
-    await fetch(`${base}/api/v1/sessions/${sid}/prompts`, {
-      method: 'POST',
+    await fetch(`${base}/api/v1/sessions/${sid}/prompts/p-wait-1`, {
+      method: 'PUT',
       headers: authHeaders(server as RunningServer, { 'content-type': 'application/json' }),
       body: JSON.stringify({
-        prompt_id: 'p-wait-1',
         content: [{ type: 'text', text: 'stream test' }],
         model: 'fake',
       }),

@@ -84,7 +84,11 @@ export class SessionCommandQueueService extends Disposable implements ISessionCo
     const compaction = handle.accessor.get(IAgentFullCompactionService);
     this.routerOf('compact');
     const commandId = input.commandId ?? newMessageId();
-    if (loopService.loop.state.inbox.commands.some((entry) => queuedCommandId(entry) === commandId)) {
+    const loopState = loopService.loop.state;
+    if (loopState.status !== 'running' && loopState.activeCommand === undefined && loopService.rawHistory().length === 0) {
+      throw new Error2(ErrorCodes.COMPACTION_UNABLE, 'No messages to compact in current history.');
+    }
+    if (loopState.inbox.commands.some((entry) => queuedCommandId(entry) === commandId)) {
       throw new Error2(ErrorCodes.REQUEST_INVALID, `command ${commandId} is already queued`);
     }
     const immediate = compaction.compacting === null && canDispatchImmediately(loopService.loop);

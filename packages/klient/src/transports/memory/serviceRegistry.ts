@@ -27,6 +27,7 @@ import { IAgentEnvironmentBindingService } from '@moonshot-ai/agent-core-v2/agen
 import { ISessionTokenCountingService } from '@moonshot-ai/agent-core-v2/features/tokenCounting/session/sessionTokenCounting';
 import { ISessionActivityView } from '@moonshot-ai/agent-core-v2/session/sessionActivity/sessionActivity';
 import { ISessionPromptPredictionService } from '@moonshot-ai/agent-core-v2/features/promptPrediction/promptPrediction';
+import { ISessionCommandQueue } from '@moonshot-ai/agent-core-v2/features/commandQueue/commandQueue';
 import { IAgentPlanService } from '@moonshot-ai/agent-core-v2/features/plan/plan';
 import { IAgentShellCommandService } from '@moonshot-ai/agent-core-v2/agent/shellCommand/shellCommand';
 import { IAgentTaskService } from '@moonshot-ai/agent-core-v2/agent/task/task';
@@ -63,6 +64,7 @@ export const serviceTokens: Readonly<Record<string, ServiceIdentifier<unknown>>>
   agentTokenCountingService: ISessionTokenCountingService,
   sessionActivityView: ISessionActivityView,
   sessionPromptPredictionService: ISessionPromptPredictionService,
+  sessionCommandQueue: ISessionCommandQueue,
   agentShellCommandService: IAgentShellCommandService,
   agentProfileService: IAgentLoopService,
   agentUsageService: ISessionUsageService,
