@@ -92,7 +92,7 @@ import { useAppearance, useHostProfile, useSessionMentions, useSidebarTabs } fro
 import type { AppNoticeDetail } from '@moonshot-ai/app-core/contracts';
 import { shouldNotifyCompletion } from '../composables/useNotification';
 import { notificationsStore } from '../stores/notifications';
-import { promptAttachmentToTurnAttachment } from './attachmentsToContent';
+import { promptAttachmentToTurnAttachment, queuedContentAttachment } from './attachmentsToContent';
 import { useModelProviderState, type PersistSessionProfilePatch } from './useModelProviderState';
 import { useSideChat } from './useSideChat';
 import { useTaskClock } from './useTaskClock';
@@ -590,6 +590,7 @@ function forgetSession(sessionId: string): void {
   promptStore().forgetLocalTurnState(sessionId);
   warningsStore().forgetSessionWarnings(sessionId);
   promptStore().clearQueued(sessionId);
+  promptStore().clearQueue(sessionId);
   promptStore().clearInFlight(sessionId);
   delete rawState.planModeBySession[sessionId];
   delete rawState.planArmedBySession[sessionId];
@@ -774,6 +775,7 @@ function hasPendingLocalWork(sessionId: string): boolean {
   return (
     promptStore().inFlightBySession[sessionId] === true ||
     (promptStore().queuedBySession[sessionId] ?? []).length > 0 ||
+    (promptStore().queueBySession[sessionId] ?? []).length > 0 ||
     (promptStore().optimisticMessagesBySession[sessionId] ?? []).length > 0 ||
     promptStore().hasHeldFirstPrompt(sessionId)
   );
@@ -935,23 +937,21 @@ function settleMainCompaction(entry: ConversationEntry, initial: boolean): void 
   latestCompactionKeyByEntry.set(entry, latest?.key);
   if (initial || latest === undefined || latest.key === seen) return;
   if (latest.item.error === undefined) {
-    settleCompaction(entry.sessionId, 'completed', latest.item.trigger);
+    settleCompaction(entry.sessionId, 'completed');
     return;
   }
   failedCompactionSettled.add(entry.sessionId);
-  settleCompaction(entry.sessionId, 'cancelled', latest.item.trigger);
+  settleCompaction(entry.sessionId, 'cancelled');
 }
 
 function settleCompaction(
   sessionId: string,
   outcome: 'completed' | 'cancelled',
-  trigger: 'manual' | 'auto' | undefined,
 ): void {
   promptStore().noteCompactionSettled(sessionId);
-  const gateOwnsResume = modelSwitchConfirmStore().hasCompactionWait(sessionId);
-  if (gateOwnsResume) modelSwitchConfirmStore().noteCompactionSettled(sessionId, outcome);
-  if (outcome === 'completed' && trigger !== 'manual') promptStore().noteAutoCompacted(sessionId);
-  if (!gateOwnsResume) promptPipeline.resumeAfterCompaction(sessionId);
+  if (modelSwitchConfirmStore().hasCompactionWait(sessionId)) {
+    modelSwitchConfirmStore().noteCompactionSettled(sessionId, outcome);
+  }
 }
 
 function latestCompactionOf(turns: readonly ConversationTurn[]): { key: string; item: CompactionItem } | undefined {
@@ -1504,6 +1504,7 @@ function createOnConnectionChangeHandler(): KimiEventHandlers['onConnectionChang
           duration_ms: Math.min(Date.now() - disconnectedAt, 86_400_000),
         });
       }
+      promptStore().awaitQueueSnapshots();
       warningsStore().dismissWsError();
       void configStore().refreshServerMeta();
       void uiPreferencesStore().refresh();
@@ -1584,6 +1585,9 @@ export function connectEventsIfNeeded(): void {
       },
       onAgentTodos: (sessionId, agentId, todos) => {
         agentStatesStore().setTodos(sessionId, agentId, todos);
+      },
+      onAgentQueue: (sessionId, agentId, inputs) => {
+        if (agentId === MAIN_AGENT_ID) promptStore().setQueue(sessionId, inputs);
       },
       onTaskOutput: taskOutputStream.receive,
       onTaskOutputFailed: taskOutputStream.fail,
@@ -2000,7 +2004,7 @@ function onMainPage(entry: ConversationEntry, previous: readonly ConversationTur
   settleMainCompaction(entry, initial);
   if (!initial) {
     if (promptStore().hasUnsettledCompaction(sessionId) && !mainCompacting(sessionId)) {
-      settleCompaction(sessionId, 'cancelled', undefined);
+      settleCompaction(sessionId, 'cancelled');
     }
     clearTurnFileHistorySession(sessionId);
   }
@@ -2016,7 +2020,7 @@ function onMainPage(entry: ConversationEntry, previous: readonly ConversationTur
     else if (fresh) settleMainTurnEnd(entry, turn);
     else phases.set(turn.turn_id, 'settled');
   }
-  if (initial || mainTurnRunning(sessionId) || promptStore().inFlightBySession[sessionId] === true || promptStore().isSteerInFlight(sessionId)) {
+  if (initial || mainTurnRunning(sessionId) || promptStore().inFlightBySession[sessionId] === true) {
     pruneEchoedPrompts(sessionId);
     return;
   }
@@ -2129,7 +2133,7 @@ function onMainNotice(sessionId: string, notice: ConversationNotice): void {
       failedCompactionErrorDue.add(sessionId);
       return;
     }
-    settleCompaction(sessionId, 'cancelled', undefined);
+    settleCompaction(sessionId, 'cancelled');
   }
   warningsStore().markSessionWarningShown(sessionId, `${notice.code ?? ''} ${notice.title}`);
   if (notice.level === 'error') {
@@ -2240,7 +2244,7 @@ const queued = computed<QueuedPromptView[]>(() => {
   const sid = rawState.activeSessionId;
   if (!sid) return [];
   const api = getClientApi();
-  return (promptStore().queuedBySession[sid] ?? []).map((q) => ({
+  const local = (promptStore().queuedBySession[sid] ?? []).map((q): QueuedPromptView => ({
     id: q.id ?? q.text,
     text: q.text,
     attachmentCount: q.attachments?.length ?? 0,
@@ -2249,7 +2253,30 @@ const queued = computed<QueuedPromptView[]>(() => {
     snapshot: q.snapshot,
     kind: q.kind,
     instruction: q.instruction,
+    editable: q.kind !== 'compact',
   }));
+  const mirrored = (promptStore().queueBySession[sid] ?? []).map((input): QueuedPromptView => {
+    const attachments = input.content.flatMap((part) => queuedContentAttachment(api, sid, part));
+    const displayText = input.clientMetadata?.['display_text'];
+    const editText = input.clientMetadata?.['edit_text'];
+    return {
+      id: input.commandId ?? input.promptId,
+      text: typeof displayText === 'string'
+        ? displayText
+        : input.content.flatMap((part) => (part.type === 'text' ? [part.text] : [])).join('\n'),
+      attachmentCount: attachments.length,
+      attachments,
+      editText: typeof editText === 'string' ? editText : undefined,
+      snapshot: input.clientMetadata?.['kimi_code_composer'],
+      kind: input.kind,
+      instruction: input.instruction,
+      editable: input.kind === 'compact'
+        ? false
+        : input.clientMetadata?.['kimi_code_composer'] !== undefined
+          || ((input.skills?.length ?? 0) === 0 && attachments.every((attachment) => attachment.fileId !== undefined)),
+    };
+  });
+  return [...local, ...mirrored];
 });
 
 const warnings = computed<AppWarning[]>(() => rawState.warnings);
@@ -2521,34 +2548,30 @@ async function runModelSwitchAction(
                 modelSwitchConfirmStore().noteCompactionSettled(sid, 'request-failed'),
             },
       );
-      if (request === undefined) {
+      if (!request) {
         pushOperationFailure('compact', new Error('compact request was not sent'), {
           sessionId: sid,
         });
         return;
       }
       const outcome = await modelSwitchConfirmStore().waitCompactionSettled(sid, MODEL_SWITCH_COMPACT_TIMEOUT_MS);
-      try {
-        if (outcome === 'request-failed') return;
-        if (modelSelectGenerationBySession.get(sid) !== generation) return;
-        if (outcome === 'completed') {
-          const session = rawState.sessions.find((s) => s.id === sid);
-          if (session === undefined || session.model !== fromModel) return;
-          if (rawState.activeSessionId === sid) {
-            await applySelectModel(modelId);
-          } else {
-            await modelProvider.setSessionModel(sid, modelId);
-          }
-          return;
+      if (outcome === 'request-failed') return;
+      if (modelSelectGenerationBySession.get(sid) !== generation) return;
+      if (outcome === 'completed') {
+        const session = rawState.sessions.find((s) => s.id === sid);
+        if (session === undefined || session.model !== fromModel) return;
+        if (rawState.activeSessionId === sid) {
+          await applySelectModel(modelId);
+        } else {
+          await modelProvider.setSessionModel(sid, modelId);
         }
-        pushOperationFailure(
-          'modelSwitch',
-          new Error(`compaction ${outcome}`),
-          { sessionId: sid, message: t('model.switchCompactAborted') },
-        );
-      } finally {
-        promptPipeline.resumeAfterCompaction(sid);
+        return;
       }
+      pushOperationFailure(
+        'modelSwitch',
+        new Error(`compaction ${outcome}`),
+        { sessionId: sid, message: t('model.switchCompactAborted') },
+      );
     }
   }
 }
@@ -3127,6 +3150,7 @@ const promptPipeline = usePromptPipeline(rawState, {
   mapSendAuthFailure,
   isMainTurnRunning: mainTurnRunning,
   hasUnechoedPrompt: (sessionId) => unechoedOptimisticMessages(sessionId).length > 0,
+  transcriptHasPrompt: (sessionId, promptId) => findPromptMessage(mainTurnsOf(sessionId), promptId) !== undefined,
   isCompacting: isMainCompactingOrStarting,
   isMainWaitForWaiting: mainWaitForWaiting,
   promptIdToAbort: mainPromptIdToAbort,
@@ -3197,10 +3221,7 @@ const sessionActions = createSessionActions({
   updateSession,
   selectSession: sessionSelection.selectSession,
   upsertSessionSorted,
-  promptBacklog: promptPipeline.promptBacklog,
-  isCompactionRunning: (sessionId) =>
-    promptStore().isCompactFlushHeld(sessionId) || isMainCompactingOrStarting(sessionId),
-  flushQueue: promptPipeline.flushQueueHead,
+  isCompactionRunning: (sessionId) => isMainCompactingOrStarting(sessionId),
 });
 
 const workspaceBoot = createWorkspaceBoot(rawState, {
@@ -3885,7 +3906,6 @@ export function useKimiWebClient() {
     wouldEnqueuePrompt: promptPipeline.wouldEnqueuePrompt,
     wouldSteerPrompt: promptPipeline.wouldSteerPrompt,
     steerPrompt: promptPipeline.steerPrompt,
-    steerPromptDirect: promptPipeline.steerPromptDirect,
     steerQueued: promptPipeline.steerQueued,
     sideChatVisible: sideChat.sideChatVisible,
     sideChatSessionId: sideChat.sideChatSessionId,

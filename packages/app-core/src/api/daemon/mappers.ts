@@ -18,6 +18,7 @@ import type {
   AppPluginSkillInfo,
   AppPluginSummary,
   AppProvider,
+  AppQueuedInput,
   FsEntry,
   ImageSource,
   AppMessageContent,
@@ -74,6 +75,7 @@ import type {
   WireModel,
   WirePromptSubmission,
   WireProvider,
+  WireQueuedInput,
   WireQuestionAnswer,
   WireQuestionItem,
   WireQuestionOption,
@@ -465,7 +467,6 @@ export function toWireMessageContent(app: AppMessageContent): WireMessageContent
 
 export function toWirePromptSubmission(input: PromptSubmission): WirePromptSubmission {
   return {
-    prompt_id: input.promptId,
     content: input.content.map(toWireMessageContent),
     metadata: input.metadata,
     agent_id: input.agentId,
@@ -477,6 +478,20 @@ export function toWirePromptSubmission(input: PromptSubmission): WirePromptSubmi
     goal_objective: input.goalObjective,
     goal_control: input.goalControl,
     skills: input.skills,
+    delivery: input.delivery,
+  };
+}
+
+export function toAppQueuedInput(wire: WireQueuedInput): AppQueuedInput {
+  return {
+    commandId: wire.command_id,
+    promptId: wire.prompt_id,
+    kind: wire.kind,
+    ...(wire.instruction === undefined ? {} : { instruction: wire.instruction }),
+    content: (wire.content ?? []).map(toAppPromptContent),
+    ...(wire.skills === undefined ? {} : { skills: wire.skills }),
+    ...(wire.client_metadata === undefined ? {} : { clientMetadata: wire.client_metadata }),
+    createdAt: wire.created_at,
   };
 }
 
