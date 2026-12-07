@@ -1207,7 +1207,7 @@ class LoopActor implements Loop {
     const state = this.actor.state;
     if (state.status !== 'idle' || state.pendingContinue !== undefined) return false;
     if (this.durable.unfinished !== undefined || this.hasPendingCompletions || this.completionHandoff) return false;
-    if (this.mailbox.hasNormal || (!this.held && this.mailbox.hasNotify)) return false;
+    if (this.mailbox.hasCommands || (!this.held && this.mailbox.hasNotify)) return false;
     if (!this.held && this.mailbox.hasReminders) this.drainRemindersToHistory();
     return !this.canSchedule(state);
   }

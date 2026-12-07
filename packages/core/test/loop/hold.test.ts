@@ -230,7 +230,7 @@ describe('loop holds and quiesceAndClose', () => {
       await loop.waitForIdle();
       expect(loop.state.status).toBe('idle');
       expect(loop.state.held).toBe(true);
-      expect(loop.state.inbox.normal).toHaveLength(0);
+      expect(loop.state.inbox.commands).toHaveLength(0);
       expect(loop.state.inbox.notify).toHaveLength(1);
 
       const quiescence = loop.tryAcquireHold('quiescence');
