@@ -1078,6 +1078,7 @@ function applyEvent(event: ReturnType<typeof toAppEvent>, sessionId: string): vo
 
   if (event.type === 'sessionWorkChanged') {
     sessionRuntimeStore().noteLastTurnReasonChange(event.sessionId);
+    if (!event.busy) pruneSettledOptimisticPrompts(event.sessionId);
   }
   if (event.type === 'sessionCreated') {
     sessionListStore().notePoolInsert(event.session.id);
@@ -1574,7 +1575,10 @@ export function connectEventsIfNeeded(): void {
         promptStore().settleContinueTurnStart(sessionId);
         applyMainAgentState(sessionId, applied);
         observeMainCompaction(sessionId);
-        if (state.status === 'idle') promptPipeline.resumeQueueIfIdle(sessionId);
+        if (state.status === 'idle') {
+          pruneSettledOptimisticPrompts(sessionId);
+          promptPipeline.resumeQueueIfIdle(sessionId);
+        }
       },
       onAgentUsage: (sessionId, agentId, usage) => {
         agentStatesStore().setUsage(sessionId, agentId, usage);
@@ -1916,6 +1920,40 @@ function pruneEchoedPrompts(sid: string): void {
   }
 }
 
+function pendingTranscriptOptimisticMessages(sid: string): AppMessage[] {
+  const unechoed = unechoedOptimisticMessages(sid);
+  if (unechoed.length === 0) return unechoed;
+  const listed = new Set((promptStore().queueBySession[sid] ?? []).map((input) => input.promptId));
+  const latestByPromptId = new Map<string, number>();
+  unechoed.forEach((message, index) => {
+    const promptId = promptIdOf(message);
+    if (promptId !== undefined) latestByPromptId.set(promptId, index);
+  });
+  return unechoed.filter((message, index) => {
+    const promptId = promptIdOf(message);
+    if (promptId === undefined) return true;
+    if (latestByPromptId.get(promptId) !== index) return false;
+    if (listed.has(promptId)) return message.metadata?.['kimiWeb.steered'] === true;
+    return true;
+  });
+}
+
+function pruneSettledOptimisticPrompts(sid: string): void {
+  if (promptStore().inFlightBySession[sid] === true) return;
+  if (mainTurnRunning(sid) || mainCompacting(sid)) return;
+  const current = promptStore().optimisticMessagesBySession[sid] ?? [];
+  if (current.length === 0) return;
+  const queued = new Set((promptStore().queueBySession[sid] ?? []).map((input) => input.promptId));
+  const turns = mainTurnsOf(sid);
+  const remaining = current.filter((message) => {
+    const promptId = promptIdOf(message);
+    if (promptId === undefined) return false;
+    if (queued.has(promptId)) return true;
+    return findPromptMessage(turns, promptId) !== undefined;
+  });
+  if (remaining.length !== current.length) promptStore().setOptimisticMessages(sid, remaining);
+}
+
 const turns = computed<ChatTurn[]>(() => {
   const sid = rawState.activeSessionId;
   if (!sid) return [];
@@ -1929,7 +1967,7 @@ const turns = computed<ChatTurn[]>(() => {
   };
   const base = mainConversationProjector(conversation.view.turns, options);
   const held = promptStore().heldFirstPromptBySession[sid];
-  const unechoed = unechoedOptimisticMessages(sid);
+  const unechoed = pendingTranscriptOptimisticMessages(sid);
   const uncovered = held === undefined ? unechoed : [held, ...unechoed];
   if (uncovered.length === 0) return base;
   const startNo = base.filter((turn) => turn.role !== 'compaction').length + 1;

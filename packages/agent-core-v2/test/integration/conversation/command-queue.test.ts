@@ -127,8 +127,9 @@ test('resumes a queued compaction when the active turn is cancelled and rejects 
   }
 });
 
-test('cancels a starting prompt without reporting prompt not found', async ({ agent, model }) => {
+test('cancels a starting prompt without reporting prompt not found or leaving background activity stuck', async ({ agent, model }) => {
   const loop = agent.get(IAgentLoopService);
+  const activity = agent.get(ISessionActivityView);
   let releaseGate!: () => void;
   const gateWait = new Promise<void>((resolve) => {
     releaseGate = resolve;
@@ -148,6 +149,7 @@ test('cancels a starting prompt without reporting prompt not found', async ({ ag
     expect(loop.cancel({ promptId: submitted.id })).toBe(true);
     releaseGate();
     await loop.settled();
+    await vi.waitFor(() => expect(activity.state()).toMatchObject({ busy: false, mainTurnActive: false }));
     expect(loop.promptSnapshot(submitted.id)?.state).toBe('cancelled');
     expect(model.requests('main')).toHaveLength(0);
   } finally {

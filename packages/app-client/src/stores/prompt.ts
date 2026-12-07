@@ -81,7 +81,7 @@ export const usePromptStore = defineStore('kimi.prompt', () => {
     const listed = new Set(inputs.map((input) => input.promptId));
     const remaining = current.filter((message) => {
       const promptId = message.metadata?.['kimiWeb.promptId'] as string;
-      if (listed.has(promptId)) return message.metadata?.['kimiWeb.steered'] === true;
+      if (listed.has(promptId)) return true;
       return withdrawn?.has(promptId) !== true;
     });
     if (remaining.length !== current.length) setOptimisticMessages(sid, remaining);

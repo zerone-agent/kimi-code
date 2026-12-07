@@ -671,7 +671,6 @@ export function usePromptPipeline(rawState: ExtendedState, deps: PromptPipelineD
           'kimiWeb.queued': true,
           ...markDelivery(false),
         });
-        if (queuedOnServer(sid, promptId)) promptStore().removeOptimisticMessage(sid, tempId);
         outcome = 'queued';
         return outcome;
       }
@@ -689,7 +688,7 @@ export function usePromptPipeline(rawState: ExtendedState, deps: PromptPipelineD
         return outcome;
       }
       if (!opts?.throughWorktreeHold && queuedOnServer(sid, promptId)) {
-        promptStore().removeOptimisticMessage(sid, tempId);
+        promptStore().patchOptimisticMessage(sid, tempId, { 'kimiWeb.queued': true, ...markDelivery(false) });
         outcome = 'queued';
         return outcome;
       }

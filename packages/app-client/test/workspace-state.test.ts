@@ -2866,6 +2866,27 @@ describe('useWorkspaceState — snapshot prompt recovery', () => {
     expect(promptStore().queueBySession.sess_1?.map((entry) => entry.promptId)).toEqual(['p_c', 'p_a', 'p_b']);
   });
 
+  it('aborts a dequeued prompt by id while its hook runs before transcript echo', async () => {
+    const state = createState();
+    sessionsStore().setActiveSessionId('sess_1');
+    apiMock.submitPrompt.mockImplementationOnce(echoPromptSubmit('queued'));
+    apiMock.abortPrompt.mockResolvedValueOnce({ aborted: true });
+    const ws = createWorkspaceRig(state, promptDeps({
+      promptIdToAbort: (sid: string) => (promptStore().optimisticMessagesBySession[sid] ?? []).at(-1)?.metadata?.['kimiWeb.promptId'] as string | undefined,
+    }));
+
+    const sent = ws.sendPrompt({ text: 'first prompt', skills: [] });
+    await vi.waitFor(() => expect(apiMock.submitPrompt).toHaveBeenCalled());
+    promptStore().setQueue('sess_1', [queuedInput(sentPromptId(0), 'first prompt')]);
+    await sent;
+    promptStore().setQueue('sess_1', []);
+
+    expect(await ws.abortCurrentPrompt()).toBe(true);
+    expect(apiMock.abortPrompt).toHaveBeenCalledWith('sess_1', sentPromptId(0));
+    expect(apiMock.cancelSession).not.toHaveBeenCalled();
+    expect(promptStore().optimisticMessagesBySession.sess_1).toBeUndefined();
+  });
+
   it('moves locally held prompts before the target when reordering forward', async () => {
     const state = createState();
     promptStore().enqueueForSession('sess_1', { text: 'a', skills: [] });
@@ -2962,7 +2983,7 @@ describe('useWorkspaceState — snapshot prompt recovery', () => {
     expect(apiMock.submitPrompt).toHaveBeenCalledWith('sess_1', expect.objectContaining({ delivery: 'queue' }));
     expect(promptStore().optimisticMessagesBySession.sess_1 ?? []).toHaveLength(1);
     promptStore().setQueue('sess_1', [queuedInput(sentPromptId(), 'later')]);
-    expect(promptStore().optimisticMessagesBySession.sess_1).toBeUndefined();
+    expect(promptStore().optimisticMessagesBySession.sess_1).toHaveLength(1);
   });
 
   it('queues an explicit forceQueue send even when tower mode would otherwise steer', async () => {
@@ -4906,7 +4927,7 @@ describe('useWorkspaceState — tower mode steers sends into the live turn', () 
     expect(await send).toBe('queued');
     expect(promptStore().optimisticMessagesBySession.sess_1).toHaveLength(1);
     promptStore().setQueue('sess_1', [queuedInput('other_device', 'theirs'), queuedInput(sentPromptId(), 'mine')]);
-    expect(promptStore().optimisticMessagesBySession.sess_1).toBeUndefined();
+    expect(promptStore().optimisticMessagesBySession.sess_1).toHaveLength(1);
   });
 
   it('keeps a queued send through a queue frame that predates it', async () => {
@@ -4919,7 +4940,7 @@ describe('useWorkspaceState — tower mode steers sends into the live turn', () 
     promptStore().setQueue('sess_1', []);
     expect(promptStore().optimisticMessagesBySession.sess_1).toHaveLength(1);
     promptStore().setQueue('sess_1', [queuedInput(sentPromptId(), 'stale frame')]);
-    expect(promptStore().optimisticMessagesBySession.sess_1).toBeUndefined();
+    expect(promptStore().optimisticMessagesBySession.sess_1).toHaveLength(1);
   });
 
   it('retires a queued send the first queue snapshot after a reconnect no longer lists', async () => {
@@ -4984,7 +5005,8 @@ describe('useWorkspaceState — tower mode steers sends into the live turn', () 
     fail(new Error('network down'));
 
     expect(await send).toBe('queued');
-    expect(promptStore().optimisticMessagesBySession.sess_1).toBeUndefined();
+    expect(promptStore().optimisticMessagesBySession.sess_1).toHaveLength(1);
+    expect(promptStore().optimisticMessagesBySession.sess_1?.[0]?.metadata?.['kimiWeb.steered']).toBeUndefined();
   });
 
   it('turns a steer the server queued as an ordinary prompt into an ordinary pending send', async () => {
@@ -5002,7 +5024,7 @@ describe('useWorkspaceState — tower mode steers sends into the live turn', () 
     expect(await ws.sendPrompt(ws.createPromptEnvelope({ text: 'downgraded' }))).toBe('queued');
     expect(promptStore().optimisticMessagesBySession.sess_1?.[0]?.metadata?.['kimiWeb.steered']).toBeUndefined();
     promptStore().setQueue('sess_1', [queuedInput(sentPromptId(), 'downgraded')]);
-    expect(promptStore().optimisticMessagesBySession.sess_1).toBeUndefined();
+    expect(promptStore().optimisticMessagesBySession.sess_1).toHaveLength(1);
   });
 
   it('retires a downgraded steer whose queue frame arrived before the answer', async () => {
@@ -5020,7 +5042,8 @@ describe('useWorkspaceState — tower mode steers sends into the live turn', () 
     respond({ promptId: sentPromptId(), userMessageId: sentPromptId(), status: 'queued', acceptedAs: 'queue' });
 
     expect(await send).toBe('queued');
-    expect(promptStore().optimisticMessagesBySession.sess_1).toBeUndefined();
+    expect(promptStore().optimisticMessagesBySession.sess_1).toHaveLength(1);
+    expect(promptStore().optimisticMessagesBySession.sess_1?.[0]?.metadata?.['kimiWeb.steered']).toBeUndefined();
   });
 
   it('steers a normal send instead of queueing when tower mode is on and the session is busy', async () => {

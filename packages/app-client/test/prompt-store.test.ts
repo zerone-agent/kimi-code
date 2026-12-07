@@ -264,17 +264,19 @@ describe('server queue mirror', () => {
     expect((promptStore().queueBySession[s] ?? []).map((e) => e.commandId)).toEqual(['c', 'a', 'b']);
   });
 
-  it('prunes queued optimistic bubbles against the authoritative queue snapshot after reconnect', () => {
+  it('keeps listed optimistic bubbles until echoed and only prunes withdrawn ones on reconnect', () => {
     const s = sid();
     promptStore().addOptimisticMessage(s, bubble('m1', { 'kimiWeb.promptId': 'p1', 'kimiWeb.queued': true }));
-    promptStore().addOptimisticMessage(s, bubble('m2', { 'kimiWeb.promptId': 'p2', 'kimiWeb.queued': true }));
     promptStore().setQueue(s, [queuedInput('p1')]);
-    expect((promptStore().optimisticMessagesBySession[s] ?? []).map((m) => m.id)).toEqual(['m2']);
+    expect((promptStore().optimisticMessagesBySession[s] ?? []).map((m) => m.id)).toEqual(['m1']);
 
-    promptStore().addOptimisticMessage(s, bubble('m3', { 'kimiWeb.promptId': 'p1', 'kimiWeb.queued': true }));
+    promptStore().setQueue(s, []);
+    expect((promptStore().optimisticMessagesBySession[s] ?? []).map((m) => m.id)).toEqual(['m1']);
+
+    promptStore().addOptimisticMessage(s, bubble('m2', { 'kimiWeb.promptId': 'p2', 'kimiWeb.queued': true }));
     promptStore().awaitQueueSnapshots();
-    promptStore().setQueue(s, [queuedInput('p1')]);
-    expect(promptStore().optimisticMessagesBySession[s]).toBeUndefined();
+    promptStore().setQueue(s, [queuedInput('p2')]);
+    expect((promptStore().optimisticMessagesBySession[s] ?? []).map((m) => m.id)).toEqual(['m2']);
   });
 
   it('dropQueueEntry and clearQueue remove mirrored entries', () => {

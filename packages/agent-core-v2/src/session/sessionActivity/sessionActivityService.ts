@@ -155,6 +155,13 @@ export class SessionActivityView extends Disposable implements ISessionActivityV
             ...fold,
             ...this.readLoopWork(handle.id, retracted ? false : fold.turnActive),
           }));
+          if (retracted) {
+            const loop = handle.accessor.get(IAgentLoopService) as IAgentLoopService | undefined;
+            void loop?.loop?.waitForIdle().then(
+              () => this.syncLoopWork(handle.id),
+              () => this.syncLoopWork(handle.id),
+            );
+          }
           return;
         }
         if (event.type === 'turn.started') {
