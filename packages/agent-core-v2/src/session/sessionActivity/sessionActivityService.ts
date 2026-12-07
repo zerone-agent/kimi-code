@@ -157,17 +157,17 @@ export class SessionActivityView extends Disposable implements ISessionActivityV
           }));
           return;
         }
-        if (
-          event.type === 'step.started' ||
-          event.type === 'turn.resumed' ||
-          (event.type === 'turn.started' && event.promptOnly === true)
-        ) {
-          this.activeStepTurns.set(handle.id, event.turnId);
-          this.patchFold(handle.id, (fold) => ({
-            ...fold,
-            ...this.readLoopWork(handle.id, true),
-            lastTurnReason: handle.id === MAIN_AGENT_ID ? undefined : fold.lastTurnReason,
-          }));
+        if (event.type === 'turn.started') {
+          if (event.promptOnly === true) {
+            this.markTurnStarted(handle.id, event.turnId);
+            return;
+          }
+          if (this.turnAlreadyEnding(handle.id, event.turnId)) return;
+          this.patchFold(handle.id, (fold) => ({ ...fold, ...this.readLoopWork(handle.id, true) }));
+          return;
+        }
+        if (event.type === 'step.started' || event.type === 'turn.resumed') {
+          this.markTurnStarted(handle.id, event.turnId);
           return;
         }
         if (event.type !== 'turn.ended') return;
@@ -236,6 +236,21 @@ export class SessionActivityView extends Disposable implements ISessionActivityV
     return state === undefined ? undefined : state.status === 'running';
   }
 
+  private markTurnStarted(agentId: string, turnId: number): void {
+    this.activeStepTurns.set(agentId, turnId);
+    this.patchFold(agentId, (fold) => ({
+      ...fold,
+      ...this.readLoopWork(agentId, true),
+      lastTurnReason: agentId === MAIN_AGENT_ID ? undefined : fold.lastTurnReason,
+    }));
+  }
+
+  private turnAlreadyEnding(agentId: string, turnId: number): boolean {
+    const loop = this.agents.handleOf(agentId)?.accessor.get(IAgentLoopService) as IAgentLoopService | undefined;
+    const turn = loop?.loop?.state.turn;
+    return turn?.id === turnId && turn.ending === true;
+  }
+
   private syncLoopWork(agentId: string): void {
     this.patchFold(agentId, (fold) => ({ ...fold, ...this.readLoopWork(agentId, fold.turnActive) }));
   }
@@ -244,10 +259,10 @@ export class SessionActivityView extends Disposable implements ISessionActivityV
     const loop = this.agents.handleOf(agentId)?.accessor.get(IAgentLoopService) as IAgentLoopService | undefined;
     const state = loop?.loop?.state;
     if (state === undefined) return { turnActive: eventTurnActive, queueBusy: false };
-    const startingUnannounced = state.turn?.starting === true && !eventTurnActive;
+    const unannouncedTurn = state.turn !== undefined && !eventTurnActive;
     return {
       turnActive: eventTurnActive,
-      queueBusy: state.inbox.commands.length > 0 || state.activeCommand !== undefined || startingUnannounced,
+      queueBusy: state.inbox.commands.length > 0 || state.activeCommand !== undefined || unannouncedTurn,
     };
   }
 

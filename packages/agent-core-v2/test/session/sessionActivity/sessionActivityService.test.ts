@@ -70,6 +70,7 @@ class FakeAgentHandle {
   readonly state = new AgentStateService();
   readonly restoreSlot = new OrderedHookSlot<Record<string, never>>();
   loopState: 'idle' | 'running' = 'idle';
+  loopTurn: { id: number; starting?: boolean; ending?: boolean } | undefined;
   activeTasks: string[] = [];
   compactingValue: unknown = null;
   readonly context: AgentContext;
@@ -82,7 +83,16 @@ class FakeAgentHandle {
         if (token === IEventBus) return this.bus;
         if (token === IEventDispatcher) return { hooks: { onDidRestore: this.restoreSlot } };
         if (token === IAgentLoopService) {
-          return { snapshot: () => ({ state: this.loopState }) };
+          return {
+            snapshot: () => ({ state: this.loopState }),
+            loop: {
+              state: {
+                status: this.loopState,
+                turn: this.loopTurn,
+                inbox: { commands: [], notify: [], remind: [] },
+              },
+            },
+          };
         }
         if (token === IAgentTaskService) {
           return { list: () => this.activeTasks.map((taskId) => ({ taskId })) };
@@ -107,6 +117,7 @@ class FakeAgentHandle {
 
   endTurn(turnId: number, outcome: TurnOutcome): void {
     this.loopState = 'idle';
+    this.loopTurn = undefined;
     this.emit({ type: 'turn.ended', turnId, outcome });
   }
 
@@ -341,11 +352,13 @@ describe('ISessionActivityView (Session scope aggregate of agent activity + inte
     main.endTurn(1, { type: 'done' });
     const settledChanges = changes.length;
 
+    main.loopState = 'running';
+    main.loopTurn = { id: 2, ending: true };
     main.emit({ type: 'turn.started', turnId: 2, trigger: 'normal' });
-    main.emit({
-      type: 'turn.ended',
-      turnId: 2,
-      outcome: { type: 'blocked', at: 'turn.starting', cause: { by: 'prompt', reason: 'blocked' } },
+    main.endTurn(2, {
+      type: 'blocked',
+      at: 'turn.starting',
+      cause: { by: 'prompt', reason: 'blocked' },
     });
 
     expect(changes).toHaveLength(settledChanges);
@@ -355,6 +368,25 @@ describe('ISessionActivityView (Session scope aggregate of agent activity + inte
       pendingInteraction: 'none',
       lastTurnReason: 'completed',
     });
+  });
+
+  it('keeps an announced turn active before its first step without clobbering the previous outcome if cancelled early', () => {
+    const main = lifecycle.addAgent(MAIN_AGENT_ID);
+    const { view } = viewWithChanges();
+
+    main.startTurn(1);
+    main.endTurn(1, { type: 'done' });
+
+    main.loopState = 'running';
+    main.loopTurn = { id: 2 };
+    main.emit({ type: 'turn.started', turnId: 2, trigger: 'normal' });
+    expect(view.state()).toMatchObject({ busy: true, mainTurnActive: true, lastTurnReason: 'completed' });
+
+    main.emit({ type: 'prompt.canceled', promptId: 'p2', canceled: true });
+    expect(view.state()).toMatchObject({ busy: true, mainTurnActive: true, lastTurnReason: 'completed' });
+
+    main.endTurn(2, { type: 'aborted', reason: userCancellationReason() });
+    expect(view.state()).toMatchObject({ busy: false, mainTurnActive: false, lastTurnReason: 'completed' });
   });
 
   it('tracks promptOnly and resumed turns from core lifecycle events', () => {

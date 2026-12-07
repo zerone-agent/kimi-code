@@ -2538,6 +2538,15 @@ async function runModelSwitchAction(
       }
       const sid = triggerSid;
       if (isSuperseded()) return;
+      if (
+        !modelSwitchConfirmStore().hasCompactionWait(sid) &&
+        (mainTurnRunning(sid) ||
+          (promptStore().queueBySession[sid]?.length ?? 0) > 0 ||
+          (promptStore().queuedBySession[sid]?.length ?? 0) > 0)
+      ) {
+        warningsStore().pushWarning({ severity: 'warning', title: t('commands.compactQueue.busy') });
+        return;
+      }
       const fromModel = rawState.sessions.find((s) => s.id === sid)?.model;
       const request = sessionActions.compact(
         undefined,

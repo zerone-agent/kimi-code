@@ -254,7 +254,10 @@ class LoopMailbox {
   cancel(promptId: string, startingTurnId?: number): LoopAck<'prompt.canceled'> {
     const commands = this.commands.filter((entry) => queuedCommandId(entry) !== promptId);
     const outbox = this.outbox.filter((entry) => entry.message.attributes?.promptId !== promptId);
-    const canceled = commands.length !== this.commands.length || outbox.length !== this.outbox.length;
+    const canceled =
+      commands.length !== this.commands.length ||
+      outbox.length !== this.outbox.length ||
+      startingTurnId !== undefined;
     if (commands.length !== this.commands.length) {
       this.commands = commands;
       this.onQueueChange();
@@ -577,6 +580,7 @@ class LoopActor implements Loop {
           step: live.machine.state.step,
           bypassMaxSteps: live.machine.state.bypassMaxSteps,
           starting: !live.announced && live.cancelledBeforeStart !== true,
+          ending: live.machine.state.outcome !== undefined ? true : undefined,
         }
       : unfinished === undefined ? undefined : {
           id: unfinished.turnId,
@@ -950,7 +954,7 @@ class LoopActor implements Loop {
         this.requestAbort(turn, undefined, !this.held);
         const ack = this.mailbox.cancel(promptId, startingTurnId);
         if (startingTurnId !== undefined && this.mailbox.hasCommands) this.held = false;
-        return ack;
+        return ack.canceled ? ack : { ...ack, canceled: true };
       }
       return this.mailbox.cancel(promptId);
     });

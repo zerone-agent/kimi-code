@@ -676,15 +676,16 @@ describe('verifyKapRestart', () => {
         state.sessions.set(session.id, session);
         return view(session);
       }
-      const [, id = '', rest] = /^\/api\/v1\/sessions\/([^/:]+)(.*)$/.exec(path) ?? [];
+      const [, id = '', rest = ''] = /^\/api\/v1\/sessions\/([^/:]+)(.*)$/.exec(path) ?? [];
       const session = state.sessions.get(id);
       if (session === undefined) return undefined;
       if (rest === '') return view(session);
       if (rest === ':wait') return { session: view(session), pending_interactions: [], timed_out: false };
       if (rest === '/prompts' && method === 'GET') return { active: null, queued: [] };
-      if (rest === '/prompts') {
+      const promptPut = method === 'PUT' ? /^\/prompts\/([^/]+)$/.exec(rest) : null;
+      if (promptPut !== null) {
         await answer(session, (body['content'] as readonly { readonly text: string }[])[0]?.text ?? '');
-        return { prompt_id: `p${session.turns}`, user_message_id: `u${session.turns}` };
+        return { prompt_id: promptPut[1]!, user_message_id: `u${session.turns}`, status: 'running', accepted_as: 'turn' };
       }
       if (rest === '/agents/main/turns') {
         return { turns: Array.from({ length: session.turns }, (_, ordinal) => ({ turn_id: `t${ordinal}`, ordinal, status: 'ended', items: [] })), has_more: false };

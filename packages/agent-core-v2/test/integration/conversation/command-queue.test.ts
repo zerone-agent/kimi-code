@@ -1,5 +1,5 @@
 import { held, say } from '@moonshot-ai/testkit/model';
-import { expect, test as base } from 'vitest';
+import { expect, test as base, vi } from 'vitest';
 
 import { CoreLoopEvent } from '#/agent/loop/coreLoopEvent';
 import { IAgentLoopService } from '#/agent/loop/loop';
@@ -97,6 +97,65 @@ test('reorders and cancels queued prompts and compactions across kinds', async (
   }
 });
 
+test('resumes a queued compaction when the active turn is cancelled and rejects duplicate compactions', async ({ agent, model }) => {
+  model.script(held('cancel-hold', say('unused')));
+  model.lane('compaction').script(held('compact-hold', say('Summary after cancel.')));
+
+  const queue = agent.get(ISessionCommandQueue);
+  const loop = agent.get(IAgentLoopService);
+
+  try {
+    await agent.rpc.prompt({ input: [{ type: 'text', text: 'Prompt A' }], promptId: 'p_a' });
+    await model.hold('cancel-hold').reached();
+
+    queue.submitCompact({ agentId: 'main', commandId: 'cmd_compact' });
+    expect(() => queue.submitCompact({ agentId: 'main', commandId: 'cmd_compact_2' })).toThrow(/already queued/);
+
+    expect(loop.cancel()).toBe(true);
+    await model.hold('compact-hold').reached();
+    expect(() => queue.submitCompact({ agentId: 'main', commandId: 'cmd_compact_3' })).toThrow(/already running/);
+
+    model.hold('compact-hold').release();
+    await loop.settled();
+
+    expect(queue.list('main')).toEqual([]);
+    expect(model.requests('compaction')).toHaveLength(1);
+    expect(loop.loop.state.held).toBe(false);
+  } finally {
+    model.hold('cancel-hold').release();
+    model.hold('compact-hold').release();
+  }
+});
+
+test('cancels a starting prompt without reporting prompt not found', async ({ agent, model }) => {
+  const loop = agent.get(IAgentLoopService);
+  let releaseGate!: () => void;
+  const gateWait = new Promise<void>((resolve) => {
+    releaseGate = resolve;
+  });
+  const gate = loop.hooks.onBeforeSubmitPrompt.register('hold-prompt', async (_ctx, next) => {
+    await gateWait;
+    await next();
+  });
+
+  try {
+    const submitted = loop.submit({
+      role: 'user',
+      content: [{ type: 'text', text: 'held at gate' }],
+      attributes: { promptId: 'p_starting' },
+    });
+    await vi.waitFor(() => expect(loop.loop.state.turn?.starting).toBe(true));
+    expect(loop.cancel({ promptId: submitted.id })).toBe(true);
+    releaseGate();
+    await loop.settled();
+    expect(loop.promptSnapshot(submitted.id)?.state).toBe('cancelled');
+    expect(model.requests('main')).toHaveLength(0);
+  } finally {
+    releaseGate();
+    gate.dispose();
+  }
+});
+
 test('returns queued admission immediately and rejects rejectIfBusy while a quiescence hold blocks an idle loop', async ({ agent, model }) => {
   model.script(say('seed'), say('after hold'));
   await agent.rpc.prompt({ input: [{ type: 'text', text: 'seed' }] });
@@ -140,7 +199,6 @@ for (const seed of [1, 7, 42, 1337, 9001]) {
       held(`seed-${seed}-hold`, say('opener reply')),
       ...Array.from({ length: 5 }, (_, i) => say(`followup ${i}`)),
     );
-    model.lane('compaction').script(say('summary 0'));
 
     const queue = agent.get(ISessionCommandQueue);
     const activity = agent.get(ISessionActivityView);
@@ -180,7 +238,9 @@ for (const seed of [1, 7, 42, 1337, 9001]) {
         const j = Math.floor(rand() * (i + 1));
         [shuffled[i], shuffled[j]] = [shuffled[j]!, shuffled[i]!];
       }
+      const [firstCompact, duplicateCompact] = shuffled.filter((id) => id.startsWith('c_'));
       for (const id of shuffled) {
+        if (id === duplicateCompact) continue;
         if (id.startsWith('c_')) {
           queue.submitCompact({ agentId: 'main', commandId: id, instruction: `keep ${id}` });
         } else {
@@ -188,6 +248,10 @@ for (const seed of [1, 7, 42, 1337, 9001]) {
         }
         expected.push(id);
       }
+      expect(firstCompact).toBeDefined();
+      expect(duplicateCompact).toBeDefined();
+      expect(() => queue.submitCompact({ agentId: 'main', commandId: duplicateCompact!, instruction: `keep ${duplicateCompact}` }))
+        .toThrow(/already queued/);
 
       const movable = expected.slice(1);
       const movedId = pick(movable);
@@ -211,7 +275,7 @@ for (const seed of [1, 7, 42, 1337, 9001]) {
       expect(queue.list('main').map((command) => command.commandId)).toEqual(expected.slice(2));
 
       expect(expected.filter((id) => !id.startsWith('c_'))).toHaveLength(6);
-      expect(expected.filter((id) => id.startsWith('c_'))).toHaveLength(1);
+      expect(expected.filter((id) => id.startsWith('c_'))).toHaveLength(0);
 
       model.hold(`seed-${seed}-hold`).release();
       await loop.settled();

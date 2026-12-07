@@ -110,6 +110,19 @@ async function postWithRc<T>(
   });
 }
 
+async function putPromptWithRc(
+  started: StartedClient,
+  sessionId: string,
+  promptId: string,
+  text: string,
+): Promise<unknown> {
+  return started.client.rest.request(`/api/v1/sessions/${sessionId}/prompts/${promptId}`, {
+    method: 'PUT',
+    body: { content: [{ type: 'text', text }] },
+    headers: { 'x-kimi-access-channel': 'rc' },
+  });
+}
+
 function workspaceKeyOf(workDir: string): string {
   const normalized = workDir.replaceAll('\\', '/').replace(/\/+$/, '');
   const base = normalized.split('/').pop() ?? normalized;
@@ -288,9 +301,7 @@ test('only desktop-host prompts widen CLI sessions, and web/RC creates and forks
     expect(cliTurns).toMatchObject([
       { status: 'ended', outcome: 'completed' },
     ]);
-    await postWithRc(cliWeb, `/api/v1/sessions/${cliB.id}/prompts`, {
-      content: [{ type: 'text', text: 'follow up from cli rc' }],
-    });
+    await putPromptWithRc(cliWeb, cliB.id, 'prompt-cli-rc-follow-up', 'follow up from cli rc');
     await cliWeb.client.waitIdle(cliB.id);
     for (const s of cliSessions) {
       expect((await cliWeb.client.session(s.id))['visibility']).toEqual(['cli']);
@@ -308,9 +319,7 @@ test('only desktop-host prompts widen CLI sessions, and web/RC creates and forks
     await socket.subscribe(cliA.id);
     expect(socket.turns(cliA.id)).toHaveLength(1);
 
-    await postWithRc(desktop, `/api/v1/sessions/${cliA.id}/prompts`, {
-      content: [{ type: 'text', text: 'follow up from desktop rc' }],
-    });
+    await putPromptWithRc(desktop, cliA.id, 'prompt-desktop-rc-follow-up', 'follow up from desktop rc');
     await desktop.client.waitIdle(cliA.id);
     await socket.waitFor(
       (frame) =>

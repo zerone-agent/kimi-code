@@ -140,6 +140,18 @@ class AgentWatch implements IDisposable {
           }),
         );
       }
+      this.subscriptions.push(
+        onCoreLoopEvent(bus, 'prompt.canceled', (event) => {
+          this.schedule();
+          if (event.startingTurnId === undefined) return;
+          const loop = optionalService(this.handle, IAgentLoopService)?.loop;
+          if (loop === undefined) return;
+          void loop.waitForIdle().then(
+            () => this.schedule(),
+            () => this.schedule(),
+          );
+        }),
+      );
       for (const type of STATE_EVENT_TYPES) {
         this.subscriptions.push(
           bus.subscribe(type, () => {

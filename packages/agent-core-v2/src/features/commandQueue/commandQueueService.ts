@@ -88,10 +88,16 @@ export class SessionCommandQueueService extends Disposable implements ISessionCo
     if (loopState.status !== 'running' && loopState.activeCommand === undefined && loopService.rawHistory().length === 0) {
       throw new Error2(ErrorCodes.COMPACTION_UNABLE, 'No messages to compact in current history.');
     }
+    if (compaction.compacting !== null || loopState.activeCommand?.kind === 'compact') {
+      throw new Error2(ErrorCodes.COMPACTION_UNABLE, 'A compaction is already running. Wait for it to finish, then retry.');
+    }
+    if (loopState.inbox.commands.some((entry) => entry.kind === 'host' && entry.command.kind === 'compact')) {
+      throw new Error2(ErrorCodes.COMPACTION_UNABLE, 'A compaction is already queued.');
+    }
     if (loopState.inbox.commands.some((entry) => queuedCommandId(entry) === commandId)) {
       throw new Error2(ErrorCodes.REQUEST_INVALID, `command ${commandId} is already queued`);
     }
-    const immediate = compaction.compacting === null && canDispatchImmediately(loopService.loop);
+    const immediate = canDispatchImmediately(loopService.loop);
     const accepted = loopService.loop.submitCommand({
       id: commandId,
       kind: 'compact',

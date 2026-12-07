@@ -666,7 +666,7 @@ export function usePromptPipeline(rawState: ExtendedState, deps: PromptPipelineD
         return outcome;
       }
 
-      if (result.acceptedAs === 'queue' || result.status === 'queued') {
+      if (result.acceptedAs === 'queue') {
         promptStore().patchOptimisticMessage(sid, tempId, {
           'kimiWeb.queued': true,
           ...markDelivery(false),
@@ -984,8 +984,10 @@ export function usePromptPipeline(rawState: ExtendedState, deps: PromptPipelineD
     const local = promptStore().queuedBySession[sid] ?? [];
     const localFrom = local.findIndex((entry) => entry.id === promptId);
     if (localFrom >= 0) {
-      const localTo = beforePromptId === undefined ? local.length - 1 : local.findIndex((entry) => entry.id === beforePromptId);
-      if (localTo < 0) return;
+      const targetIndex = beforePromptId === undefined ? local.length : local.findIndex((entry) => entry.id === beforePromptId);
+      if (targetIndex < 0) return;
+      const localTo = localFrom < targetIndex ? targetIndex - 1 : targetIndex;
+      if (localTo === localFrom) return;
       const moved = promptStore().moveQueued(sid, localFrom, localTo);
       if (moved !== null) resumeAfterExhaustedHeadChanged(sid, moved.previousHead, moved.nextHead);
       return;

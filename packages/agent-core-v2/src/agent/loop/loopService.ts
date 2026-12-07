@@ -1386,7 +1386,9 @@ export class AgentLoopService extends Disposable implements IAgentLoopService {
     }
     this.turns.abort(activeTurnId, cancellation);
     const hasUserContinuation =
-      loop.state.inbox.commands.some((entry) => entry.kind === 'prompt' && entry.message.attributes?.origin?.kind === 'user') ||
+      loop.state.inbox.commands.some((entry) =>
+        entry.kind === 'host' || entry.message.attributes?.origin?.kind === 'user',
+      ) ||
       loop.state.inbox.notify.some((entry) => entry.attributes?.origin?.kind === 'user');
     loop.abort(cancellation, {
       continue: options?.continue ?? (!isUserCancellation(cancellation) || hasUserContinuation),

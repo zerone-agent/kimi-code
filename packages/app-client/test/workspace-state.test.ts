@@ -2866,6 +2866,25 @@ describe('useWorkspaceState — snapshot prompt recovery', () => {
     expect(promptStore().queueBySession.sess_1?.map((entry) => entry.promptId)).toEqual(['p_c', 'p_a', 'p_b']);
   });
 
+  it('moves locally held prompts before the target when reordering forward', async () => {
+    const state = createState();
+    promptStore().enqueueForSession('sess_1', { text: 'a', skills: [] });
+    promptStore().enqueueForSession('sess_1', { text: 'b', skills: [] });
+    promptStore().enqueueForSession('sess_1', { text: 'c', skills: [] });
+    const [a, b, c] = promptStore().queuedBySession.sess_1!;
+    const ws = createWorkspaceRig(state, promptDeps());
+
+    await ws.reorderQueue(a!.id, c!.id);
+    expect(promptStore().queuedBySession.sess_1?.map((entry) => entry.text)).toEqual(['b', 'a', 'c']);
+
+    await ws.reorderQueue(b!.id, a!.id);
+    expect(promptStore().queuedBySession.sess_1?.map((entry) => entry.text)).toEqual(['b', 'a', 'c']);
+
+    await ws.reorderQueue(b!.id, undefined);
+    expect(promptStore().queuedBySession.sess_1?.map((entry) => entry.text)).toEqual(['a', 'c', 'b']);
+    expect(apiMock.moveQueuedPrompt).not.toHaveBeenCalled();
+  });
+
   it('does not bring a withdrawn prompt back when a later move fails', async () => {
     const state = createState();
     promptStore().setQueue('sess_1', [queuedInput('p_first', 'first'), queuedInput('p_second', 'second'), queuedInput('p_third', 'third')]);

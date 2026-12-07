@@ -2808,6 +2808,48 @@ describe('SessionEventBroadcaster', () => {
 
       expect(statuses().slice(attached)).toEqual(['idle', 'idle']);
     });
+
+    it('pushes idle after a starting turn is cancelled without an announced turn.ended', async () => {
+      const lc = new FakeLifecycle();
+      const main = lc.addAgent('main');
+      withAgentState(main);
+      sessions.set('s1', lc);
+      let running = false;
+      let releaseIdle!: () => void;
+      const idle = new Promise<void>((resolve) => {
+        releaseIdle = resolve;
+      });
+      Object.assign(main.accessor.get(IAgentLoopService) as Record<string, unknown>, {
+        snapshot: () => ({ state: running ? 'running' : 'idle' }),
+        loop: {
+          state: { inbox: { commands: [], notify: [], remind: [] } },
+          onDidChangeQueue: () => () => {},
+          waitForIdle: () => idle,
+        },
+      });
+      bc = makeBroadcasterForAgents();
+
+      const view = collectingTarget();
+      await bc.subscribe('s1', view.target, ['main']);
+      const statuses = (): unknown[] =>
+        stateFramesOf(view)
+          .filter((frame) => frame.type === 'agent' && frame.agent_id === 'main')
+          .map((frame) => frame['status']);
+      expect(statuses()).toEqual(['idle']);
+
+      running = true;
+      main.bus.emit(agentEvent('core.loop.event', {
+        agentId: 'main',
+        event: { type: 'prompt.canceled', promptId: 'p1', canceled: true, startingTurnId: 1 },
+      }));
+      await settle();
+      expect(statuses()).toEqual(['idle', 'running']);
+
+      running = false;
+      releaseIdle();
+      await settle();
+      expect(statuses()).toEqual(['idle', 'running', 'idle']);
+    });
   });
 });
 

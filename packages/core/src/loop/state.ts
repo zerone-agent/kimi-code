@@ -9,6 +9,7 @@ import type { LiveTool } from './live';
 
 export type LoopTurn = Pick<TurnState, 'id' | 'trigger' | 'step' | 'bypassMaxSteps'> & {
   readonly starting?: boolean;
+  readonly ending?: boolean;
 };
 
 export type LoopToolCall = Pick<LiveTool, 'toolCall' | 'turnId' | 'detached'>;
