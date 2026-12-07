@@ -496,6 +496,7 @@ export async function runPromptSubmission(
   const body: PromptSubmission = skills === undefined ? submission : { ...submission, skills };
   const submitOnce = async (): Promise<unknown> => {
     let preparedMedia: PromptMediaPreparation | undefined;
+    let admission: ReturnType<IAgentLoopService['beginPromptAdmission']> | undefined;
     let enqueued = false;
     try {
       const session = await resolveSession(core, session_id);
@@ -522,6 +523,7 @@ export async function runPromptSubmission(
         session.accessor.get(ISessionMediaStore),
       );
       resolved ??= await resolvePromptFromSession(session, body.agent_id);
+      admission = body.skills === undefined ? resolved.prompt.beginPromptAdmission(promptId) : undefined;
 
       const telemetry = core.accessor.get(ITelemetryService).withContext({ session_id });
       const environmentMedia = environmentMediaTargets(resolved.binding.current, resolved.environment);
@@ -648,6 +650,10 @@ export async function runPromptSubmission(
       if (directSteer) {
         const steerable = resolved.prompt.loop.state.status === 'running';
         const { id } = steerable ? resolved.prompt.sendNow(entry) : resolved.prompt.submit(entry);
+        const steerCancellation = admission?.cancellation;
+        admission?.dispose();
+        admission = undefined;
+        if (steerCancellation !== undefined) resolved.prompt.cancel({ promptId: id }, steerCancellation);
         onEnqueued();
         enqueued = true;
         if (steerable || resolved.prompt.promptSnapshot(id)?.state === 'running') {
@@ -666,6 +672,10 @@ export async function runPromptSubmission(
         message: entry,
         delivery: body.delivery,
       });
+      const cancellation = admission?.cancellation;
+      admission?.dispose();
+      admission = undefined;
+      if (cancellation !== undefined) resolved.prompt.cancel({ promptId: ack.commandId }, cancellation);
       onEnqueued();
       enqueued = true;
       let turnId: string | undefined;
@@ -693,6 +703,8 @@ export async function runPromptSubmission(
     } catch (error) {
       if (!enqueued) await preparedMedia?.discardStaged();
       throw error;
+    } finally {
+      admission?.dispose();
     }
   };
   return reloadOnStale(core.accessor, session_id, submitOnce);

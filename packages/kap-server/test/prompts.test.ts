@@ -2021,6 +2021,48 @@ describe('server-v2 /api/v1 prompts', () => {
     }
   });
 
+  it('honors an abort that arrives while prompt metadata is still being written before queue admission', async () => {
+    const restoreModel = stubUnreachableModel();
+    try {
+      const id = await createSession(home as string);
+      await createMainAgent(id);
+      const session = getLiveSessionById(server!.core.accessor, id)!;
+      const metadata = session.accessor.get(ISessionMetadata);
+      let releaseMetadata!: () => void;
+      let markEntered!: () => void;
+      const entered = new Promise<void>((resolve) => {
+        markEntered = resolve;
+      });
+      const gate = new Promise<void>((resolve) => {
+        releaseMetadata = resolve;
+      });
+      const original = metadata.applyPromptMetadata.bind(metadata);
+      vi.spyOn(metadata, 'applyPromptMetadata').mockImplementationOnce(async (lastPrompt, title) => {
+        markEntered();
+        await gate;
+        return original(lastPrompt, title);
+      });
+
+      const promptId = nextPromptId();
+      const submitted = call<PromptItemWire>('PUT', `/api/v1/sessions/${id}/prompts/${promptId}`, {
+        content: [{ type: 'text', text: 'abort before queue admission' }],
+      });
+      await entered;
+      const aborted = await call<{ aborted: boolean }>('POST', `/api/v1/sessions/${id}/prompts/${promptId}:abort`);
+      expect(aborted.body.code).toBe(0);
+      expect(aborted.body.data).toEqual({ aborted: true });
+      releaseMetadata();
+      await submitted;
+
+      const loop = session.accessor.get(IAgentLifecycleService).handleOf('main')!.accessor.get(IAgentLoopService);
+      await loop.settled();
+      expect(loop.promptSnapshot(promptId)?.state).toBe('cancelled');
+      expect(loop.rawHistory()).toHaveLength(0);
+    } finally {
+      restoreModel();
+    }
+  });
+
   it('returns 40402 when aborting an unknown prompt', async () => {
     const id = await createSession(home as string);
     await createMainAgent(id);
