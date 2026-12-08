@@ -380,12 +380,15 @@ export async function startServer(opts: ServerStartOptions): Promise<RunningServ
   const allowedOrigins = opts.corsOrigins ?? parseCorsOrigins();
   app.addHook('onRequest', hostCheck.onRequest);
   app.addHook('onRequest', createOriginHook({ allowedOrigins }));
-  if (!disableAuth) {
-    app.addHook(
-      'onRequest',
-      createAuthHook(authTokenService, { limiter: authFailureLimiter, validateCredential, mediaPreviewGrants }),
-    );
-  } else if (opts.disableAuth === true) {
+  app.addHook(
+    'onRequest',
+    createAuthHook(authTokenService, {
+      validateCredential,
+      mediaPreviewGrants,
+      ...(disableAuth ? { isBypassed: () => true } : { limiter: authFailureLimiter }),
+    }),
+  );
+  if (opts.disableAuth === true) {
     logger.warn(
       { host, exposureClass },
       'DANGEROUS: bearer-token auth is DISABLED (--dangerous-bypass-auth) — every REST and WebSocket route accepts unauthenticated requests',

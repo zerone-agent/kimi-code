@@ -73,11 +73,8 @@ export function createAuthHook(
     const header = req.headers.authorization;
     const token = extractBearer(header);
 
-    if (isBypassed(req)) {
-      return;
-    }
-
-    if (header !== undefined) {
+    const bypassed = isBypassed(req);
+    if (header !== undefined && !bypassed) {
       req.headers.authorization = REDACTED;
     }
 
@@ -96,6 +93,8 @@ export function createAuthHook(
       }
       return;
     }
+
+    if (bypassed) return;
 
     if (token === null) {
       opts?.limiter?.recordFailure(req.ip);

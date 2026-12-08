@@ -215,4 +215,33 @@ describe('server-v2 /api/v1 bearer auth', () => {
     expect(original.rawPayload.equals(bytes)).toBe(true);
   });
 
+  it('bounds granted media reads while preserving anonymous downloads when bearer authentication is disabled', async () => {
+    const anonymousHome = await mkdtemp(join(tmpdir(), 'kimi-media-no-auth-'));
+    const anonymousServer = await startServer({
+      hostIdentity: TEST_HOST_IDENTITY, host: '127.0.0.1', port: 0,
+      homeDir: anonymousHome, logLevel: 'silent', disableAuth: true, skipInstanceRegistry: true,
+    });
+    try {
+      const path = join(anonymousHome, 'clip.mp4');
+      const bytes = Buffer.alloc(MEDIA_PREVIEW_CHUNK_BYTES + 16, 3);
+      await writeFile(path, bytes);
+      const target = `/api/v1/fs:content?path=${encodeURIComponent(path)}`;
+      const issued = await anonymousServer.app.inject({ method: 'POST', url: '/api/v1/media-preview-grants', payload: { target } });
+      expect(issued.statusCode).toBe(200);
+      const grant = issued.json().data as { target: string };
+      const preview = await anonymousServer.app.inject({ method: 'GET', url: `/api/v1${grant.target}` });
+      expect(preview.statusCode).toBe(206);
+      expect(preview.rawPayload.length).toBe(MEDIA_PREVIEW_CHUNK_BYTES);
+      expect(preview.headers['content-range']).toBe(`bytes 0-${String(MEDIA_PREVIEW_CHUNK_BYTES - 1)}/${String(bytes.length)}`);
+      expect(preview.headers['cache-control']).toBe('no-store');
+      expect(preview.headers['content-security-policy']).toContain('sandbox');
+      const original = await anonymousServer.app.inject({ method: 'GET', url: target });
+      expect(original.statusCode).toBe(200);
+      expect(original.rawPayload.equals(bytes)).toBe(true);
+    } finally {
+      await anonymousServer.close();
+      await rm(anonymousHome, { recursive: true, force: true });
+    }
+  });
+
 });
