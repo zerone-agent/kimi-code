@@ -64,6 +64,14 @@ export const quoteSchema = z.strictObject({
   finalized: z.literal(true),
 });
 const digest = z.hash('sha256');
+export const admissionRecordSchema = z.strictObject({
+  schemaVersion: z.literal(1),
+  workspaceId: text,
+  cardId: marketId,
+  runId: marketId,
+  key: text,
+  requestDigest: digest,
+});
 export const artifactKinds = ['raw', 'table', 'response'] as const;
 export const artifactKind = z.enum(artifactKinds);
 const artifactRef = z.strictObject({

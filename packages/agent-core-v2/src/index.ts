@@ -545,6 +545,8 @@ import '#/session/workspaceContext/agentWorkspaceContextService';
 export * from '#/app/projectLocalConfig/projectLocalConfig';
 export * from '#/app/project/project';
 export * from '#/app/project/projectService';
+export * from '#/app/marketCards/marketCardService';
+export * from '#/app/marketCards/marketCard';
 export * from '#/app/project/projectAlias';
 export * from '#/app/project/projectEvents';
 export * from '#/app/project/projectPersistence';

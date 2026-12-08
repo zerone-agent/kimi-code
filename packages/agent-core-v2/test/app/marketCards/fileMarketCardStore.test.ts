@@ -473,3 +473,98 @@ it('rejects a revision restarting a completed run and prohibits recovery writes'
   });
   expect(await readdir(revisions)).toHaveLength(4);
 });
+
+it('separates admission from query completion and publishes the joining key before releasing admission', async () => {
+  const { store, open: reopen, cardId, dir } = await seeded();
+  const other = reopen();
+  const run = start();
+  const started = deferred();
+  const finish = deferred();
+  const owner = store.withLock('ws', cardId, async (tx) => {
+    await tx.start(run);
+    started.resolve();
+    await finish.promise;
+    await tx.finish(interrupted(run.runId));
+  });
+  await started.promise;
+  const linking = deferred();
+  const permit = deferred();
+  const real = await vi.importActual<typeof import('node:fs/promises')>('node:fs/promises');
+  vi.mocked(link).mockImplementation(async (from, to) => {
+    if (String(to).includes(join(dir, 'runs', run.runId, 'accepted'))) {
+      linking.resolve();
+      await permit.promise;
+    }
+    await real.link(from, to);
+  });
+  try {
+    const joining = other.withAdmission('ws', cardId, (admission) => admission.joinActive('joined'));
+    await linking.promise;
+    finish.resolve();
+    await owner;
+    await expect(store.withAdmission('ws', cardId, (admission) => admission.find('joined')))
+      .rejects.toBeInstanceOf(MarketCardBusyError);
+    expect(await store.getRunByIdempotencyKey('ws', cardId, 'joined')).toBeUndefined();
+    permit.resolve();
+    expect((await joining)?.runId).toBe(run.runId);
+    expect(await reopen().getRunByIdempotencyKey('ws', cardId, 'joined')).toMatchObject({ runId: run.runId, state: 'interrupted' });
+    const aliasDir = join(dir, 'runs', run.runId, 'accepted');
+    const [file] = await readdir(aliasDir);
+    const alias = JSON.parse(await readFile(join(aliasDir, file!), 'utf8'));
+    await writeFile(join(aliasDir, file!), JSON.stringify({ ...alias, requestDigest: '0'.repeat(64) }));
+    await expect(store.getRunByIdempotencyKey('ws', cardId, 'joined')).rejects.toThrow(/admission record/);
+  } finally {
+    permit.resolve();
+    finish.resolve();
+    vi.mocked(link).mockImplementation(real.link);
+  }
+});
+
+it('rejects a key accepted by two published runs', async () => {
+  const { store, cardId } = await seeded();
+  for (const key of ['first', 'second']) {
+    await store.withLock('ws', cardId, async (tx) => {
+      const { run } = await tx.start({ ...start(), idempotencyKey: key });
+      if (key === 'first') await tx.finish(interrupted(run.runId));
+    });
+  }
+  await store.withAdmission('ws', cardId, (admission) => admission.joinActive('third'));
+  const view = await store.get('ws', cardId);
+  await store.withLock('ws', cardId, (tx) => tx.finish(interrupted(view.lastAttempt!.runId)));
+  await store.withLock('ws', cardId, async (tx) => {
+    const { run } = await tx.start({ ...start(), idempotencyKey: 'third' });
+    await tx.finish(interrupted(run.runId));
+  });
+  await expect(store.getRunByIdempotencyKey('ws', cardId, 'third')).rejects.toThrow(/more than one run/);
+});
+
+it('does not publish a running revision when its admission lease is lost during start', async () => {
+  const { store, cardId, dir } = await seeded();
+  const real = await vi.importActual<typeof import('node:fs/promises')>('node:fs/promises');
+  const syncing = deferred();
+  const resume = deferred();
+  vi.mocked(openFile).mockImplementation(async (path, ...options) => {
+    const file = await real.open(path, ...options);
+    if (String(path).includes(join('revisions', '.tmp-'))) {
+      const sync = file.sync.bind(file);
+      file.sync = async () => {
+        await sync();
+        syncing.resolve();
+        await resume.promise;
+      };
+    }
+    return file;
+  });
+  try {
+    const attempt = store.withAdmission('ws', cardId, (admission) =>
+      store.withLock('ws', cardId, (tx) => tx.start(start(), admission)));
+    await syncing.promise;
+    await rmdir(join(dir, 'admission.lock'));
+    resume.resolve();
+    await expect(attempt).rejects.toThrow(/lease lost/);
+    expect((await store.get('ws', cardId)).lastAttempt).toBeUndefined();
+  } finally {
+    resume.resolve();
+    vi.mocked(openFile).mockImplementation(real.open);
+  }
+});

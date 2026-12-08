@@ -20,6 +20,7 @@ import type {
 } from './marketCard';
 import { serializeMarketTable } from './marketCardData';
 import {
+  admissionRecordSchema,
   artifactKind,
   artifactKinds,
   bindingSchema,
@@ -53,8 +54,16 @@ export interface MarketCardTransaction {
   readonly signal: AbortSignal;
   readonly view: MarketCardView;
   getRunByIdempotencyKey(key: string): Promise<MarketCardRun | undefined>;
-  start(input: MarketCardRun): Promise<{ run: MarketCardRun; outputDir: string }>;
-  finish(result: MarketRunCompletion): Promise<MarketCardView>;
+  start(input: MarketCardRun, admission?: MarketCardAdmission): Promise<{ run: MarketCardRun; outputDir: string }>;
+  finish(result: MarketRunCompletion, publication?: MarketPublicationGuard): Promise<MarketCardView>;
+}
+export interface MarketPublicationGuard {
+  signal: AbortSignal;
+  verify(): Promise<void>;
+}
+export interface MarketCardAdmission extends MarketPublicationGuard {
+  find(key: string): Promise<MarketCardRun | undefined>;
+  joinActive(key: string): Promise<MarketCardRun | undefined>;
 }
 interface Lease {
   signal: AbortSignal;
@@ -249,6 +258,26 @@ async function checkedRequest(runDir: string, ref: RunRef) {
   )
     throw corrupt('Invalid market request');
   return manifest;
+}
+async function acceptedKeys(entry: Entry, runDir: string, ref: RunRef) {
+  let dir: string;
+  try {
+    dir = await directory(runDir, 'accepted');
+  } catch (error) {
+    if (code(error) === 'ENOENT') return [];
+    throw error;
+  }
+  const keys: string[] = [];
+  for (const file of await readdir(dir)) {
+    if (file.startsWith('.tmp-')) continue;
+    const record = admissionRecordSchema.parse(json(await bytesAt(dir, file)));
+    if (file !== digest(record.key) + '.json' || record.workspaceId !== entry.identity.workspaceId ||
+        record.cardId !== entry.identity.cardId || record.runId !== ref.runId ||
+        record.requestDigest !== (ref.requestDigest ?? ref.digest))
+      throw corrupt('Invalid market admission record');
+    keys.push(record.key);
+  }
+  return keys;
 }
 async function readManifest(entry: Entry, ref: RunRef) {
   const runs = await directory(entry.dir, 'runs');
@@ -520,14 +549,20 @@ export class FileMarketCardStore {
     const { dir, names } = await revisions(entry);
     const seen = new Set<string>();
     const runs = await directory(entry.dir, 'runs');
+    let match: RunRef | undefined;
     for (const name of names) {
       const { revision } = await readRevision(entry, dir, name);
       const ref = revision.attempt;
       if (!ref || seen.has(ref.runId)) continue;
       seen.add(ref.runId);
-      const request = await checkedRequest(await directory(runs, ref.runId), ref);
-      if (request.run.idempotencyKey === key) return (await loadManifest(entry, ref)).manifest.run;
+      const runDir = await directory(runs, ref.runId);
+      const request = await checkedRequest(runDir, ref);
+      const aliases = await acceptedKeys(entry, runDir, ref);
+      if (request.run.idempotencyKey !== key && !aliases.includes(key)) continue;
+      if (match) throw corrupt('Market key accepted by more than one run');
+      match = ref;
     }
+    if (match) return (await loadManifest(entry, match)).manifest.run;
   }
   async getRun(workspaceId: string, cardId: string, runId: string): Promise<MarketCardRun> {
     return (await this.published(workspaceId, cardId, runId)).manifest.run;
@@ -540,35 +575,89 @@ export class FileMarketCardStore {
     if (!file || !bytes) throw new StorageError('storage.not_found', 'Market artifact not published');
     return { fileName: file.fileName, mimeType: file.mimeType, bytes };
   }
+  private async withCardLease<T>(
+    workspaceId: string, cardId: string, kind: 'run' | 'admission',
+    operation: (entry: Entry, lease: Lease) => Promise<T>,
+  ): Promise<T> {
+    const entry = await this.entry(workspaceId, cardId);
+    return locked(kind === 'run' ? entry.dir : join(entry.dir, 'admission'), async (lease) => {
+      const original = await lstat(entry.dir, { bigint: true });
+      const verify = async () => {
+        lease.guard();
+        const fresh = await this.entry(workspaceId, cardId);
+        const stat = await lstat(fresh.dir, { bigint: true });
+        if (fresh.dir !== entry.dir || fresh.identityDigest !== entry.identityDigest ||
+            original.ino !== stat.ino || original.dev !== stat.dev)
+          throw new MarketCardConflictError('Market card ownership changed');
+        await lease.verify();
+        lease.guard();
+      };
+      await verify();
+      return operation(entry, { ...lease, verify });
+    });
+  }
+
+  async withAdmission<T>(workspaceId: string, cardId: string, operation: (admission: MarketCardAdmission) => Promise<T>, request?: MarketPublicationGuard) {
+    return this.withCardLease(workspaceId, cardId, 'admission', async (entry, lease) => {
+      const signal = request ? AbortSignal.any([request.signal, lease.signal]) : lease.signal;
+      const verify = async () => {
+        signal.throwIfAborted();
+        await lease.verify();
+        await request?.verify();
+        signal.throwIfAborted();
+      };
+      const find = async (key: string) => {
+        await lease.verify();
+        const found = await this.getRunByIdempotencyKey(workspaceId, cardId, key);
+        await lease.verify();
+        return found;
+      };
+      return operation({
+        signal, verify,
+        find,
+        joinActive: async (key) => {
+          const previous = await find(key);
+          if (previous) return previous;
+          const current = await snapshot(entry);
+          const run = current.view.lastAttempt;
+          const ref = current.revision.attempt;
+          if (!ref || ref.publication || !run || run.state !== 'running') return undefined;
+          const runs = await directory(entry.dir, 'runs');
+          const runDir = await directory(runs, run.runId);
+          const dir = await directory(runDir, 'accepted', true);
+          const record = admissionRecordSchema.parse({
+            schemaVersion: 1, workspaceId, cardId, runId: run.runId, key, requestDigest: ref.digest,
+          });
+          await immutable(dir, digest(record.key) + '.json', JSON.stringify(record), async () => {
+            await lease.verify();
+            const revDir = await directory(entry.dir, 'revisions');
+            const { revisionDigest } = await readRevision(entry, revDir, revisionName(current.revision.revision));
+            if (revisionDigest !== current.revisionDigest) throw corrupt('Market admission origin changed');
+            await checkedRequest(runDir, ref);
+            await verify();
+          }, () => {
+            lease.guard();
+            signal.throwIfAborted();
+          });
+          return run;
+        },
+      });
+    });
+  }
+
   async withLock<T>(
     workspaceId: string,
     cardId: string,
     operation: (tx: MarketCardTransaction) => Promise<T>
   ): Promise<T> {
-    const entry = await this.entry(workspaceId, cardId);
-    return locked(entry.dir, async (lease) => {
-      const original = await lstat(entry.dir, { bigint: true });
-      const ownership = async () => {
-        lease.guard();
-        const fresh = await this.entry(workspaceId, cardId);
-        const stat = await lstat(fresh.dir, { bigint: true });
-        if (
-          fresh.dir !== entry.dir ||
-          fresh.identityDigest !== entry.identityDigest ||
-          original.ino !== stat.ino ||
-          original.dev !== stat.dev
-        )
-          throw new MarketCardConflictError('Market card ownership changed');
-        await lease.verify();
-        lease.guard();
-      };
-      await ownership();
+    return this.withCardLease(workspaceId, cardId, 'run', async (entry, lease) => {
       let current = await snapshot(entry);
       let started = false;
       let finished = false;
+      let finalizationFailed = false;
       let pending = false;
       const verify = async () => {
-        await ownership();
+        await lease.verify();
         const { dir, names } = await revisions(entry);
         if (
           names[0] !== revisionName(current.revision.revision) ||
@@ -577,7 +666,7 @@ export class FileMarketCardStore {
           throw new MarketCardConflictError('Market revision changed');
         lease.guard();
       };
-      const commit = async (attempt: RunRef, success: RunRef | undefined) => {
+      const commit = async (attempt: RunRef, success: RunRef | undefined, guard?: Pick<MarketCardAdmission, 'verify'> & { signal?: AbortSignal }) => {
         const revision: Revision = { ...current.revision, revision: current.revision.revision + 1, attempt, success };
         const revDir = await directory(entry.dir, 'revisions');
         await immutable(
@@ -590,10 +679,14 @@ export class FileMarketCardStore {
             await loadManifest(entry, attempt);
             if (success && success !== attempt) await loadManifest(entry, success);
             await verify();
+            await guard?.verify();
           },
-          lease.guard
+          () => {
+            lease.guard();
+            guard?.signal?.throwIfAborted();
+          }
         );
-        await ownership();
+        await lease.verify();
         current = await snapshot(entry);
         return structuredClone(current.view);
       };
@@ -609,7 +702,7 @@ export class FileMarketCardStore {
           await verify();
           return run;
         },
-        async start(input) {
+        async start(input, admission) {
           lease.guard();
           if (pending || started || finished || current.view.lastAttempt?.state === 'running')
             throw new MarketCardConflictError('Market run already started');
@@ -625,45 +718,56 @@ export class FileMarketCardStore {
             const outputDir = await directory(runDir, 'output', true);
             const bytes = JSON.stringify({ run, artifacts: {} });
             await immutable(runDir, 'request.json', bytes, verify, lease.guard);
-            await commit({ runId: run.runId, digest: digest(bytes) }, current.revision.success);
+            await commit({ runId: run.runId, digest: digest(bytes) }, current.revision.success, admission);
             return { run, outputDir };
           } finally {
             pending = false;
           }
         },
-        async finish(result) {
+        async finish(result, guard) {
           lease.guard();
           const previous = current.view.lastAttempt;
           if (pending || finished || !previous || previous.state !== 'running' || previous.runId !== result.runId)
             throw new MarketCardConflictError('Market run cannot finish');
-          finished = true;
+          if (finalizationFailed && result.state !== 'error' && result.state !== 'interrupted')
+            throw new MarketCardConflictError('Failed market publication can only record an error or interruption');
           if (!started && result.state !== 'interrupted')
             throw new MarketCardConflictError('Abandoned market run requires interruption');
-          await verify();
-          const { artifacts, quote, ...fields } = result;
-          const run = runSchema.parse({ ...previous, ...fields });
-          const runs = await directory(entry.dir, 'runs');
-          const runDir = await directory(runs, run.runId);
-          const publication = randomUUID();
-          const dir = join(runDir, publication);
-          await makeDirectory(dir);
-          const refs: Manifest['artifacts'] = {};
-          for (const kind of artifactKinds) {
-            const file = artifacts?.[kind];
-            if (!file) continue;
-            if (kind === 'table' && run.state !== 'success') throw corrupt('Failed run cannot publish a table');
-            await immutable(dir, kind, file.bytes, verify, lease.guard);
-            refs[kind] = { fileName: file.fileName, mimeType: file.mimeType, digest: digest(file.bytes) };
+          pending = true;
+          try {
+            await verify();
+            const { artifacts, quote, ...fields } = result;
+            const run = runSchema.parse({ ...previous, ...fields });
+            const runs = await directory(entry.dir, 'runs');
+            const runDir = await directory(runs, run.runId);
+            const publication = randomUUID();
+            const dir = join(runDir, publication);
+            await makeDirectory(dir);
+            const refs: Manifest['artifacts'] = {};
+            for (const kind of artifactKinds) {
+              const file = artifacts?.[kind];
+              if (!file) continue;
+              if (kind === 'table' && run.state !== 'success') throw corrupt('Failed run cannot publish a table');
+              await immutable(dir, kind, file.bytes, verify, lease.guard);
+              refs[kind] = { fileName: file.fileName, mimeType: file.mimeType, digest: digest(file.bytes) };
+            }
+            const bytes = JSON.stringify(manifestSchema.parse({ run, quote, artifacts: refs }));
+            await immutable(dir, 'result.json', bytes, verify, lease.guard);
+            const attempt = {
+              runId: run.runId,
+              publication,
+              digest: digest(bytes),
+              requestDigest: current.revision.attempt!.digest,
+            };
+            const view = await commit(attempt, run.state === 'success' ? attempt : current.revision.success, guard);
+            finished = true;
+            return view;
+          } catch (error) {
+            finalizationFailed = true;
+            throw error;
+          } finally {
+            pending = false;
           }
-          const bytes = JSON.stringify(manifestSchema.parse({ run, quote, artifacts: refs }));
-          await immutable(dir, 'result.json', bytes, verify, lease.guard);
-          const attempt = {
-            runId: run.runId,
-            publication,
-            digest: digest(bytes),
-            requestDigest: current.revision.attempt!.digest,
-          };
-          return commit(attempt, run.state === 'success' ? attempt : current.revision.success);
         },
       };
       return operation(tx);
