@@ -28,7 +28,7 @@ import { classifyTextSample } from '@moonshot-ai/agent-core-v2/_base/text/encodi
 import { z } from 'zod';
 
 import { errEnvelope, okEnvelope } from '../envelope';
-import { parseRangeHeader, pickHeader } from '../lib/httpRange';
+import { parseRangeHeader, pickHeader, sendRangeNotSatisfiable } from '../lib/httpRange';
 import { sendRawError } from '../lib/rawError';
 import { requestLog } from '../lib/requestLog';
 import { defineRoute, httpErrorSchema } from '../middleware/defineRoute';
@@ -370,7 +370,9 @@ async function handleFsContent(
       }
     };
 
-    const range = parseRangeHeader(pickHeader(req.headers, 'range'), st.size);
+    const rangeHeader = pickHeader(req.headers, 'range');
+    const range = parseRangeHeader(rangeHeader, st.size);
+    if (rangeHeader !== undefined && range === null) return sendRangeNotSatisfiable(reply, st.size);
     if (range !== null) {
       reply
         .code(206)

@@ -3,6 +3,7 @@ import { sha256 } from '@noble/hashes/sha2.js';
 import { bytesToHex } from '@noble/hashes/utils.js';
 import { buildRestUrl, buildWsUrl } from '../config';
 import { noopTracer } from '../../contracts';
+import { logWarn } from '../../lib/log';
 import type { ClientIdentity, CredentialStore, Tracer } from '../../contracts';
 import type { UiPreferenceOperation } from '@moonshot-ai/kimi-code-product/ui-preferences';
 import type {
@@ -54,6 +55,7 @@ import type {
   ApprovalResponse,
   DeleteProviderResult,
   FileDownloadOptions,
+  FileMediaSource,
   FsBrowseResult,
   FsEntry,
   InteractionOutcome,
@@ -1646,6 +1648,51 @@ export class DaemonKimiWebApi implements KimiWebApi {
     );
   }
 
+  async createSessionFileMediaSource(
+    sessionId: string,
+    path: string,
+    opts?: { allowExternalSymlinks?: boolean },
+  ): Promise<FileMediaSource> {
+    const downloadUrl = this.getFileDownloadUrl(sessionId, path, opts);
+    return this.createFileMediaSource(downloadUrl.slice(this.opts.origin.length));
+  }
+
+  private async createFileMediaSource(target: string): Promise<FileMediaSource> {
+    const proxyIndex = this.opts.origin.indexOf('/api/v1/hosts/');
+    const origin = proxyIndex < 0 ? this.opts.origin : this.opts.origin.slice(0, proxyIndex);
+    const issuer = proxyIndex < 0 ? this.http : new DaemonHttpClient({ ...this.opts, origin });
+    const scopedTarget = `${this.opts.origin.slice(origin.length)}${target}`;
+    const grant = await issuer.post<{ token: string; target: string; mime: string; size: number }>(
+      '/media-preview-grants', { target: scopedTarget }, { sensitive: true },
+    );
+    let released = false;
+    const renew = async (): Promise<void> => {
+      try {
+        await issuer.post('/media-preview-grants/renew', { token: grant.token }, { sensitive: true });
+      } catch (error) {
+        logWarn('Media preview lease could not be renewed', error);
+      } finally {
+        if (!released) timer = setTimeout(() => { void renew(); }, 10 * 60 * 1000);
+      }
+    };
+    let timer = setTimeout(() => { void renew(); }, 10 * 60 * 1000);
+    return {
+      url: buildRestUrl(origin, grant.target),
+      mime: grant.mime,
+      size: grant.size,
+      release: async () => {
+        if (released) return;
+        released = true;
+        clearTimeout(timer);
+        try {
+          await issuer.post('/media-preview-grants/revoke', { token: grant.token }, { sensitive: true });
+        } finally {
+          if (issuer !== this.http) issuer.dispose();
+        }
+      },
+    };
+  }
+
   async downloadSessionFile(
     sessionId: string,
     path: string,
@@ -2292,6 +2339,11 @@ export class DaemonKimiWebApi implements KimiWebApi {
     }
     const content = await blob.text();
     return { path, content, encoding: 'utf-8', mime, isBinary: false, size: blob.size };
+  }
+
+  async createHostFileMediaSource(path: string): Promise<FileMediaSource> {
+    const query = new URLSearchParams({ path });
+    return this.createFileMediaSource(`/api/v1/fs:content?${query.toString()}`);
   }
 
   async downloadHostFile(path: string, opts?: FileDownloadOptions): Promise<Blob> {

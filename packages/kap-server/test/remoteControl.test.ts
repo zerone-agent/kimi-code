@@ -976,6 +976,22 @@ describe.each([
       const sessionFile = await forwardGet(sessionPath);
       expect(sessionFile.body).toBe(contents);
       expect(await readFile(file, 'utf8')).toBe(contents);
+      const mediaPath = join(workspace, 'clip.mp4');
+      await writeFile(mediaPath, '0123456789');
+      for (const target of [
+        `/api/v1/fs:content?path=${encodeURIComponent(mediaPath)}`,
+        `/api/v1/sessions/${session.data.id}/fs/clip.mp4:download?allow_external_symlinks=true`,
+      ]) {
+        const body = JSON.stringify({ target });
+        const issued = await relay.forward(`POST /api/v1/media-preview-grants HTTP/1.1\r\nHost: relay.test\r\nContent-Type: application/json\r\nContent-Length: ${Buffer.byteLength(body)}\r\n\r\n${body}`);
+        expect(issued).toMatch(/^HTTP\/1\.1 200 /);
+        const grant = JSON.parse(issued.slice(issued.indexOf('\r\n\r\n') + 4)).data as { target: string; size: number; mime: string };
+        expect(grant).toMatchObject({ size: 10, mime: 'video/mp4' });
+        const streamed = await relay.forward(`GET /api/v1${grant.target} HTTP/1.1\r\nHost: relay.test\r\nRange: bytes=3-6\r\n\r\n`);
+        expect(streamed).toMatch(/^HTTP\/1\.1 206 /);
+        expect(streamed).toMatch(/content-range: bytes 3-6\/10/i);
+        expect(streamed.slice(streamed.indexOf('\r\n\r\n') + 4)).toBe('3456');
+      }
       relay.verify();
     } finally {
       await server?.close();

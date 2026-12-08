@@ -8,6 +8,8 @@ function makeClient(overrides: Partial<FilePreviewClient>): FilePreviewClient {
     status: ref({ cwd: '/ws/a' }),
     getFileDownloadUrl: () => null,
     getFsHome: vi.fn(async () => ({ home: '', recentRoots: [] })),
+    createHostFileMediaSource: vi.fn(),
+    createWorkspaceFileMediaSource: vi.fn(),
     readHostFileBlob: vi.fn(),
     readHostFileContent: vi.fn(),
     readFileContent: vi.fn(),
@@ -390,6 +392,122 @@ describe('useFilePreview unified document previews', () => {
     } finally {
       scope.stop();
     }
+  });
+});
+
+describe('useFilePreview unified media previews', () => {
+  const source = () => ({
+    url: 'https://example.test/api/v1/fs:download?media_preview_token=sample-grant',
+    mime: 'video/mp4',
+    size: 1024 * 1024 * 300,
+    release: vi.fn(async () => {}),
+  });
+
+  it.each([
+    { path: 'clips/demo.mp4', host: false },
+    { path: '/shared/demo.mp4', host: true },
+  ])('loads $path from a scoped streaming URL without materializing a Blob', async ({ path, host }) => {
+    const media = source();
+    const createMedia = vi.fn().mockResolvedValue(media);
+    const client = makeClient(host
+      ? { createHostFileMediaSource: createMedia }
+      : { createWorkspaceFileMediaSource: createMedia });
+    const preview = useFilePreview({ client, t, documentPreviewEnabled: ref(true) });
+
+    await preview.openFilePreview({ path });
+
+    expect(createMedia).toHaveBeenCalledWith(path);
+    expect(preview.previewMediaUrl.value).toBe(media.url);
+    expect(preview.previewFile.value).toMatchObject({ path, mime: media.mime, size: media.size, content: '', isBinary: true });
+    expect(preview.previewBlob.value).toBeNull();
+    expect(client.readFileContent).not.toHaveBeenCalled();
+    expect(client.readHostFileContent).not.toHaveBeenCalled();
+    expect(client.readWorkspaceFileBlob).not.toHaveBeenCalled();
+    expect(client.readHostFileBlob).not.toHaveBeenCalled();
+    preview.closeFilePreview();
+    expect(media.release).toHaveBeenCalledOnce();
+  });
+
+  it('uses the selected workspace root and releases the lease when its owner is disposed', async () => {
+    const media = { ...source(), mime: 'audio/mpeg' };
+    const client = makeClient({ createWorkspaceFileMediaSource: vi.fn().mockResolvedValue(media) });
+    const scope = effectScope();
+    const preview = scope.run(() => useFilePreview({ client, t, root: ref('/ws/b'), documentPreviewEnabled: ref(true) }))!;
+
+    await preview.openFilePreview({ path: 'audio/sample.mp3' });
+
+    expect(client.createWorkspaceFileMediaSource).toHaveBeenCalledWith('/ws/b/audio/sample.mp3');
+    expect(preview.previewFile.value?.mime).toBe('audio/mpeg');
+    scope.stop();
+    expect(media.release).toHaveBeenCalledOnce();
+    expect(preview.previewMediaUrl.value).toBeNull();
+  });
+
+  it('releases a grant that arrives after its preview has closed', async () => {
+    const media = source();
+    const pending = Promise.withResolvers<ReturnType<typeof source>>();
+    const client = makeClient({ createWorkspaceFileMediaSource: vi.fn().mockReturnValue(pending.promise) });
+    const preview = useFilePreview({ client, t, documentPreviewEnabled: ref(true) });
+    const opening = preview.openFilePreview({ path: 'demo.mp4' });
+
+    preview.closeFilePreview();
+    pending.resolve(media);
+    await opening;
+
+    expect(media.release).toHaveBeenCalledOnce();
+    expect(preview.previewTarget.value).toBeNull();
+    expect(preview.previewMediaUrl.value).toBeNull();
+  });
+
+  it('keeps the current playback source on a failed refresh and releases it when a new source replaces it', async () => {
+    const first = source();
+    const second = { ...source(), url: 'https://example.test/api/v1/fs:download?media_preview_token=next-grant' };
+    const client = makeClient({
+      createWorkspaceFileMediaSource: vi.fn().mockResolvedValueOnce(first)
+        .mockRejectedValueOnce(new Error('File unavailable')).mockResolvedValueOnce(second),
+    });
+    const preview = useFilePreview({ client, t, documentPreviewEnabled: ref(true) });
+
+    await preview.openFilePreview({ path: 'demo.mp4' });
+    await preview.openFilePreview({ path: 'demo.mp4' }, { preserveCurrent: true });
+
+    expect(preview.previewMediaUrl.value).toBe(first.url);
+    expect(preview.previewRefreshError.value).toBe('File unavailable');
+    expect(first.release).not.toHaveBeenCalled();
+
+    await preview.openFilePreview({ path: 'demo.mp4' }, { preserveCurrent: true });
+
+    expect(first.release).toHaveBeenCalledOnce();
+    expect(preview.previewMediaUrl.value).toBe(second.url);
+    expect(preview.previewRefreshError.value).toBeNull();
+    preview.closeFilePreview();
+  });
+
+  it('keeps the legacy binary reader when the experiment is disabled', async () => {
+    const file = { path: 'demo.mp4', content: 'AA==', encoding: 'base64', mime: 'video/mp4', isBinary: true, size: 1 };
+    const client = makeClient({ readFileContent: vi.fn().mockResolvedValue(file) });
+    const preview = useFilePreview({ client, t, documentPreviewEnabled: ref(false) });
+
+    await preview.openFilePreview({ path: file.path });
+
+    expect(preview.previewFile.value).toEqual(file);
+    expect(client.createWorkspaceFileMediaSource).not.toHaveBeenCalled();
+    expect(preview.previewMediaUrl.value).toBeNull();
+  });
+
+  it('bounds unified image reads and reports oversized images without a partial preview', async () => {
+    const size = 10 * 1024 * 1024;
+    const blob = new Blob(['image'], { type: 'image/png' });
+    const client = makeClient({ readWorkspaceFileBlob: vi.fn().mockResolvedValueOnce(blob)
+      .mockRejectedValueOnce(new FileTooLargeError({ size: size + 1, limit: size })) });
+    const preview = useFilePreview({ client, t, documentPreviewEnabled: ref(true) });
+
+    await preview.openFilePreview({ path: 'sample.png' });
+    expect(client.readWorkspaceFileBlob).toHaveBeenCalledWith('sample.png', { maxBytes: size, signal: expect.any(AbortSignal) });
+    expect(preview.previewBlob.value).toBe(blob);
+    await preview.openFilePreview({ path: 'large.png' });
+    expect(preview.previewBlob.value).toBeNull();
+    expect(preview.previewError.value).toBe('filePreview.errors.tooLarge');
   });
 });
 

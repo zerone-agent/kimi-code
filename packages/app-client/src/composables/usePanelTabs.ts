@@ -10,6 +10,7 @@ import { defaultPanelStorage, onPanelBtwDestroyed, onPanelContextDestroyed, onPa
 import type { AppTask } from '@moonshot-ai/app-core/api';
 import type { AgentMember, ChatTurn, ConversationProjector, ToolStatus, TurnFileChange } from '@moonshot-ai/app-core/client';
 import type { Translator } from '@moonshot-ai/app-core/contracts';
+import { resolveLocalPath, workspaceRootKey } from '@moonshot-ai/app-core/lib';
 import { createConversationProjector, toAgentMember } from '@moonshot-ai/app-core/client';
 import { turnResult } from '@moonshot-ai/app-core/conversation';
 import type { ConversationEntry } from './useConversations';
@@ -99,6 +100,7 @@ export function destroyPanelSessionSnapshot(sessionId: string): void {
 
 export interface UsePanelTabsOptions {
   client: PanelTabsClient;
+  fileRoot?: Ref<string>;
   sideWidth: Ref<number>;
   t: Translator;
   locale?: Ref<string>;
@@ -112,7 +114,7 @@ export interface UsePanelTabsOptions {
   };
 }
 
-export function usePanelTabs({ client, sideWidth, t, locale, onTabRemoved, onBrowserSuspended, browserPersistence, storage = defaultPanelStorage() }: UsePanelTabsOptions) {
+export function usePanelTabs({ client, fileRoot, sideWidth, t, locale, onTabRemoved, onBrowserSuspended, browserPersistence, storage = defaultPanelStorage() }: UsePanelTabsOptions) {
   const { viewportWidth } = useViewportWidth();
 
   const previewAreaWidth = computed(() =>
@@ -921,6 +923,13 @@ export function usePanelTabs({ client, sideWidth, t, locale, onTabRemoved, onBro
   }
 
   function openFilePreview(target: FileTabPayload): void {
+    const pathKey = (path: string): string => workspaceRootKey(fileRoot?.value ? resolveLocalPath(fileRoot.value, path) : path);
+    const key = pathKey(target.path);
+    const existing = panelTabs.value.find(tab => tab.type === 'file' && pathKey((tab.payload as FileTabPayload).path) === key);
+    if (existing !== undefined) {
+      openTab('file', { ...target, path: (existing.payload as FileTabPayload).path });
+      return;
+    }
     openTab('file', { ...target });
   }
 

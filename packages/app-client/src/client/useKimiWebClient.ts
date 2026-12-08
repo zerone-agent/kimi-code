@@ -534,6 +534,8 @@ const {
   observeSessionMoves,
   searchFiles,
   readHostFileContent,
+  createHostFileMediaSource,
+  createWorkspaceFileMediaSource,
   readHostFileBlob,
   readWorkspaceFileBlob,
   probeWorkspacePath,
@@ -3980,6 +3982,8 @@ export function useKimiWebClient() {
 
     readFileContent,
     readHostFileContent,
+    createHostFileMediaSource,
+    createWorkspaceFileMediaSource,
     readHostFileBlob,
     readWorkspaceFileBlob,
     probeWorkspacePath,

@@ -24,6 +24,8 @@ export default {
   actual: 'Actual',
   pdfNoPreview: 'This PDF cannot be embedded here. Download it to view.',
   documentFailed: 'Unable to preview this document. Download it or open it in another app.',
+  mediaFailed: 'Unable to play this file. Its format or codec may not be supported. Download it or open it in another app.',
+  imageFailed: 'Unable to preview this image. Download it or open it in another app.',
   imageNoPreview: 'Image file · {mime} · {size} · preview unavailable',
   binaryNoPreview: "Can't preview this file ({mime} · {size}). Open with another app",
   unknownType: 'unknown type',

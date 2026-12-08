@@ -14,6 +14,24 @@ describe('getDocumentPreviewKind', () => {
     ['report', 'application/vnd.openxmlformats-officedocument.presentationml.presentation', 'pptx'],
     ['report', 'APPLICATION/PDF', 'pdf'],
     ['report', 'text/csv; charset=utf-8', 'csv'],
+    ['photo.JPG', 'application/octet-stream', 'image'],
+    ['photo.webp', '', 'image'],
+    ['drawing.svg', 'image/svg+xml', 'image'],
+    ['photo', 'IMAGE/PNG; charset=utf-8', 'image'],
+    ['recording.MP3', undefined, 'audio'],
+    ['recording.wav', 'application/octet-stream', 'audio'],
+    ['recording.m4a', 'audio/mp4', 'audio'],
+    ['recording.aac', undefined, 'audio'],
+    ['recording.flac', undefined, 'audio'],
+    ['recording.opus', undefined, 'audio'],
+    ['recording.ogg', 'audio/ogg', 'audio'],
+    ['recording', 'audio/x-wav', 'audio'],
+    ['movie.MP4', undefined, 'video'],
+    ['movie.webm', 'application/octet-stream', 'video'],
+    ['movie.ogv', 'video/ogg', 'video'],
+    ['movie', 'video/mp4; codecs="avc1.42E01E"', 'video'],
+    ['photo.png', 'audio/mpeg', 'image'],
+    ['recording.mp3', 'video/mp4', 'audio'],
   ])('classifies %s with MIME %s as %s', (path, mime, kind) => {
     expect(getDocumentPreviewKind(path, mime)).toBe(kind);
   });
@@ -28,7 +46,12 @@ describe('getDocumentPreviewKind', () => {
     ['legacy', 'application/vnd.ms-powerpoint'],
     ['macro', 'application/vnd.ms-word.document.macroenabled.12'],
     ['notes.docx.exe', 'application/octet-stream'],
-    ['image.png', 'image/png'],
+    ['image.heic', 'image/heic'],
+    ['recording.mid', 'audio/midi'],
+    ['recording.amr', 'audio/amr'],
+    ['movie.mov', 'video/quicktime'],
+    ['movie.mkv', 'video/x-matroska'],
+    ['stream.m3u8', 'application/vnd.apple.mpegurl'],
     ['backup.pdf/data.bin', undefined],
   ])('excludes %s with MIME %s', (path, mime) => {
     expect(getDocumentPreviewKind(path, mime)).toBeUndefined();
@@ -52,9 +75,15 @@ describe('isPurePreviewFile', () => {
     expect(isPurePreviewFile('/work/doc', 'application/pdf')).toBe(true);
   });
 
-  it('falls back to the .pdf extension only', () => {
+  it('falls back to the .pdf extension', () => {
     expect(isPurePreviewFile('/work/spec.pdf', 'application/octet-stream')).toBe(true);
     expect(isPurePreviewFile('/work/spec.PDF', '')).toBe(true);
+  });
+
+  it('keeps expanded media playback separate from the text composer', () => {
+    expect(isPurePreviewFile('/work/recording.mp3', 'application/octet-stream')).toBe(true);
+    expect(isPurePreviewFile('/work/clip.mp4', 'video/mp4')).toBe(true);
+    expect(isPurePreviewFile('/work/recording', 'audio/wav')).toBe(true);
   });
 
   it('rejects non-image mime for image-looking extensions and text files', () => {

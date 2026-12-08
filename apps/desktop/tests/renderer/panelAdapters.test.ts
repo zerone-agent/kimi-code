@@ -7,7 +7,7 @@ import { resetKimiClientDeps, setKimiClientDeps, initClientApi, resetClientApi }
 import { configStore, filesStore, sessionsStore, workspacesStore } from '@moonshot-ai/app-client/stores';
 import { noopProductTracker, setProductTracker } from '@moonshot-ai/app-client/contracts';
 import { createFakeKimiWebApi, appSession, sessionWorktree } from '@moonshot-ai/app-client/testing';
-import { panelTabProps, type PanelAdapterCtx } from '../../src/renderer/components/panel/panelAdapters';
+import { filePreviewPanelProps, panelTabProps, type FilePanelAdapterCtx, type PanelAdapterCtx } from '../../src/renderer/components/panel/panelAdapters';
 
 interface TreeProps {
   roots: readonly string[];
@@ -79,16 +79,16 @@ function makeCtx() {
     diffStale: ref(false),
     onOpenMedia: vi.fn(),
     openFile: vi.fn(),
-  } as unknown as PanelAdapterCtx;
+  } as unknown as PanelAdapterCtx & FilePanelAdapterCtx;
   return { tab, panel, filePreview, ctx };
 }
 
-function treeProps(tab: PanelTab, ctx: PanelAdapterCtx): TreeProps {
-  return (panelTabProps(tab, ctx) as { tree: TreeProps }).tree;
+function treeProps(tab: PanelTab, ctx: FilePanelAdapterCtx): TreeProps {
+  return (filePreviewPanelProps(tab, ctx) as { tree: TreeProps }).tree;
 }
 
-function previewProps(tab: PanelTab, ctx: PanelAdapterCtx): FilePreviewPanelPreview {
-  return (panelTabProps(tab, ctx) as { preview: FilePreviewPanelPreview }).preview;
+function previewProps(tab: PanelTab, ctx: FilePanelAdapterCtx): FilePreviewPanelPreview {
+  return (filePreviewPanelProps(tab, ctx) as { preview: FilePreviewPanelPreview }).preview;
 }
 
 beforeEach(() => {
@@ -187,7 +187,8 @@ describe('desktop file preview panel adapter workspace roots', () => {
     expect(treeProps(tab, ctx).root).toBe('/a');
 
     treeProps(tab, ctx).onSelectFile('/a/next.ts');
-    expect(panel.updateTabPayload).toHaveBeenCalledWith('file-1', { path: '/a/next.ts' });
+    expect(ctx.openFile).toHaveBeenCalledWith({ path: '/a/next.ts' });
+    expect(panel.updateTabPayload).not.toHaveBeenCalled();
   });
 
   it('roots a worktree session at its worktree directory instead of the project root', () => {

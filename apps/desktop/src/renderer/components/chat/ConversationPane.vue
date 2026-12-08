@@ -763,7 +763,12 @@ async function selectAllRegion(target: EventTarget | null): Promise<void> {
   const attended = target instanceof Element && target !== document.body ? target : lastPointerTarget;
   const panel = closestRegion(attended, '.global-preview');
   if (panel) {
-    selectContentsOf(panel.querySelector('[data-panel-content]') ?? panel);
+    const content = [...panel.querySelectorAll('[data-panel-content]')].find(element => !element.closest('[aria-hidden="true"], [inert]'));
+    const body = panel.querySelector('.pt-body');
+    const unmarkedContent = body === null ? panel : [...body.children].find(element => !element.closest('[aria-hidden="true"], [inert]'));
+    const selectionTarget = content ?? unmarkedContent;
+    if (selectionTarget) selectContentsOf(selectionTarget);
+    else document.getSelection()?.removeAllRanges();
     return;
   }
   historySelection.value = true;

@@ -3,10 +3,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApp, h, nextTick, ref, type App } from 'vue';
 import { createKimiI18n } from '@moonshot-ai/app-i18n';
 import { buildWholeFileDiffLines, type ChatTurn } from '@moonshot-ai/app-core/client';
+import type { FilePreviewPanelPreview, FilePreviewPanelTree } from '@moonshot-ai/app-components';
 import { FetchTurnFileContentKey, ModelDisplayKey, SubagentEffortKey } from '@moonshot-ai/app-client/contracts';
 import { panelApiKey } from '@moonshot-ai/app-client/panel';
 import { usePanelTabs } from '@moonshot-ai/app-client/composables';
 import { sessionsStore, workspacesStore } from '@moonshot-ai/app-client/stores';
+import { initClientApi, resetClientApi } from '../../../../packages/app-client/src/client/api';
+import { createFakeKimiWebApi } from '../../../../packages/app-client/src/testing/fakeKimiWebApi';
 
 const mocks = vi.hoisted(() => ({
   client: null as unknown,
@@ -50,6 +53,19 @@ vi.mock('@moonshot-ai/app-components', async (importOriginal) => {
   const { h, onMounted, ref } = await import('vue');
   return {
   ...(await importOriginal<typeof import('@moonshot-ai/app-components')>()),
+  FilePreviewPanel: {
+    props: ['preview', 'tree'],
+    setup(props: { preview: FilePreviewPanelPreview; tree: FilePreviewPanelTree }) {
+      const page = ref(1);
+      return () => h('div', { class: 'test-file-preview', 'data-path': props.preview.file?.path, 'data-active': props.preview.active, 'data-line': props.preview.line }, [
+        h('button', { class: 'next-page', onClick: () => { page.value += 1; } }, String(page.value)),
+        h('button', { class: 'next-file', onClick: () => props.tree.onSelectFile('second.mp4') }, 'second.mp4'),
+        h('button', { class: 'first-file', onClick: () => props.tree.onSelectFile('first.mp4') }, 'first.mp4'),
+        h('button', { class: 'close-file', onClick: props.preview.onClose }, 'close'),
+        h('button', { class: 'open-external', onClick: props.preview.onOpenExternal }, 'open'),
+      ]);
+    },
+  },
   AgentPanel: {
     setup() {
       onMounted(() => { mocks.agentMounts += 1; });
@@ -123,6 +139,17 @@ function createMockClient() {
   return {
     turns,
     status,
+    experimentalFlags: ref({ document_preview: true }),
+    getFileDownloadUrl: vi.fn(() => '/download'),
+    getFsHome: vi.fn(async () => ({ home: '/home/example', recentRoots: [] })),
+    createWorkspaceFileMediaSource: vi.fn(async (path: string) => ({ url: `https://example.test/media/${path}`, mime: 'video/mp4', size: 100, release: vi.fn(async () => {}) })),
+    createHostFileMediaSource: vi.fn(),
+    readHostFileContent: vi.fn(),
+    readFileContent: vi.fn(),
+    readHostFileBlob: vi.fn(async () => new Blob(['%PDF-test'], { type: 'application/pdf' })),
+    readWorkspaceFileBlob: vi.fn(async () => new Blob(['%PDF-test'], { type: 'application/pdf' })),
+    openWorkspaceFile: vi.fn(async () => true),
+    revealWorkspaceFile: vi.fn(async () => true),
     activeSessionId,
     activeWorkspaceId: ref<string | null>('ws-1'),
     activeAppTasks: ref([]),
@@ -177,31 +204,9 @@ function createMockClient() {
   };
 }
 
-function createFilePreviewMock() {
-  return {
-    previewFile: ref(null),
-    previewLoading: ref(false),
-    previewError: ref(null),
-    previewDownloadUrl: ref(null),
-    previewMediaUrl: ref(null),
-    previewBlob: ref(null),
-    previewRefreshError: ref(null),
-    previewAbsolutePath: ref(null),
-    previewTarget: ref(null),
-    previewExternalActions: ref(false),
-    previewNormalizedPath: ref(null),
-    previewRefreshing: ref(false),
-    previewLoadStartedSeq: ref(0),
-    previewLoadedSeq: ref(0),
-    downloadPreviewFile: vi.fn(async () => null),
-    openPreviewInEditor: vi.fn(),
-    openFilePreview: vi.fn(),
-    closeFilePreview: vi.fn(),
-  };
-}
-
 beforeEach(() => {
   localStorage.clear();
+  initClientApi(createFakeKimiWebApi());
   vi.stubGlobal('Worker', TestWorker);
   vi.stubGlobal('ResizeObserver', class { observe(): void {} unobserve(): void {} disconnect(): void {} });
   vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
@@ -236,6 +241,9 @@ afterEach(() => {
   app = undefined;
   host = undefined;
   vi.restoreAllMocks();
+  workspacesStore().workspaces = [];
+  workspacesStore().storedActiveWorkspaceId = null;
+  resetClientApi();
   delete (HTMLElement.prototype as { clientWidth?: number }).clientWidth;
 });
 
@@ -244,10 +252,9 @@ function mountShell(options: { withPanelTabs?: boolean; fetchContent?: (turnId: 
   document.body.append(host);
   let panel!: ReturnType<typeof usePanelTabs>;
   const client = mocks.client as ReturnType<typeof createMockClient>;
-  const filePreview = createFilePreviewMock();
   app = createApp({
     setup() {
-      panel = usePanelTabs({ client: client as never, sideWidth: ref(240), t: (key: string) => key });
+      panel = usePanelTabs({ client: client as never, fileRoot: ref('/repo'), sideWidth: ref(240), t: (key: string) => key });
       return () => h('div', { class: 'harness' }, [
         h(ConversationPane, {
           sessionId: activeSessionId.value ?? undefined,
@@ -262,7 +269,6 @@ function mountShell(options: { withPanelTabs?: boolean; fetchContent?: (turnId: 
           ? h(PanelTabs, {
               panel,
               sidebarCollapsed: false,
-              filePreview: filePreview as never,
               canOpenTerm: false,
               canOpenBrowser: false,
               browserOccluded: false,
@@ -285,6 +291,45 @@ function mountShell(options: { withPanelTabs?: boolean; fetchContent?: (turnId: 
 }
 
 describe('session switch panel transitions', () => {
+  it('keeps each opened file and its reading position when switching tabs and releases the closed preview', async () => {
+    workspacesStore().workspaces = [{ id: 'ws-1', root: '/repo', name: 'repo', kind: 'managed', additionalDirs: [], sessionCount: 1 }];
+    workspacesStore().storedActiveWorkspaceId = 'ws-1';
+    const { panel, host } = mountShell({ withPanelTabs: true });
+    panel.openFilePreview({ path: '/repo/first.mp4' });
+    await vi.waitFor(() => expect(host.querySelector('[data-path="first.mp4"]')).not.toBeNull());
+    const first = host.querySelector<HTMLElement>('[data-path="first.mp4"]')!;
+    first.querySelector<HTMLButtonElement>('.next-page')!.click();
+    first.querySelector<HTMLButtonElement>('.next-file')!.click();
+    await vi.waitFor(() => expect(host.querySelector('[data-path="second.mp4"]')).not.toBeNull());
+    const second = host.querySelector<HTMLElement>('[data-path="second.mp4"]')!;
+
+    expect(panel.panelTabs.value.map(tab => tab.title)).toEqual(['first.mp4', 'second.mp4']);
+    expect(first.style.display).toBe('none');
+    expect(first.dataset.active).toBe('false');
+    second.querySelector<HTMLButtonElement>('.first-file')!.click();
+    await nextTick();
+    panel.openFilePreview({ path: 'first.mp4', line: 7 });
+    await nextTick();
+
+    expect(host.querySelector('[data-path="first.mp4"]')).toBe(first);
+    expect(first.querySelector('.next-page')?.textContent).toBe('2');
+    expect(first.dataset.active).toBe('true');
+    expect(first.dataset.line).toBe('7');
+    const client = mocks.client as ReturnType<typeof createMockClient>;
+    expect(client.createWorkspaceFileMediaSource).toHaveBeenCalledTimes(2);
+    const firstSource = await client.createWorkspaceFileMediaSource.mock.results[0]!.value;
+    expect(firstSource.release).not.toHaveBeenCalled();
+    first.querySelector<HTMLButtonElement>('.open-external')!.click();
+    expect(client.openWorkspaceFile).toHaveBeenCalledWith('first.mp4', 7);
+    expect(panel.panelTabs.value).toHaveLength(2);
+    first.querySelector<HTMLButtonElement>('.close-file')!.click();
+    await nextTick();
+
+    expect(host.querySelector('[data-path="first.mp4"]')).toBeNull();
+    expect(second.dataset.active).toBe('true');
+    expect(firstSource.release).toHaveBeenCalledOnce();
+  });
+
   it('settles session info immediately across session switches while keeping same-session slide transitions', async () => {
     const { panel, host } = mountShell({});
     panel.openFilesPanel();

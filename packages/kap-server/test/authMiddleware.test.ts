@@ -1,10 +1,12 @@
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { type RunningServer, startServer } from '../src/start';
+import { MEDIA_PREVIEW_CHUNK_BYTES, MEDIA_PREVIEW_GRANT_TTL_MS } from '../src/services/auth/mediaPreviewGrants';
+import { redactMediaPreviewToken } from '../src/requestLogging';
 import { TEST_HOST_IDENTITY } from './helpers/hostIdentity';
 
 describe('server-v2 /api/v1 bearer auth', () => {
@@ -66,4 +68,151 @@ describe('server-v2 /api/v1 bearer auth', () => {
     const res = await server!.app.inject({ method: 'GET', url: '/openapi.json' });
     expect(res.statusCode).toBe(401);
   });
+
+  it('streams an authorized file by range and revokes its scoped media URL', async () => {
+    const path = join(home!, 'sample #1.mp4');
+    await writeFile(path, Buffer.from([0, 1, 2, 3, 4, 5, 6, 7]));
+    const target = `/api/v1/fs:content?${new URLSearchParams({ path, environment_id: 'local' }).toString()}`;
+    const headers = { authorization: `Bearer ${server!.authTokenService.getToken()}` };
+    const unauthenticated = await server!.app.inject({ method: 'POST', url: '/api/v1/media-preview-grants', payload: { target } });
+    expect(unauthenticated.statusCode).toBe(401);
+    const created = await server!.app.inject({ method: 'POST', url: '/api/v1/media-preview-grants', headers, payload: { target } });
+    expect(created.statusCode).toBe(200);
+    const grant = created.json().data as { token: string; target: string; size: number; mime: string };
+    expect(grant.size).toBe(8);
+    expect(grant.mime).toBe('video/mp4');
+    expect(grant.token).not.toBe(server!.authTokenService.getToken());
+    const url = `/api/v1${grant.target}`;
+    const streamed = await server!.app.inject({ method: 'GET', url, headers: { range: 'bytes=2-5' } });
+    expect(streamed.statusCode).toBe(206);
+    expect(streamed.headers['content-range']).toBe('bytes 2-5/8');
+    expect(streamed.headers['cache-control']).toBe('no-store');
+    expect(streamed.headers['content-type']).toBe('video/mp4');
+    expect(streamed.headers['content-security-policy']).toContain('sandbox');
+    expect(streamed.rawPayload).toEqual(Buffer.from([2, 3, 4, 5]));
+    expect(redactMediaPreviewToken(url)).not.toContain(grant.token);
+
+    for (const changed of [
+      url.replace('environment_id=local', 'environment_id=other'),
+      url.replace('sample', 'different'),
+      `${url}&path=${encodeURIComponent(path)}`,
+      `${url}&media_preview_token=${grant.token}`,
+      `/api/v1/auth?media_preview_token=${grant.token}`,
+      url.replace(grant.token, '0'.repeat(64)),
+    ]) {
+      expect((await server!.app.inject({ method: 'GET', url: changed })).statusCode).toBe(401);
+    }
+    expect((await server!.app.inject({ method: 'PUT', url, payload: 'changed' })).statusCode).toBe(401);
+    expect((await server!.app.inject({ method: 'POST', url: '/api/v1/media-preview-grants/revoke', payload: { token: grant.token } })).statusCode).toBe(401);
+    expect((await server!.app.inject({ method: 'POST', url: '/api/v1/media-preview-grants/revoke', headers, payload: { token: grant.token } })).statusCode).toBe(200);
+    expect((await server!.app.inject({ method: 'GET', url })).statusCode).toBe(401);
+  });
+
+  it('keeps the session download permission boundary and rejects expired media grants', async () => {
+    const path = join(home!, 'recording.wav');
+    await writeFile(path, Buffer.from([0, 1, 2, 3]));
+    const headers = { authorization: `Bearer ${server!.authTokenService.getToken()}` };
+    const session = await server!.app.inject({ method: 'POST', url: '/api/v1/sessions', headers, payload: { metadata: { cwd: home } } });
+    const sessionId = session.json().data.id as string;
+    const target = `/api/v1/sessions/${sessionId}/fs/recording.wav:download`;
+    const created = await server!.app.inject({ method: 'POST', url: '/api/v1/media-preview-grants', headers, payload: { target } });
+    expect(created.statusCode).toBe(200);
+    const grant = created.json().data as { token: string; target: string; mime: string };
+    expect(grant.mime).toBe('audio/wav');
+    expect((await server!.app.inject({ method: 'GET', url: `/api/v1${grant.target}`, headers: { range: 'bytes=1-2' } })).rawPayload).toEqual(Buffer.from([1, 2]));
+    const escape = await server!.app.inject({ method: 'POST', url: '/api/v1/media-preview-grants', headers, payload: { target: `/api/v1/sessions/${sessionId}/fs/%2e%2e%2foutside.wav:download` } });
+    expect(escape.statusCode).toBeGreaterThanOrEqual(400);
+    for (const invalid of ['/api/v1/auth', '/api/v1/fs:content?path=x&unexpected=true', '//example.test/api/v1/fs:content', '/api/v1/healthz']) {
+      expect((await server!.app.inject({ method: 'POST', url: '/api/v1/media-preview-grants', headers, payload: { target: invalid } })).statusCode).toBe(400);
+    }
+    const now = Date.now();
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(now + MEDIA_PREVIEW_GRANT_TTL_MS / 2);
+    try {
+      expect((await server!.app.inject({ method: 'POST', url: '/api/v1/media-preview-grants/renew', headers, payload: { token: grant.token } })).statusCode).toBe(200);
+      clock.mockReturnValue(now + MEDIA_PREVIEW_GRANT_TTL_MS + 1);
+      expect((await server!.app.inject({ method: 'GET', url: `/api/v1${grant.target}` })).statusCode).toBe(206);
+      clock.mockReturnValue(now + 2 * MEDIA_PREVIEW_GRANT_TTL_MS + 2);
+      expect((await server!.app.inject({ method: 'GET', url: `/api/v1${grant.target}` })).statusCode).toBe(401);
+      expect((await server!.app.inject({ method: 'POST', url: '/api/v1/media-preview-grants/renew', headers, payload: { token: grant.token } })).statusCode).toBe(410);
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+
+  it('bounds native media ranges without changing original download responses', async () => {
+    const path = join(home!, 'large.mp4');
+    const bytes = Buffer.alloc(MEDIA_PREVIEW_CHUNK_BYTES + 12, 3);
+    await writeFile(path, bytes);
+    const target = `/api/v1/fs:content?path=${encodeURIComponent(path)}`;
+    const headers = { authorization: `Bearer ${server!.authTokenService.getToken()}` };
+    const created = await server!.app.inject({ method: 'POST', url: '/api/v1/media-preview-grants', headers, payload: { target } });
+    const grant = created.json().data as { target: string; size: number };
+    expect(grant.size).toBe(bytes.length);
+    const first = await server!.app.inject({ method: 'GET', url: `/api/v1${grant.target}`, headers: { range: 'bytes=0-' } });
+    expect(first.statusCode).toBe(206);
+    expect(first.rawPayload.length).toBe(MEDIA_PREVIEW_CHUNK_BYTES);
+    expect(first.headers['content-range']).toBe(`bytes 0-${String(MEDIA_PREVIEW_CHUNK_BYTES - 1)}/${String(bytes.length)}`);
+    const tail = await server!.app.inject({ method: 'GET', url: `/api/v1${grant.target}`, headers: { range: `bytes=${String(MEDIA_PREVIEW_CHUNK_BYTES)}-` } });
+    expect(tail.rawPayload.length).toBe(12);
+    for (const range of ['bytes=999999999-', 'bytes=5-2', 'bytes=abc-def', 'bytes=0-1,4-5', 'bytes=2oops-3']) {
+      const invalid = await server!.app.inject({ method: 'GET', url: `/api/v1${grant.target}`, headers: { range } });
+      expect(invalid.statusCode).toBe(416);
+      expect(invalid.headers['content-range']).toBe(`bytes */${String(bytes.length)}`);
+      expect(invalid.rawPayload.length).toBe(0);
+    }
+    const original = await server!.app.inject({ method: 'GET', url: target, headers });
+    expect(original.statusCode).toBe(200);
+    expect(original.rawPayload.equals(bytes)).toBe(true);
+  });
+
+
+  it.each([0, 8])('keeps media reads bounded when a %i-byte file grows after opening', async (initialSize) => {
+    const path = join(home!, `growing-${String(initialSize)}.mp4`);
+    await writeFile(path, Buffer.alloc(initialSize));
+    const target = `/api/v1/fs:content?path=${encodeURIComponent(path)}`;
+    const headers = { authorization: `Bearer ${server!.authTokenService.getToken()}` };
+    const created = await server!.app.inject({ method: 'POST', url: '/api/v1/media-preview-grants', headers, payload: { target } });
+    expect(created.statusCode).toBe(200);
+    const grant = created.json().data as { target: string; size: number };
+    expect(grant.size).toBe(initialSize);
+    const bytes = Buffer.alloc(MEDIA_PREVIEW_CHUNK_BYTES * 3, 7);
+    await writeFile(path, bytes);
+    const url = `/api/v1${grant.target}`;
+    const first = await server!.app.inject({ method: 'GET', url });
+    expect(first.statusCode).toBe(206);
+    expect(first.rawPayload.length).toBe(MEDIA_PREVIEW_CHUNK_BYTES);
+    expect(first.headers['content-range']).toBe(`bytes 0-${String(MEDIA_PREVIEW_CHUNK_BYTES - 1)}/${String(bytes.length)}`);
+    const requested = await server!.app.inject({ method: 'GET', url, headers: { range: 'bytes=0-' } });
+    expect(requested.statusCode).toBe(initialSize === 0 ? 416 : 206);
+    expect(requested.rawPayload.length).toBe(initialSize);
+    const original = await server!.app.inject({ method: 'GET', url: target, headers });
+    expect(original.statusCode).toBe(200);
+    expect(original.rawPayload.equals(bytes)).toBe(true);
+  });
+
+
+  it.each(['host', 'session'])('rejects a range beyond a shortened %s media file instead of returning the whole file', async (source) => {
+    const path = join(home!, `shrinking-${source}.mp4`);
+    await writeFile(path, Buffer.alloc(MEDIA_PREVIEW_CHUNK_BYTES * 3));
+    const headers = { authorization: `Bearer ${server!.authTokenService.getToken()}` };
+    const session = await server!.app.inject({ method: 'POST', url: '/api/v1/sessions', headers, payload: { metadata: { cwd: home } } });
+    const sessionId = session.json().data.id as string;
+    const target = source === 'host'
+      ? `/api/v1/fs:content?path=${encodeURIComponent(path)}`
+      : `/api/v1/sessions/${sessionId}/fs/shrinking-session.mp4:download`;
+    const created = await server!.app.inject({ method: 'POST', url: '/api/v1/media-preview-grants', headers, payload: { target } });
+    expect(created.statusCode).toBe(200);
+    const grant = created.json().data as { target: string };
+    const bytes = Buffer.alloc(MEDIA_PREVIEW_CHUNK_BYTES + 1024, 9);
+    await writeFile(path, bytes);
+    const response = await server!.app.inject({ method: 'GET', url: `/api/v1${grant.target}`, headers: { range: `bytes=${String(MEDIA_PREVIEW_CHUNK_BYTES * 2)}-` } });
+    expect(response.statusCode).toBe(416);
+    expect(response.headers['content-range']).toBe(`bytes */${String(bytes.length)}`);
+    expect(response.rawPayload.length).toBe(0);
+    const original = await server!.app.inject({ method: 'GET', url: target, headers });
+    expect(original.statusCode).toBe(200);
+    expect(original.rawPayload.equals(bytes)).toBe(true);
+  });
+
 });

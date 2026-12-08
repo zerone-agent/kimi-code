@@ -287,6 +287,36 @@ describe.each([
 });
 
 describe('right panel select-all scope across panel states', () => {
+  it.each(['keyboard', 'menu'])('selects the active file instead of retained hidden previews from the %s', async (source) => {
+    mountWorkspace(() => h('div', [
+      h('div', { 'aria-hidden': 'true', inert: true, style: 'display:none' }, [
+        h('div', { 'data-panel-content': '' }, 'HIDDEN_FILE_SENTINEL'),
+      ]),
+      h('div', { 'aria-hidden': 'false' }, [
+        h('div', { 'data-panel-content': '', class: 'active-file' }, 'ACTIVE_FILE_SENTINEL'),
+      ]),
+    ]));
+    await nextTick();
+    const tab = host.querySelector<HTMLButtonElement>('.ptb-tab-main')!;
+    pointerDown(tab);
+
+    if (source === 'menu') await pane.selectAllRegion(tab);
+    else pressSelectAll(document.body);
+
+    expect(window.getSelection()?.toString()).toBe('ACTIVE_FILE_SENTINEL');
+  });
+
+  it('does not select retained files when the active panel has no selectable content', async () => {
+    mountWorkspace(() => h('div', { 'aria-hidden': 'true', inert: true, style: 'display:none' }, [
+      h('div', { 'data-panel-content': '' }, 'HIDDEN_FILE_SENTINEL'),
+    ]));
+    await nextTick();
+
+    await pane.selectAllRegion(host.querySelector('.ptb-tab-main'));
+
+    expect(window.getSelection()?.toString()).toBe('');
+  });
+
   it('scopes select-all to the error message in file preview error state', async () => {
     mountWorkspace(() => h(FilePreview, {
       file: null,

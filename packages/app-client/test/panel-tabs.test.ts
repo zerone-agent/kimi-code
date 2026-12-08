@@ -107,6 +107,21 @@ describe('usePanelTabs open policies', () => {
     expect(panel.activeTabId.value).toBe(a.id);
   });
 
+  it.each([
+    { root: '/repo', relative: 'src/report.pdf', absolute: '/repo/src/report.pdf', other: '/shared/src/report.pdf' },
+    { root: 'C:\\Repo', relative: 'src\\Report.pdf', absolute: 'c:/repo/SRC/report.PDF', other: 'D:\\Shared\\src\\report.pdf' },
+  ])('reuses path aliases under $root and keeps files from other roots separate', ({ root, relative, absolute, other }) => {
+    const panel = usePanelTabs({ client: createClient() as never, fileRoot: ref(root), sideWidth: ref(280), t });
+    panel.openFilePreview({ path: relative });
+    const first = panel.activeTabId.value;
+    panel.openFilePreview({ path: other });
+    panel.openFilePreview({ path: absolute, line: 7 });
+
+    expect(panel.panelTabs.value).toHaveLength(2);
+    expect(panel.activeTabId.value).toBe(first);
+    expect(panel.activeTab.value?.payload).toEqual({ path: relative, line: 7 });
+  });
+
   it('keyed: re-opening with fresh data refreshes the payload in place', () => {
     const panel = createPanel(createClient());
     const a = panel.openTab('file', { path: '/repo/a.ts', line: 1 });

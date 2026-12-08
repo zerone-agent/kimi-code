@@ -17,6 +17,7 @@ export interface FilePreviewPanelPreview extends Omit<FilePreviewProps, 'treeAva
 export interface FilePreviewPanelTree {
   available: boolean;
   sessionId: string | null;
+  workspaceId?: string;
   roots: readonly string[];
   root: string;
   cwd: string;
@@ -27,12 +28,12 @@ export interface FilePreviewPanelTree {
 
 const TREE_OPEN_KEY = 'kimi-web.file-tree-open';
 
-defineProps<{
+const props = defineProps<{
   preview: FilePreviewPanelPreview;
   tree: FilePreviewPanelTree;
 }>();
 
-const treeOpen = ref(safeGetString(TREE_OPEN_KEY) === '1');
+const treeOpen = ref((safeGetString(TREE_OPEN_KEY) ?? (props.preview.documentPreviewEnabled ? '1' : '0')) === '1');
 
 watch(treeOpen, (open) => {
   safeSetString(TREE_OPEN_KEY, open ? '1' : '0');
@@ -44,12 +45,12 @@ const { position: treePosition } = useFileTreePosition();
 <template>
   <FilePreview
     v-bind="preview"
-    :tree-available="tree.available && tree.sessionId !== null"
-    :tree-open="treeOpen && tree.sessionId !== null"
+    :tree-available="tree.available"
+    :tree-open="treeOpen && tree.available"
     :tree-position="treePosition"
     @toggle-tree="treeOpen = !treeOpen"
   >
-    <template v-if="tree.sessionId" #sidebar>
+    <template v-if="tree.available" #sidebar>
       <FileTreeSidebarFrame :position="treePosition">
         <FileTreeRootSelect
           v-if="tree.roots.length > 1"
@@ -59,6 +60,7 @@ const { position: treePosition } = useFileTreePosition();
         />
         <FileTreeSidebar
           :session-id="tree.sessionId"
+          :workspace-id="tree.workspaceId"
           :cwd="tree.cwd"
           :root="tree.roots.length > 1 ? tree.root : undefined"
           :selected-path="tree.selectedPath"

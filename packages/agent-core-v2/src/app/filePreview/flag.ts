@@ -6,7 +6,7 @@ export const DOCUMENT_PREVIEW_FLAG_ENV = 'KIMI_CODE_EXPERIMENTAL_DOCUMENT_PREVIE
 export const documentPreviewFlag: FlagDefinitionInput = {
   id: DOCUMENT_PREVIEW_FLAG_ID,
   title: 'Document preview',
-  description: 'Preview DOCX, XLSX, PPTX, PDF, and CSV files in the file panel.',
+  description: 'Keep file tabs and preview Office documents, PDF, CSV, images, audio, and video.',
   env: DOCUMENT_PREVIEW_FLAG_ENV,
   stages: {
     desktop: 'experimental',

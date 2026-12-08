@@ -58,6 +58,7 @@ export interface FilePreviewProps {
   mediaUrl?: string | null;
   documentBlob?: Blob | null;
   documentPreviewEnabled?: boolean;
+  active?: boolean;
   refreshError?: string | null;
   downloadFile?: () => Promise<Blob | null>;
   displayPath?: string;
@@ -512,7 +513,7 @@ function menuDownload(): void {
             @update:model-value="setMarkdownMode"
           />
           <SegmentedControl
-            v-if="contentKind === 'image'"
+            v-if="contentKind === 'image' && !documentPreview"
             :model-value="imageFit"
             size="xs"
             :options="[
@@ -609,7 +610,14 @@ function menuDownload(): void {
           <div v-if="documentKind === 'csv' && csvMode === 'source'" class="fp-body fp-code" data-panel-content>
             <HighlightedCode :code="lines" :path="highlightPath" :line-numbers="lineNumberList" :framed="false" :line-class="lineClass" :wrap="codeWrap" />
           </div>
-          <DocumentPreview v-else-if="documentBlob && !file.truncated" :blob="documentBlob" :path="file.path" :mime="file.mime" />
+          <DocumentPreview
+            v-else-if="(documentBlob || mediaUrl) && !file.truncated"
+            :blob="documentBlob ?? undefined"
+            :media-url="mediaUrl ?? undefined"
+            :path="file.path"
+            :mime="file.mime"
+            :active="active"
+          />
           <div v-else class="fp-empty" role="alert">{{ t('filePreview.documentFailed') }}</div>
         </template>
         <!-- Body: Markdown (PREVIEW mode renders HTML whose fenced code blocks

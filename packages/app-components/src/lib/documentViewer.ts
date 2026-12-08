@@ -1,1 +1,1 @@
-export { createViewer, officePlugin, pdfPlugin } from '@open-file-viewer/core';
+export { createViewer, officePlugin, pdfPlugin, imagePlugin, audioPlugin, videoPlugin } from '@open-file-viewer/core';

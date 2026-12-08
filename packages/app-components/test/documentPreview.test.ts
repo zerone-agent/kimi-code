@@ -9,11 +9,13 @@ import { textOf, within } from './helpers/dom';
 
 const runtime = vi.hoisted(() => ({
   deferredLoads: false,
+  metadataReady: false,
   localWorkspace: true,
   pushWarning: vi.fn(),
   mounts: [] as Array<{
     fileName?: string;
     file?: unknown;
+    pluginName?: string;
     toolbar?: { search?: boolean; print?: boolean };
     destroy: ReturnType<typeof vi.fn>;
     load: () => void;
@@ -21,37 +23,65 @@ const runtime = vi.hoisted(() => ({
   }>,
 }));
 
-vi.mock('@open-file-viewer/core', () => ({
-  officePlugin: () => ({ name: 'office', match: () => true, render: () => ({ destroy() {} }) }),
-  pdfPlugin: () => ({ name: 'pdf', match: () => true, render: () => ({ destroy() {} }) }),
-  createViewer: (options: {
-    container: HTMLElement;
-    fileName?: string;
-    file?: unknown;
-    plugins: Array<{ render: (ctx: { viewport: HTMLElement }) => unknown }>;
-    toolbar?: { search?: boolean; print?: boolean };
-    onLoad?: () => void;
-    onError?: (error: Error) => void;
-  }) => {
-    const controls = document.createElement('div');
-    controls.textContent = 'VIEWER_CONTROLS';
-    const viewport = document.createElement('div');
-    viewport.textContent = `Rendered ${options.fileName}`;
-    options.container.append(controls, viewport);
-    options.plugins[0]!.render({ viewport });
-    const destroy = vi.fn(() => options.container.replaceChildren());
-    runtime.mounts.push({
-      fileName: options.fileName,
-      file: options.file,
-      toolbar: options.toolbar,
-      destroy,
-      load: () => options.onLoad?.(),
-      fail: (error) => options.onError?.(error),
-    });
-    if (!runtime.deferredLoads) options.onLoad?.();
-    return { destroy, resize() {} };
-  },
-}));
+vi.mock('@open-file-viewer/core', () => {
+  const plugin = (name: string, tag?: 'audio' | 'video' | 'img') => ({
+    name,
+    match: () => true,
+    render: (context: { viewport: HTMLElement }) => {
+      if (tag !== undefined) {
+        const media = document.createElement(tag);
+        media.setAttribute('src', 'blob:https://example.test/preview');
+        if (runtime.metadataReady && media instanceof HTMLMediaElement) Object.defineProperty(media, 'readyState', { value: 1 });
+        media.addEventListener('error', () => {
+          const download = document.createElement('a');
+          download.href = 'https://example.test/unauthenticated-download';
+          download.textContent = 'PLUGIN_FALLBACK_DOWNLOAD';
+          context.viewport.append(download);
+        });
+        context.viewport.append(media);
+      }
+      return { destroy() {} };
+    },
+  });
+  return {
+    officePlugin: () => plugin('office'),
+    pdfPlugin: () => plugin('pdf'),
+    imagePlugin: () => plugin('image', 'img'),
+    audioPlugin: () => plugin('audio', 'audio'),
+    videoPlugin: () => plugin('video', 'video'),
+    createViewer: (options: {
+      container: HTMLElement;
+      fileName?: string;
+      file?: unknown;
+      plugins: Array<{ name: string; render: (ctx: { viewport: HTMLElement }) => { destroy(): void } | Promise<{ destroy(): void }> }>;
+      toolbar?: { search?: boolean; print?: boolean };
+      onLoad?: () => void;
+      onError?: (error: Error) => void;
+    }) => {
+      const controls = document.createElement('div');
+      controls.textContent = 'VIEWER_CONTROLS';
+      const viewport = document.createElement('div');
+      viewport.textContent = `Rendered ${options.fileName}`;
+      options.container.append(controls, viewport);
+      const instance = Promise.resolve(options.plugins[0]!.render({ viewport }));
+      const destroy = vi.fn(() => {
+        void instance.then((value) => value.destroy());
+        options.container.replaceChildren();
+      });
+      runtime.mounts.push({
+        fileName: options.fileName,
+        file: options.file,
+        pluginName: options.plugins[0]!.name,
+        toolbar: options.toolbar,
+        destroy,
+        load: () => options.onLoad?.(),
+        fail: (error) => options.onError?.(error),
+      });
+      if (!runtime.deferredLoads) options.onLoad?.();
+      return { destroy, resize() {} };
+    },
+  };
+});
 
 vi.mock('@moonshot-ai/app-markdown', () => ({ Markdown: { props: ['text'], setup: (props: { text: string }) => () => h('div', props.text) } }));
 vi.mock('@moonshot-ai/app-client/stores', () => ({
@@ -65,16 +95,20 @@ let host: HTMLDivElement;
 beforeEach(() => {
   runtime.mounts.length = 0;
   runtime.deferredLoads = false;
+  runtime.metadataReady = false;
   runtime.localWorkspace = true;
   runtime.pushWarning.mockClear();
+  vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => {});
+  vi.spyOn(HTMLMediaElement.prototype, 'load').mockImplementation(() => {});
   vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
   host = document.createElement('div');
   document.body.append(host);
 });
 
-afterEach(() => {
+afterEach(async () => {
   app?.unmount();
   app = null;
+  await nextTick();
   host.remove();
   vi.restoreAllMocks();
 });
@@ -83,6 +117,8 @@ function mount(options: {
   file: FileData;
   documentBlob?: Blob;
   documentPreviewEnabled?: boolean;
+  mediaUrl?: string;
+  active?: boolean;
   line?: number;
   refreshError?: string;
   openNative?: (path: string) => Promise<boolean>;
@@ -155,6 +191,93 @@ describe('unified document preview', () => {
     mount({ file: { ...documentFile('report.pdf'), mime: 'application/pdf', content: 'JVBERg==' } });
     expect(host.querySelector('iframe')?.src).toContain('data:application/pdf;base64,JVBERg==');
     expect(runtime.mounts).toHaveLength(0);
+  });
+
+  it('uses the image plugin and its unified toolbar when the flag is enabled', async () => {
+    const blob = new Blob(['image'], { type: 'image/png' });
+    mount({ file: { ...documentFile('photo.png'), mime: 'image/png' }, documentBlob: blob, documentPreviewEnabled: true });
+    await vi.waitFor(() => expect(host.querySelector('img')).not.toBeNull());
+
+    expect(runtime.mounts[0]).toMatchObject({ file: blob, pluginName: 'image', toolbar: { zoom: true, rotate: true } });
+    expect(within(host).queryByRole('tab', { name: 'Actual' })).toBeNull();
+    expect(host.querySelector('[data-quote-display-lines]')).toBeNull();
+  });
+
+  it('preserves the existing image and binary media paths while the flag is off', async () => {
+    const props = mount({ file: { ...documentFile('photo.png'), mime: 'image/png', content: 'aW1hZ2U=' } });
+    expect(host.querySelector('img')?.src).toBe('data:image/png;base64,aW1hZ2U=');
+    expect(within(host).getByRole('tab', { name: 'Actual' })).toBeTruthy();
+    props.file = documentFile('recording.mp3');
+    await nextTick();
+    expect(host.textContent).toContain("Can't preview this file");
+    expect(runtime.mounts).toHaveLength(0);
+  });
+
+  it.each([
+    ['recording.mp3', 'audio'],
+    ['movie.mp4', 'video'],
+  ] as const)('plays %s through its media URL and keeps position when its tab becomes inactive', async (path, tag) => {
+    const mediaUrl = '/api/v1/media-stream/example';
+    const props = mount({ file: documentFile(path), mediaUrl, documentPreviewEnabled: true, active: true });
+    await vi.waitFor(() => expect(host.querySelector(tag)).not.toBeNull());
+    const media = host.querySelector<HTMLMediaElement>(tag)!;
+    expect(runtime.mounts[0]).toMatchObject({ file: mediaUrl, pluginName: tag });
+    expect(media.getAttribute('controlslist')).toBe('nodownload');
+    expect(within(host).getByRole('status', { name: 'Loading…' })).toBeTruthy();
+
+    media.dispatchEvent(new Event('loadedmetadata'));
+    await nextTick();
+    expect(within(host).queryByRole('status', { name: 'Loading…' })).toBeNull();
+    media.currentTime = 42;
+    props.active = false;
+    await nextTick();
+    expect(media.pause).toHaveBeenCalled();
+    props.active = true;
+    await nextTick();
+    expect(host.querySelector(tag)).toBe(media);
+    expect(media.currentTime).toBe(42);
+    expect(runtime.mounts).toHaveLength(1);
+
+    app?.unmount();
+    app = null;
+    await nextTick();
+    expect(media.hasAttribute('src')).toBe(false);
+    expect(media.load).toHaveBeenCalled();
+    expect(runtime.mounts[0]!.destroy).toHaveBeenCalledOnce();
+  });
+
+  it('prevents playback from an inactive preview without rebuilding the player', async () => {
+    mount({ file: documentFile('recording.mp3'), mediaUrl: '/api/v1/media-stream/example', documentPreviewEnabled: true, active: false });
+    await vi.waitFor(() => expect(host.querySelector('audio')).not.toBeNull());
+    const media = host.querySelector('audio')!;
+    vi.mocked(media.pause).mockClear();
+    media.dispatchEvent(new Event('play'));
+    expect(media.pause).toHaveBeenCalledOnce();
+    expect(runtime.mounts).toHaveLength(1);
+  });
+
+  it('recognizes metadata already loaded before the media plugin finishes mounting', async () => {
+    runtime.metadataReady = true;
+    mount({ file: documentFile('movie.mp4'), mediaUrl: '/api/v1/media-stream/example', documentPreviewEnabled: true });
+    await vi.waitFor(() => expect(host.querySelector('video')).not.toBeNull());
+    expect(within(host).queryByRole('status', { name: 'Loading…' })).toBeNull();
+  });
+
+  it.each([
+    ['recording.mp3', 'audio', 'Unable to play this file'],
+    ['movie.mp4', 'video', 'Unable to play this file'],
+    ['photo.png', 'img', 'Unable to preview this image'],
+  ] as const)('localizes %s failures and retains only the authorized original download', async (path, tag, message) => {
+    const downloadFile = vi.fn(async () => new Blob(['original']));
+    mount({ file: documentFile(path), mediaUrl: '/api/v1/media-stream/example', documentPreviewEnabled: true, downloadFile });
+    await vi.waitFor(() => expect(host.querySelector(tag)).not.toBeNull());
+    host.querySelector(tag)!.dispatchEvent(new Event('error'));
+    await nextTick();
+
+    expect(within(host).getByRole('alert').textContent).toContain(message);
+    expect(within(host).getByRole('button', { name: 'Download' })).toBeTruthy();
+    expect(host.textContent).not.toContain('PLUGIN_FALLBACK_DOWNLOAD');
+    expect(host.querySelector('a[href="https://example.test/unauthenticated-download"]')).toBeNull();
   });
 
   it('switches renderers and destroys the document instance when the flag changes', async () => {

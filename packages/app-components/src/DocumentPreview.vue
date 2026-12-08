@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue';
+import { computed, ref, shallowRef, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useIsDark } from '@moonshot-ai/app-core/composables';
 import { basename, logWarn } from '@moonshot-ai/app-core/lib';
@@ -8,16 +8,30 @@ import { Spinner } from '@moonshot-ai/app-ui';
 import type { FileViewer, PdfPluginOptions, PreviewPlugin } from '@open-file-viewer/core';
 import { resolveDocumentPreviewAssetRoot } from './lib/documentPreviewAssets';
 
-const props = defineProps<{ blob: Blob; path: string; mime?: string }>();
+const props = defineProps<{ blob?: Blob; mediaUrl?: string; path: string; mime?: string; active?: boolean }>();
 const { locale, t } = useI18n();
 const isDark = useIsDark();
 const container = ref<HTMLElement | null>(null);
 const loading = ref(true);
 const failed = ref(false);
+const mediaElements = shallowRef<HTMLMediaElement[]>([]);
+const kind = computed(() => getDocumentPreviewKind(props.path, props.mime));
+const mediaPreview = computed(() => kind.value === 'audio' || kind.value === 'video');
+const failureMessage = computed(() => {
+  if (mediaPreview.value) return t('filePreview.mediaFailed');
+  if (kind.value === 'image') return t('filePreview.imageFailed');
+  return t('filePreview.documentFailed');
+});
+
+watch(() => props.active, (active) => {
+  if (active === false) {
+    for (const media of mediaElements.value) media.pause();
+  }
+}, { flush: 'sync' });
 
 watch(
-  () => [container.value, props.blob, props.path, props.mime, locale.value, isDark.value] as const,
-  async ([host, blob, path, mime, language, dark], _, onCleanup) => {
+  () => [container.value, props.blob, props.mediaUrl, props.path, props.mime, locale.value, isDark.value] as const,
+  async ([host, blob, mediaUrl, path, mime, language, dark], _, onCleanup) => {
     if (host === null) return;
     let active = true;
     let viewer: FileViewer | null = null;
@@ -32,7 +46,7 @@ watch(
       surface.remove();
     });
     try {
-      const [{ createViewer, officePlugin, pdfPlugin }] = await Promise.all([
+      const [{ createViewer, officePlugin, pdfPlugin, imagePlugin, audioPlugin, videoPlugin }] = await Promise.all([
         import('./lib/documentViewer'),
         import('@open-file-viewer/core/style.css'),
       ]);
@@ -50,18 +64,67 @@ watch(
         wasmUrl: new URL('wasm/', assetRoot).href,
         webFallbackScripts: 'never',
       };
-      const plugins: PreviewPlugin[] = [officePlugin({ pdf, docx: { renderAltChunks: false } }), pdfPlugin(pdf)].map((plugin) => ({
-        ...plugin,
-        render(context) {
+      const previewKind = getDocumentPreviewKind(path, mime);
+      const playback = previewKind === 'audio' || previewKind === 'video';
+      const visualMedia = playback || previewKind === 'image';
+      const source = playback ? mediaUrl : blob ?? mediaUrl;
+      if (source === undefined) throw new Error('Preview source is unavailable');
+      const selectedPlugin = previewKind === 'image' ? imagePlugin()
+        : previewKind === 'audio' ? audioPlugin()
+          : previewKind === 'video' ? videoPlugin({ controlsList: 'nodownload' })
+            : previewKind === 'pdf' ? pdfPlugin(pdf)
+              : officePlugin({ pdf, docx: { renderAltChunks: false } });
+      const plugins: PreviewPlugin[] = [{
+        ...selectedPlugin,
+        async render(context) {
           context.viewport.classList.add('fp-body');
           context.viewport.setAttribute('data-panel-content', '');
-          context.viewport.setAttribute('data-quote-display-lines', '');
-          return plugin.render(context);
+          if (!visualMedia) context.viewport.setAttribute('data-quote-display-lines', '');
+          const onMediaError = (event: Event) => {
+            if (!(event.target instanceof HTMLMediaElement || event.target instanceof HTMLImageElement)) return;
+            event.stopImmediatePropagation();
+            if (!active) return;
+            loading.value = false;
+            failed.value = true;
+            if (event.target instanceof HTMLMediaElement) event.target.pause();
+          };
+          const onMetadata = () => {
+            if (active) loading.value = false;
+          };
+          const onPlay = (event: Event) => {
+            if (props.active === false && event.target instanceof HTMLMediaElement) event.target.pause();
+          };
+          if (visualMedia) context.viewport.addEventListener('error', onMediaError, true);
+          context.viewport.addEventListener('loadedmetadata', onMetadata, true);
+          context.viewport.addEventListener('play', onPlay, true);
+          const instance = await selectedPlugin.render(context);
+          const elements = [...context.viewport.querySelectorAll<HTMLMediaElement>('audio,video')];
+          if (active) mediaElements.value = elements;
+          if (active && playback && elements.some((media) => media.readyState >= HTMLMediaElement.HAVE_METADATA)) loading.value = false;
+          for (const media of elements) {
+            media.setAttribute('controlslist', 'nodownload');
+            if (props.active === false) media.pause();
+          }
+          return {
+            ...instance,
+            destroy() {
+              context.viewport.removeEventListener('error', onMediaError, true);
+              context.viewport.removeEventListener('loadedmetadata', onMetadata, true);
+              context.viewport.removeEventListener('play', onPlay, true);
+              for (const media of elements) {
+                media.pause();
+                media.removeAttribute('src');
+                media.load();
+              }
+              if (mediaElements.value === elements) mediaElements.value = [];
+              instance.destroy();
+            },
+          };
         },
-      }));
+      }];
       viewer = createViewer({
         container: surface,
-        file: blob,
+        file: source,
         fileName: basename(path),
         mimeType: mime,
         width: '100%',
@@ -69,16 +132,20 @@ watch(
         theme: dark ? 'dark' : 'light',
         locale: language.startsWith('zh') ? 'zh-CN' : 'en-US',
         plugins,
+        fallback: 'custom',
+        renderFallback() {
+          return { destroy() {} };
+        },
         toolbar: {
-          zoom: true,
-          rotate: getDocumentPreviewKind(path, mime) === 'pdf',
-          fullscreen: true,
+          zoom: previewKind !== 'audio',
+          rotate: previewKind === 'pdf' || previewKind === 'image' || previewKind === 'video',
+          fullscreen: previewKind !== 'audio',
           download: false,
           search: false,
           print: false,
         },
         onLoad() {
-          if (active) loading.value = false;
+          if (active && !playback) loading.value = false;
         },
         onError() {
           if (!active) return;
@@ -109,7 +176,7 @@ watch(
       <span>{{ t('filePreview.loading') }}</span>
     </div>
     <div v-if="failed" class="document-preview-status" role="alert">
-      {{ t('filePreview.documentFailed') }}
+      {{ failureMessage }}
     </div>
     <div ref="container" class="document-preview-container" :class="{ 'document-preview-hidden': failed }" />
   </div>

@@ -1,8 +1,8 @@
 
 import { computed, getCurrentScope, onScopeDispose, ref, shallowRef, watch, type Ref } from 'vue';
-import { FileTooLargeError, isDaemonApiError, isFileTooLargeError, type FileDownloadOptions } from '@moonshot-ai/app-core/api';
+import { FileTooLargeError, isDaemonApiError, isFileTooLargeError, type FileDownloadOptions, type FileMediaSource } from '@moonshot-ai/app-core/api';
 import type { Translator } from '@moonshot-ai/app-core/contracts';
-import { expandWorkspacePathTilde, isAbsoluteLocalPath, normalizeRelativePath, pathRelativeTo, resolveLocalPath } from '@moonshot-ai/app-core/lib';
+import { expandWorkspacePathTilde, isAbsoluteLocalPath, logWarn, normalizeRelativePath, pathRelativeTo, resolveLocalPath } from '@moonshot-ai/app-core/lib';
 import { FILE_PREVIEW_MAX_BYTES, type FileData, type FilePreviewRequest } from '@moonshot-ai/app-core/client';
 import { getDocumentPreviewKind, type DocumentPreviewKind } from '@moonshot-ai/app-core/preview';
 
@@ -10,6 +10,8 @@ export interface FilePreviewClient {
   status: Ref<{ cwd: string }>;
   getFileDownloadUrl(path: string): string | null;
   getFsHome(): Promise<{ home: string; recentRoots: string[] }>;
+  createHostFileMediaSource(path: string): Promise<FileMediaSource>;
+  createWorkspaceFileMediaSource(path: string): Promise<FileMediaSource | null>;
   readHostFileBlob(path: string, opts?: FileDownloadOptions): Promise<Blob>;
   readHostFileContent(path: string): Promise<FileData>;
   readFileContent(path: string): Promise<FileData | null>;
@@ -100,8 +102,17 @@ export function useFilePreview({ client, t, root, documentPreviewEnabled }: UseF
 
   const previewMediaUrl = ref<string | null>(null);
   let previewObjectUrl: string | null = null;
+  let previewMediaSource: FileMediaSource | null = null;
+
+  function releaseMediaSource(source: FileMediaSource): void {
+    void source.release().catch(() => logWarn('[kimi-code] Failed to release a media preview grant'));
+  }
 
   function setMediaBlob(blob: Blob | null): void {
+    if (previewMediaSource !== null) {
+      releaseMediaSource(previewMediaSource);
+      previewMediaSource = null;
+    }
     if (previewObjectUrl !== null) {
       URL.revokeObjectURL(previewObjectUrl);
       previewObjectUrl = null;
@@ -361,6 +372,31 @@ export function useFilePreview({ client, t, root, documentPreviewEnabled }: UseF
       ? client.readHostFileBlob(clientPath, options)
       : client.readWorkspaceFileBlob(clientPath, options);
     try {
+      if (kind === 'audio' || kind === 'video') {
+        const source = await (host
+          ? client.createHostFileMediaSource(clientPath)
+          : client.createWorkspaceFileMediaSource(clientPath));
+        if (requestSeq !== previewRequestSeq) {
+          if (source !== null) releaseMediaSource(source);
+          return;
+        }
+        if (source === null) {
+          setLoadFailure(t('filePreview.errors.loadFailed'), preserve);
+          return;
+        }
+        setMediaBlob(null);
+        previewMediaSource = source;
+        previewMediaUrl.value = source.url;
+        setLoadedFile({
+          path,
+          content: '',
+          encoding: 'base64',
+          mime: mime ?? source.mime,
+          isBinary: true,
+          size: source.size,
+        });
+        return;
+      }
       let blob: Blob | null;
       let truncated = false;
       let totalSize: number | undefined;

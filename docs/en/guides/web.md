@@ -80,7 +80,7 @@ How the two sides compare:
 
 ## Previewing documents
 
-An experimental file-panel preview supports `.docx`, `.xlsx`, `.pptx`, `.pdf`, and `.csv`. It is also available in the desktop app and [Remote Control web UI](./remote-control.md). It is off by default and is not enabled by the Beta master switch.
+An experimental file-panel preview supports Office documents, PDF, CSV, images, audio, and video. It is also available in the desktop app and [Remote Control web UI](./remote-control.md). It is off by default and is not enabled by the Beta master switch.
 
 Add the following settings to [`config.toml`](../configuration/config-files.md#experimental) on the host machine for the interfaces you use. If a sub-table already exists, add the setting to that sub-table:
 
@@ -94,11 +94,22 @@ document_preview = true
 
 `experimental.cli` controls `kimi web` and `kimi rc`; `experimental.desktop` controls the desktop app and Remote Control started from it. Set the relevant value to `false` to restore the previous file preview behavior.
 
+When enabled, clicking a file in the file tree keeps a tab named after the file. Clicking the same file again activates its existing tab. You can switch, reorder, and close tabs individually, including in projects without a session. Switching tabs preserves the preview position of open files. Hidden audio and video pause; switch back to resume playback from the same position. Closing a tab releases its preview resources.
+
+| Type | Supported formats |
+| --- | --- |
+| Documents and spreadsheets | DOCX, XLSX, PPTX, PDF, CSV |
+| Images | PNG, JPEG, GIF, WebP, SVG, AVIF, BMP, ICO |
+| Audio | MP3, WAV, M4A, AAC, OGG, FLAC, Opus |
+| Video | MP4, WebM, OGV |
+
+Audio and video use the browser's playback capabilities. Playback depends on the file's codecs and browser support; for example, prefer H.264 video and AAC audio in MP4 files. Unsupported codecs show an error, and the original file remains available to download. Media does not autoplay and is read on demand during playback and seeking. Refresh the preview if the file changes while it is open. After more than 24 hours offline or asleep, you may need to close and reopen the tab.
+
 Previews are read-only, leave the original file unchanged, and do not use a third-party document conversion service. The download button saves the complete original file. Desktop environments that support native file opening also show "Open in default app". Full-document search and printing are not available in the preview; download the file and open it in another app for those features.
 
 HTML content embedded in DOCX files is not displayed in the preview. Download the original and open it in another app to view that content.
 
-DOCX, XLSX, and PPTX previews have a 10 MiB limit (10,485,760 bytes). Above that limit, download the original or open it in the default app. This new limit does not apply to PDF. CSV files can switch between table and source views; file links with line numbers open the source at the original file line. For CSV files larger than 10 MiB, only the first 10 MiB of source is shown with a truncation notice. Downloads still contain the complete file.
+DOCX, XLSX, PPTX, and image previews have a 10 MiB limit (10,485,760 bytes). Above that limit, download the original or open it in the default app. This new limit does not apply to PDF, audio, or video. CSV files can switch between table and source views; file links with line numbers open the source at the original file line. For CSV files larger than 10 MiB, only the first 10 MiB of source is shown with a truncation notice. Downloads still contain the complete file.
 
 ## Security notes
 

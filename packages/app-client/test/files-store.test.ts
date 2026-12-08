@@ -18,6 +18,8 @@ const {
   probeWorkspacePath,
   readHostFileBlob,
   readWorkspaceFileBlob,
+  createHostFileMediaSource,
+  createWorkspaceFileMediaSource,
   getFileDownloadUrl,
   resolveImageUrl,
   openWorkspaceFile,
@@ -39,6 +41,8 @@ const apiMock = {
   readHostFileContent: vi.fn(),
   downloadSessionFile: vi.fn(),
   downloadHostFile: vi.fn(),
+  createHostFileMediaSource: vi.fn(),
+  createSessionFileMediaSource: vi.fn(),
   getFileDownloadUrl: vi.fn(),
   openFile: vi.fn(),
   revealFile: vi.fn(),
@@ -881,5 +885,28 @@ describe('filesStore searchFiles', () => {
       expect(remote.suggestFilesAtRoots).toHaveBeenCalledExactlyOnceWith(['/home/me/repo-fix'], ...request);
       expect(apiMock.suggestFilesAtRoots).not.toHaveBeenCalled();
     });
+  });
+});
+
+
+describe('workspace media sources', () => {
+  it('routes retained media sources to the session host', async () => {
+    sessionsStore().setActiveSessionId('s1');
+    const source = { url: 'https://example.test/media', mime: 'audio/wav', size: 8, release: vi.fn() };
+    apiMock.createSessionFileMediaSource.mockResolvedValue(source);
+    expect(await createWorkspaceFileMediaSource('recording.wav')).toBe(source);
+    expect(apiMock.createSessionFileMediaSource).toHaveBeenCalledWith('s1', 'recording.wav', { allowExternalSymlinks: true });
+  });
+
+  it('creates absolute and draft media sources on the selected remote workspace device', async () => {
+    const source = { url: 'https://example.test/media', mime: 'video/mp4', size: 8, release: vi.fn() };
+    const remote = { createHostFileMediaSource: vi.fn().mockResolvedValue(source) };
+    initClientApi(createFakeKimiWebApi({ ...apiMock, deviceApi: (hostId?: string) => (hostId === 'devbox' ? remote : apiMock) } as never));
+    workspacesStore().workspaces = [{ id: 'ws1', root: '/repo', name: 'repo', sessionCount: 0, hostId: 'devbox' }];
+    workspacesStore().storedActiveWorkspaceId = 'ws1';
+    expect(await createWorkspaceFileMediaSource('clip.mp4')).toBe(source);
+    expect(await createHostFileMediaSource('/shared/clip.mp4')).toBe(source);
+    expect(remote.createHostFileMediaSource.mock.calls).toEqual([['/repo/clip.mp4'], ['/shared/clip.mp4']]);
+    expect(apiMock.createHostFileMediaSource).not.toHaveBeenCalled();
   });
 });
