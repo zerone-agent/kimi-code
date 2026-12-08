@@ -137,6 +137,10 @@ export abstract class PageDriver implements SurfaceDriver<'desktop' | 'web'> {
     return this.window().expectReply(text);
   }
 
+  openDashboard(expected?: 'empty' | 'populated'): Promise<void> {
+    return this.window().openDashboard(expected);
+  }
+
   openFile(path: string): Promise<void> {
     return this.window().openFile(path);
   }

@@ -13,6 +13,7 @@
 | `attached-image-reaches-the-model` | 用户用文件选择框附上一张图片，模型请求里带着这张图片本身，重启后下一次请求里还是同一张图片、写法不变 | #5981，迁自旧 Desktop journey `composer-attachments`；守恢复后图片变成别的写法、内容对不上的回归 | 契约：请求里的图片就是附上的那张。现状：ACP 直接带 `data:` 图片；Desktop 和 Web 先把图片上传到模型服务的文件接口，请求里引用上传的文件（`ms://` 加文件 ID），场景两种都认。TUI 排除：终端里没有文件选择框。造景：图片是 1×1 的 PNG，回复随意；假模型声明支持图片输入（`image_in`），不声明时产品按设计把图片换成路径说明，那条由引擎的单元测试覆盖 |
 | `file-tool-cards-survive-restart` | 重启后读、改文件的卡片还在，并且仍指向原来的文件 | 修 bug #5510（ACP 回放时文件工具指向错了） | 契约 |
 | `previews-csv-files-without-experimental-settings` | 未配置实验开关时，从回复打开 CSV，带逗号、换行和引号的单元格正确展示；两份文件分别保留标签，再次打开复用原标签；预览不改原件 | #2，文档预览转正 | 契约。仅 Desktop 和 Web 提供内置预览。造景：CSV 数据和回复随意 |
+| `opens-workspace-dashboard` | 对话后从侧栏打开本工作区空看板，工作区没有新增行情文件 | #2 | 仅 Desktop 和 Web |
 
 ## 不在这里
 

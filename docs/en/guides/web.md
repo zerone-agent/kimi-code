@@ -103,6 +103,12 @@ HTML content embedded in DOCX files is not displayed in the preview. Download th
 
 DOCX, XLSX, PPTX, and image previews have a 10 MiB limit (10,485,760 bytes). Above that limit, download the original or open it in the default app. This new limit does not apply to PDF, audio, or video. CSV files can switch between table and source views; file links with line numbers open the source at the original file line. For CSV files larger than 10 MiB, only the first 10 MiB of source is shown with a truncation notice. Downloads still contain the complete file.
 
+## Workspace dashboard {#workspace-dashboard}
+
+Open **Dashboard** in a workspace to find its saved market cards in the desktop app or browser. Cards belong to the workspace and remain available after you close the original chat. Select a card to see its closing price, trade date, and source.
+
+Open **Price evidence** for the query behind the displayed price, or **Linked table** to preview the CSV from that same query. **Latest attempt** shows the requested date and status of the most recent query. If a query returns no data, fails validation, fails to complete, or is interrupted, the card keeps the last successful price, trade date, and linked table. A card with no successful result shows **No data** and offers the latest attempt when available.
+
 ## Security notes
 
 - **Set a parallel credential**: when binding a LAN address, also set the `KIMI_CODE_PASSWORD` environment variable; the server then rate-limits authentication failures automatically.

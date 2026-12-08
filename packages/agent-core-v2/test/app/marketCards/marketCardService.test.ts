@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto';
+import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
 import { mkdir, open as openFile, writeFile } from 'node:fs/promises';
-import { createTestHome, deferred } from '@moonshot-ai/testkit/fixtures';
+import { createTestHome, deferred, kimiCliCommand, kimiCliEnv, repoPath, TestProcess } from '@moonshot-ai/testkit/fixtures';
 import { expect, it, onTestFinished, vi } from 'vitest';
 import '#/index';
 import { ILogService } from '#/_base/log/log';
@@ -372,3 +373,49 @@ it.each(['create replay', 'refresh replay'])('rejects %s and a queued refresh on
     lookup.mockRestore();
   }
 });
+
+it('recovers a killed refresh owner on read without issuing another query', async () => {
+  const query = vi.fn<MarketDataSource['query']>(async (_workspace, _binding, tradeDate) => {
+    const record = { ...binding, tradeDate, close: '128.40', finalized: true };
+    return {
+      rawCsv: Buffer.from('security,close\nEX,128.40'), responseText: 'ok', queryParameters: {},
+      candidates: [{ ...record, evidence: Object.fromEntries(Object.keys(record).map((key) => [key, { kind: 'record', reference: key }])) }],
+    };
+  });
+  const { service, workspace, home, reopen } = await setup(query);
+  const first = await service.create(workspace, input);
+  const { cardId } = first.card;
+  await vi.waitFor(async () => expect((await service.get(workspace, cardId)).lastSuccess?.runId).toBe(first.runId));
+  const previousTable = await service.readArtifact(workspace, cardId, first.runId, 'table');
+  const child = TestProcess.start({
+    label: 'market refresh owner',
+    command: {
+      entry: fileURLToPath(new URL('./refresh-owner.ts', import.meta.url)),
+      imports: kimiCliCommand('source').imports,
+    },
+    cwd: repoPath('packages', 'agent-core-v2'), env: kimiCliEnv(home), logDir: home.root, stdin: true,
+    args: [home.home, workspace, cardId],
+  });
+  try {
+    expect(child.pid).not.toBe(process.pid);
+    await child.waitForLine((line) => line === 'query started');
+    const accepted = await child.waitForLine((line) => line.startsWith('accepted '));
+    const runId = accepted.slice('accepted '.length);
+    expect((await service.refresh(workspace, cardId, { idempotencyKey: 'contender' })).runId).toBe(runId);
+    expect((await service.getRun(workspace, cardId, runId)).state).toBe('running');
+    const exit = await child.forceKill();
+    expect(process.platform === 'win32' ? exit.code !== 0 : exit.signal === 'SIGKILL').toBe(true);
+    const recovered = reopen();
+    await vi.waitFor(async () => expect((await recovered.get(workspace, cardId)).lastAttempt).toMatchObject({
+      runId, state: 'interrupted',
+    }), { timeout: 25_000, interval: 250 });
+    expect((await recovered.get(workspace, cardId)).lastSuccess?.runId).toBe(first.runId);
+    expect(await recovered.readArtifact(workspace, cardId, first.runId, 'table')).toEqual(previousTable);
+    await expect(recovered.readArtifact(workspace, cardId, runId, 'table')).rejects.toThrow(/not published/);
+    expect(child.stdoutTail().split('query started')).toHaveLength(2);
+    expect(query).toHaveBeenCalledTimes(1);
+    expect(await child.networkViolations()).toEqual([]);
+  } finally {
+    await child.forceKill();
+  }
+}, 60_000);

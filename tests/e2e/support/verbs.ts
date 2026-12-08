@@ -112,6 +112,11 @@ const NO_DOCUMENT_PREVIEW = {
 export const VERBS = {
   send: { on: SURFACES, checksInterface: false },
   mention: { on: SURFACES, checksInterface: false },
+  openDashboard: {
+    on: ['desktop', 'web'],
+    absentBecause: { tui: 'The terminal UI has no workspace dashboard.', acp: 'ACP clients have no workspace dashboard action.' },
+    checksInterface: true,
+  },
   openFile: { on: ['desktop', 'web'], absentBecause: NO_DOCUMENT_PREVIEW, checksInterface: false },
   expectFilePreview: { on: ['desktop', 'web'], absentBecause: NO_DOCUMENT_PREVIEW, checksInterface: true },
   attach: { on: ['acp', 'desktop', 'web'], absentBecause: { tui: NO_FILE_PICKER_IN_THE_TERMINAL }, checksInterface: false },
@@ -407,6 +412,7 @@ export interface FilePreviewExpectation {
 interface VerbSignatures {
   send(text: string): Promise<void>;
   mention(path: string, text: string): Promise<void>;
+  openDashboard(expected?: 'empty' | 'populated'): Promise<void>;
   openFile(path: string): Promise<void>;
   expectFilePreview(expectation: FilePreviewExpectation): Promise<void>;
   attach(path: string, text: string): Promise<void>;

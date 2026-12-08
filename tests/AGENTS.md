@@ -22,7 +22,7 @@ Windows 桌面 Bash 的[专项检查](../.github/workflows/desktop-windows-bash.
 
 新开一个测试目录时，在同一改动中更新上表的入口、运行命令和 CI 选测范围。
 
-文档预览的真实格式验收用 [手动浏览器脚本](../apps/desktop/scripts/verify-document-preview.mjs)：运行 `pnpm --filter kimi-code-app verify:document-preview --web` 验证带路径前缀的 Web 产物，`--electron` 验证桌面生产协议，`--all` 验证两者。Web 需要先运行 `pnpm --filter kimi-code-app exec playwright install chromium`，Electron 需要已安装桌面依赖和可用的图形环境。脚本构建真实预览组件，检查五种格式、CSV 翻页、中英文、明暗主题、本地 PDF worker、禁止外部请求及源文件哈希，截图和请求记录写入 `.tmp/`。此实验特性的验收脚本不加入常规纯 Node.js Vitest 分片。
+文档预览的真实格式验收用 [手动浏览器脚本](../apps/desktop/scripts/verify-document-preview.mjs)：运行 `pnpm --filter kimi-code-app verify:document-preview --web` 验证带路径前缀的 Web 产物，`--electron` 验证桌面生产协议，`--all` 验证两者。Web 需要先运行 `pnpm --filter kimi-code-app exec playwright install chromium`，Electron 需要已安装桌面依赖和可用的图形环境。脚本构建真实预览组件，检查五种格式、CSV 翻页、中英文、明暗主题、本地 PDF worker、禁止外部请求及源文件哈希，截图和请求记录写入 `.tmp/`。此预览验收脚本不加入常规纯 Node.js Vitest 分片。
 
 ## 测试放哪层
 
