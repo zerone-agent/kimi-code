@@ -67,6 +67,26 @@ await build({
 });
 await cp(fixtures, resolve(dist, 'fixtures'), { recursive: true });
 
+async function assertPdfPainted(body, timeout = 30_000) {
+  await expect.poll(() => body.locator('canvas').evaluateAll((canvases) => canvases.map((canvas, pageIndex) => {
+    const text = canvas.parentElement.querySelector('.ofv-pdf-text-layer')?.textContent ?? '';
+    if (![/第一页.*巡检概览/, /第二页.*处理结果/][pageIndex]?.test(text)) return false;
+    if (canvas.width === 0 || canvas.height === 0) return false;
+    const pixels = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data;
+    let dark = false;
+    let light = false;
+    let colored = false;
+    for (let index = 0; index < pixels.length; index += 4) {
+      if (pixels[index + 3] === 0) continue;
+      dark ||= pixels[index] < 100 && pixels[index + 1] < 100 && pixels[index + 2] < 100;
+      light ||= pixels[index] > 240 && pixels[index + 1] > 240 && pixels[index + 2] > 240;
+      colored ||= Math.max(pixels[index], pixels[index + 1], pixels[index + 2]) - Math.min(pixels[index], pixels[index + 1], pixels[index + 2]) > 70;
+      if (dark && light && colored) return true;
+    }
+    return false;
+  })), { timeout, message: 'Both PDF pages must paint text, paper, and the embedded image' }).toEqual([true, true]);
+}
+
 async function verifyFormats(page, label) {
   page.setDefaultTimeout(30_000);
   const body = page.locator('.document-preview-surface .fp-body[data-panel-content]');
@@ -127,22 +147,7 @@ async function verifyFormats(page, label) {
   await expect(body.getByText(/第一页.*巡检概览/)).toBeVisible();
   await expect(body.getByText(/第二页.*处理结果/)).toBeVisible();
   await expect(body.locator('canvas')).toHaveCount(2);
-  const painted = await body.locator('canvas').evaluateAll((canvases) => canvases.map((canvas) => {
-    if (canvas.width === 0 || canvas.height === 0) return false;
-    const pixels = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data;
-    let dark = false;
-    let light = false;
-    let colored = false;
-    for (let index = 0; index < pixels.length; index += 4) {
-      if (pixels[index + 3] === 0) continue;
-      dark ||= pixels[index] < 100 && pixels[index + 1] < 100 && pixels[index + 2] < 100;
-      light ||= pixels[index] > 240 && pixels[index + 1] > 240 && pixels[index + 2] > 240;
-      colored ||= Math.max(pixels[index], pixels[index + 1], pixels[index + 2]) - Math.min(pixels[index], pixels[index + 1], pixels[index + 2]) > 70;
-      if (dark && light && colored) return true;
-    }
-    return false;
-  }));
-  assert.deepEqual(painted, [true, true], 'Both PDF pages must paint text, paper, and the embedded image');
+  await assertPdfPainted(body);
   await page.getByRole('button', { name: 'Select content', exact: true }).click();
   const pdfSelection = await page.evaluate(() => document.getSelection().toString());
   assert(pdfSelection.includes('巡检概览') && pdfSelection.includes('处理结果'));
@@ -212,6 +217,64 @@ async function verifyFormats(page, label) {
   await expect(page.getByRole('alert')).toHaveCount(0);
 }
 
+async function verifyPdfPaintAssertion(page, label) {
+  const markup = '<main>' + ['第一页 巡检概览', '第二页 处理结果'].map(text =>
+    `<section><canvas width="3" height="1"></canvas><div class="ofv-pdf-text-layer">${text}</div></section>`,
+  ).join('') + '</main>';
+  await page.setContent(markup);
+  await page.evaluate(() => {
+    globalThis.pdfPaintSampled = false;
+    const original = CanvasRenderingContext2D.prototype.getImageData;
+    CanvasRenderingContext2D.prototype.getImageData = function(...args) {
+      const result = original.apply(this, args);
+      globalThis.pdfPaintSampled = true;
+      return result;
+    };
+    globalThis.restorePixelSampler = () => { CanvasRenderingContext2D.prototype.getImageData = original; };
+  });
+  const result = assertPdfPainted(page.locator('main')).then(() => null, error => error);
+  await page.waitForFunction(() => globalThis.pdfPaintSampled, undefined, { timeout: 30_000 });
+  await page.evaluate(() => {
+    globalThis.restorePixelSampler();
+    for (const canvas of document.querySelectorAll('canvas')) {
+      const replacement = canvas.cloneNode();
+      canvas.replaceWith(replacement);
+      const context = replacement.getContext('2d');
+      for (const [index, color] of ['black', 'white', 'red'].entries()) {
+        context.fillStyle = color;
+        context.fillRect(index, 0, 1, 1);
+      }
+    }
+  });
+  const error = await result;
+  assert.equal(error, null, 'PDF assertion must wait for replacement canvases to finish painting');
+  const rejected = [];
+  for (const variant of ['blank', 'missing-page', 'missing-text', 'missing-image', 'no-pages']) {
+    await page.setContent(markup);
+    await page.evaluate(variant => {
+      for (const canvas of document.querySelectorAll('canvas')) {
+        const context = canvas.getContext('2d');
+        for (const [index, color] of ['black', 'white', 'red'].entries()) {
+          context.fillStyle = color;
+          context.fillRect(index, 0, 1, 1);
+        }
+      }
+      if (variant === 'blank') document.querySelector('canvas').getContext('2d').clearRect(0, 0, 3, 1);
+      if (variant === 'missing-page') document.querySelector('section').remove();
+      if (variant === 'missing-text') document.querySelector('.ofv-pdf-text-layer').remove();
+      if (variant === 'missing-image') {
+        const context = document.querySelector('canvas').getContext('2d');
+        context.fillStyle = 'white';
+        context.fillRect(2, 0, 1, 1);
+      }
+      if (variant === 'no-pages') document.querySelector('main').replaceChildren();
+    }, variant);
+    await assert.rejects(() => assertPdfPainted(page.locator('main'), 150), /Both PDF pages/);
+    rejected.push(variant);
+  }
+  await writeFile(resolve(output, `${label}-pdf-paint-assertions.json`), JSON.stringify({ delayedReplacement: 'passed', rejected }, null, 2));
+}
+
 function isAllowed(url, base) {
   return url.startsWith(base) || url.startsWith('blob:') || url.startsWith('data:');
 }
@@ -230,6 +293,7 @@ async function verifyContext(context, page, url, label, nativeNetwork) {
     }
   });
   try {
+    await verifyPdfPaintAssertion(page, label);
     await page.goto(url);
     await verifyFormats(page, label);
     if (nativeNetwork) {
