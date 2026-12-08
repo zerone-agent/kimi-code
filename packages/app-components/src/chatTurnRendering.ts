@@ -95,6 +95,13 @@ export function turnHasOutput(turn: ChatTurn): boolean {
   );
 }
 
+export function recentConversationTurns(turns: ChatTurn[]): ChatTurn[] {
+  const start = turns.findLastIndex(
+    (turn) => turn.role === 'user' && turn.steered !== true && turn.daemonTurnState !== 'queued',
+  );
+  return start <= 0 ? turns : turns.slice(start);
+}
+
 export function latestSettledDaemonTurnIds(
   groups: readonly (readonly ChatTurn[])[],
   isSettled: (group: readonly ChatTurn[]) => boolean,

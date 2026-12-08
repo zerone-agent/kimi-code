@@ -705,6 +705,9 @@ watch(
 .pfc-host:empty {
   padding: 0;
 }
+.pfc-host:has(.preview-chat-overlay) {
+  pointer-events: none;
+}
 .pt-body > * {
   height: 100%;
   box-sizing: border-box;

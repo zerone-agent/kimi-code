@@ -96,6 +96,10 @@ document_preview = true
 
 When enabled, clicking a file in the file tree keeps a tab named after the file. Clicking the same file again activates its existing tab. You can switch, reorder, and close tabs individually, including in projects without a session. Switching tabs preserves the preview position of open files. Hidden audio and video pause; switch back to resume playback from the same position. Closing a tab releases its preview resources.
 
+With `document_preview` enabled, maximize the file panel in the desktop app or Web UI, then click the "Tell Kimi what to do" button at the bottom to show the current conversation's most recent turn and message box. Collapsing the overlay keeps your unsent draft. Approval requests and questions that need your response open the overlay automatically. The overlay is not shown in the mobile layout.
+
+Before a session has started, your first message creates one in the current project. The usual [permission modes](./interaction.md#the-three-permission-modes) and project trust checks still apply.
+
 | Type | Supported formats |
 | --- | --- |
 | Documents and spreadsheets | DOCX, XLSX, PPTX, PDF, CSV |

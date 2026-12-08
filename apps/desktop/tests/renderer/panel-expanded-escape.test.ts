@@ -84,6 +84,10 @@ vi.mock('../../src/renderer/components/terminal/PanelTermTab.vue', () => ({
   default: defineComponent({ render: () => null }),
 }));
 
+vi.mock('../../src/renderer/components/panel/FilePreviewTab.vue', () => ({
+  default: defineComponent({ render: () => h('div', { class: 'stub-file-panel' }) }),
+}));
+
 vi.mock('../../src/renderer/components/panel/panelComponents', () => ({
   panelComponents: {
     file: defineComponent({ render: () => h('div', { class: 'stub-file-panel' }) }),
@@ -234,6 +238,30 @@ function buttonIn(scope: ParentNode, label: string): HTMLButtonElement {
 }
 
 describe('expanded right panel Escape and restore entry', () => {
+  it('lets the open preview conversation handle Escape before restoring the file panel', async () => {
+    const { panel } = mountExpandedPlanReview(false);
+    await nextTick();
+    const conversation = document.createElement('section');
+    conversation.dataset.previewChatOpen = 'true';
+    const button = document.createElement('button');
+    conversation.append(button);
+    host.querySelector('.pfc-host')!.append(conversation);
+    const onEscape = vi.fn((event: Event) => {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    });
+    conversation.addEventListener('keydown', onEscape);
+
+    const event = pressEscape({}, button);
+    expect(onEscape).toHaveBeenCalledOnce();
+    expect(event.defaultPrevented).toBe(true);
+    expect(panel.panelExpanded.value).toBe(true);
+
+    conversation.remove();
+    pressEscape();
+    expect(panel.panelExpanded.value).toBe(false);
+  });
+
   it('collapses the expanded panel before the pending plan review consumes Escape, then preserves plan rejection on the next Escape', async () => {
     const { panel, decide, activeTabId } = mountExpandedPlanReview();
     await nextTick();

@@ -8,6 +8,7 @@ import {
   estimateUserTurnHeight,
   latestNotifyToolCallId,
   latestSettledDaemonTurnIds,
+  recentConversationTurns,
   splitAssistantFold,
   streamingTailIndex,
   turnBlocks,
@@ -95,6 +96,81 @@ describe('estimateUserTurnHeight', () => {
   it('counts attachment height independently of the collapsed text limit', () => {
     expect(estimateUserTurnHeight('x'.repeat(100_000), 2, false, 10)).toBe(364);
     expect(estimateUserTurnHeight('x'.repeat(100_000), 2, true, 10)).toBe(48_124);
+  });
+});
+
+describe('recentConversationTurns', () => {
+  it('shows the latest user request with every assistant segment and keeps live turn references', () => {
+    const currentUser = turn({ id: 'u2', text: 'Review the report' });
+    const firstReply = turn({ id: 'a2', role: 'assistant', daemonTurnId: 2, text: 'Reading the report' });
+    const liveReply = turn({
+      id: 'a3', role: 'assistant', daemonTurnId: 2,
+      blocks: [{ kind: 'text', text: 'The report', streaming: true }],
+    });
+    const turns = [turn({ id: 'u1' }), turn({ id: 'a1', role: 'assistant' }), currentUser, firstReply, liveReply];
+
+    const recent = recentConversationTurns(turns);
+
+    expect(recent.map(({ id }) => id)).toEqual(['u2', 'a2', 'a3']);
+    expect(recent[0]).toBe(currentUser);
+    expect(recent[1]).toBe(firstReply);
+    expect(recent[2]).toBe(liveReply);
+    expect(turns.map(({ id }) => id)).toEqual(['u1', 'a1', 'u2', 'a2', 'a3']);
+  });
+
+  it.each(['sending', 'accepted', 'injected'] as const)('keeps the original request and earlier reply when a steer is %s', (steerPhase) => {
+    const turns = [
+      turn({ id: 'u1', text: 'Review the report' }),
+      turn({ id: 'a1', role: 'assistant', daemonTurnId: 1 }),
+      turn({ id: 'steer', text: 'Also check the totals', steered: true, steerPhase }),
+      turn({ id: 'a2', role: 'assistant', daemonTurnId: 1 }),
+    ];
+
+    expect(recentConversationTurns(turns).map(({ id }) => id)).toEqual(['u1', 'a1', 'steer', 'a2']);
+  });
+
+  it('does not replace the ongoing conversation with a queued user turn', () => {
+    const turns = [
+      turn({ id: 'old' }),
+      turn({ id: 'u1', text: 'Review the report' }),
+      turn({ id: 'a1', role: 'assistant', daemonTurnState: 'running' }),
+      turn({ id: 'queued', text: 'Review the slides next', daemonTurnState: 'queued' }),
+    ];
+
+    expect(recentConversationTurns(turns).map(({ id }) => id)).toEqual(['u1', 'a1', 'queued']);
+  });
+
+  it('retains tool notifications, compaction, cron and goal continuations after the user request', () => {
+    const notification = turn({
+      id: 'notification', role: 'assistant',
+      blocks: [{ kind: 'notification', notification: {
+        id: 'task-result', type: 'task', sourceKind: 'task', sourceId: 'task-1',
+        title: 'Task completed', severity: 'info', body: 'Report checked', raw: '',
+      } }],
+    });
+    const turns = [
+      turn({ id: 'old' }),
+      turn({ id: 'u1' }),
+      notification,
+      turn({ id: 'compaction', role: 'compaction' }),
+      turn({ id: 'cron', role: 'cron', cron: { jobId: 'job-1' } }),
+      turn({ id: 'a1', role: 'assistant', daemonTurnId: 2 }),
+      turn({ id: 'goal', role: 'goal' }),
+      turn({ id: 'a2', role: 'assistant', daemonTurnId: 3, goalContinuation: true }),
+    ];
+
+    const recent = recentConversationTurns(turns);
+
+    expect(recent.map(({ id }) => id)).toEqual(['u1', 'notification', 'compaction', 'cron', 'a1', 'goal', 'a2']);
+    expect(recent[1]).toBe(notification);
+  });
+
+  it.each([
+    { state: 'empty history', turns: [] },
+    { state: 'assistant and automated continuations', turns: [turn({ role: 'assistant' }), turn({ role: 'cron' }), turn({ role: 'goal' })] },
+    { state: 'steered and queued users only', turns: [turn({ steered: true }), turn({ daemonTurnState: 'queued' })] },
+  ])('keeps all available turns with $state and no conversation opener', ({ turns }) => {
+    expect(recentConversationTurns(turns)).toBe(turns);
   });
 });
 
