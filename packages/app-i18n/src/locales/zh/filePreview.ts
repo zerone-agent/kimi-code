@@ -15,6 +15,7 @@ export default {
   refresh: '刷新',
   assumedResolution: '此链接按当前项目解析：{path}',
   truncatedNotice: '文件过大，仅显示前 {shown}（完整大小 {total}），可下载后查看全文',
+  truncatedUnknownSizeNotice: '文件过大，仅显示部分内容（最多 {shown}），可下载后查看全文',
   metadata: '元数据',
   markdownCode: '代码',
   preview: '预览',
@@ -22,6 +23,7 @@ export default {
   fit: '适应',
   actual: '原始',
   pdfNoPreview: '无法内嵌预览此 PDF，可以下载后查看',
+  documentFailed: '无法预览此文档，可以下载或用其他应用打开。',
   imageNoPreview: '图片文件 · {mime} · {size} · 暂不预览',
   binaryNoPreview: '无法预览此文件（{mime} · {size}），可用其他应用打开',
   unknownType: '未知类型',
@@ -35,5 +37,6 @@ export default {
     notFoundInWorkspace: '当前项目中找不到 {path}，它可能属于其他目录',
     tooLarge: '文件过大，暂不支持预览',
     loadFailed: '无法读取这个文件',
+    downloadFailed: '无法下载这个文件',
   },
 } as const;

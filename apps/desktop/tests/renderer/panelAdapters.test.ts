@@ -1,9 +1,10 @@
-import { computed, ref } from 'vue';
+import { computed, ref, shallowRef } from 'vue';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AppSession, AppWorkspace } from '@moonshot-ai/app-core/api';
+import type { FilePreviewPanelPreview } from '@moonshot-ai/app-components';
 import type { PanelTab } from '@moonshot-ai/app-client/composables';
 import { resetKimiClientDeps, setKimiClientDeps, initClientApi, resetClientApi } from '@moonshot-ai/app-client/client';
-import { filesStore, sessionsStore, workspacesStore } from '@moonshot-ai/app-client/stores';
+import { configStore, filesStore, sessionsStore, workspacesStore } from '@moonshot-ai/app-client/stores';
 import { noopProductTracker, setProductTracker } from '@moonshot-ai/app-client/contracts';
 import { createFakeKimiWebApi, appSession, sessionWorktree } from '@moonshot-ai/app-client/testing';
 import { panelTabProps, type PanelAdapterCtx } from '../../src/renderer/components/panel/panelAdapters';
@@ -33,6 +34,7 @@ function openSession(id: string): void {
 
 function storeBackedClient() {
   return {
+    experimentalFlags: computed(() => configStore().experimentalFlags),
     activeSessionId: computed(() => sessionsStore().activeSessionId ?? null),
     activeWorkspaceId: computed(() => workspacesStore().activeWorkspaceId),
     status: computed(() => ({
@@ -56,6 +58,8 @@ function makeCtx() {
     previewError: ref(null),
     previewDownloadUrl: ref(null),
     previewMediaUrl: ref(null),
+    previewBlob: shallowRef<Blob | null>(null),
+    previewRefreshError: ref<string | null>(null),
     previewAbsolutePath: ref(null),
     previewTarget: ref(null),
     previewExternalActions: ref(false),
@@ -64,6 +68,7 @@ function makeCtx() {
     openPreviewInEditor: vi.fn(),
     revealPreviewFile: vi.fn(),
     refreshFilePreview: vi.fn(),
+    downloadPreviewFile: vi.fn<() => Promise<Blob | null>>(),
   };
   const client = storeBackedClient();
   const ctx = {
@@ -75,11 +80,15 @@ function makeCtx() {
     onOpenMedia: vi.fn(),
     openFile: vi.fn(),
   } as unknown as PanelAdapterCtx;
-  return { tab, panel, ctx };
+  return { tab, panel, filePreview, ctx };
 }
 
 function treeProps(tab: PanelTab, ctx: PanelAdapterCtx): TreeProps {
   return (panelTabProps(tab, ctx) as { tree: TreeProps }).tree;
+}
+
+function previewProps(tab: PanelTab, ctx: PanelAdapterCtx): FilePreviewPanelPreview {
+  return (panelTabProps(tab, ctx) as { preview: FilePreviewPanelPreview }).preview;
 }
 
 beforeEach(() => {
@@ -103,6 +112,7 @@ beforeEach(() => {
 afterEach(() => {
   resetClientApi();
   resetKimiClientDeps();
+  configStore().resetConfig();
   workspacesStore().workspaces = [];
   workspacesStore().hiddenWorkspaceIds = [];
   workspacesStore().storedActiveWorkspaceId = null;
@@ -110,6 +120,48 @@ afterEach(() => {
   sessionsStore().setSessions([]);
   filesStore().fileTreeRootByWorkspace = {};
   setProductTracker(noopProductTracker);
+});
+
+describe('desktop document preview panel adapter', () => {
+  it('uses the connected host opt-in and disables document preview when a host omits or disables the flag', async () => {
+    const { tab, ctx } = makeCtx();
+    const daemon = createFakeKimiWebApi();
+    const defaultMeta = await daemon.getMeta();
+    const enabledMeta = { ...defaultMeta, experimentalFlags: { document_preview: true } };
+    const getMeta = vi.fn<typeof daemon.getMeta>()
+      .mockResolvedValueOnce(enabledMeta)
+      .mockResolvedValueOnce({ ...defaultMeta, experimentalFlags: { document_preview: false } })
+      .mockResolvedValueOnce(enabledMeta)
+      .mockResolvedValueOnce(defaultMeta);
+    initClientApi(createFakeKimiWebApi({ getMeta }));
+
+    await configStore().refreshServerMeta();
+    expect(previewProps(tab, ctx).documentPreviewEnabled).toBe(true);
+
+    await configStore().refreshServerMeta();
+    expect(previewProps(tab, ctx).documentPreviewEnabled).toBe(false);
+
+    await configStore().refreshServerMeta();
+    expect(previewProps(tab, ctx).documentPreviewEnabled).toBe(true);
+
+    await configStore().refreshServerMeta();
+    expect(previewProps(tab, ctx).documentPreviewEnabled).toBe(false);
+  });
+
+  it('passes the preview blob, refresh failure and original download action to the file panel', async () => {
+    const { tab, ctx, filePreview } = makeCtx();
+    const blob = new Blob(['preview contents']);
+    const original = new Blob(['complete original file']);
+    filePreview.previewBlob.value = blob;
+    filePreview.previewRefreshError.value = 'The host could not refresh this file';
+    filePreview.downloadPreviewFile.mockResolvedValueOnce(original);
+
+    const preview = previewProps(tab, ctx);
+
+    expect(preview.documentBlob).toBe(blob);
+    expect(preview.refreshError).toBe('The host could not refresh this file');
+    await expect(preview.downloadFile?.()).resolves.toBe(original);
+  });
 });
 
 describe('desktop file preview panel adapter workspace roots', () => {

@@ -53,6 +53,7 @@ import type {
   AppWorkspace,
   ApprovalResponse,
   DeleteProviderResult,
+  FileDownloadOptions,
   FsBrowseResult,
   FsEntry,
   InteractionOutcome,
@@ -1648,14 +1649,14 @@ export class DaemonKimiWebApi implements KimiWebApi {
   async downloadSessionFile(
     sessionId: string,
     path: string,
-    opts?: { prefixBytes?: number; allowExternalSymlinks?: boolean },
+    opts?: FileDownloadOptions & { allowExternalSymlinks?: boolean },
   ): Promise<Blob> {
     const encodedPath = path.split('/').map((part) => encodeURIComponent(part)).join('/');
     const query = opts?.allowExternalSymlinks === true ? '?allow_external_symlinks=true' : '';
     return this.http.getBlob(
       `/sessions/${encodeURIComponent(sessionId)}/fs/${encodedPath}:download${query}`,
       undefined,
-      opts?.prefixBytes !== undefined ? { prefixBytes: opts.prefixBytes } : undefined,
+      opts,
     );
   }
 
@@ -2293,12 +2294,8 @@ export class DaemonKimiWebApi implements KimiWebApi {
     return { path, content, encoding: 'utf-8', mime, isBinary: false, size: blob.size };
   }
 
-  async downloadHostFile(path: string, opts?: { prefixBytes?: number }): Promise<Blob> {
-    return this.http.getBlob(
-      '/fs:content',
-      { path },
-      opts?.prefixBytes !== undefined ? { prefixBytes: opts.prefixBytes } : undefined,
-    );
+  async downloadHostFile(path: string, opts?: FileDownloadOptions): Promise<Blob> {
+    return this.http.getBlob('/fs:content', { path }, opts);
   }
 
   connectEvents(handlers: KimiEventHandlers): KimiEventConnection {

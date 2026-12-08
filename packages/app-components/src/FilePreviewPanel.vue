@@ -1,27 +1,13 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue';
-import type { FileData, FilePreviewRequest } from '@moonshot-ai/app-core/client/types';
 import { safeGetString, safeSetString } from '@moonshot-ai/app-core/lib';
-import FilePreview from './FilePreview.vue';
+import FilePreview, { type FilePreviewProps } from './FilePreview.vue';
 import FileTreeRootSelect from './FileTreeRootSelect.vue';
 import FileTreeSidebar from './FileTreeSidebar.vue';
 import FileTreeSidebarFrame from './FileTreeSidebarFrame.vue';
 import { useFileTreePosition } from './composables/useFileTreePosition';
 
-export interface FilePreviewPanelPreview {
-  file: FileData | null;
-  loading: boolean;
-  error?: string | null;
-  line?: number;
-  downloadUrl?: string | null;
-  mediaUrl?: string | null;
-  displayPath?: string;
-  closable?: boolean;
-  externalActions?: boolean;
-  assumed?: boolean;
-  stale?: boolean;
-  refreshing?: boolean;
-  openFile?: (target: FilePreviewRequest) => void;
+export interface FilePreviewPanelPreview extends Omit<FilePreviewProps, 'treeAvailable' | 'treeOpen' | 'treePosition'> {
   onClose?: () => void;
   onOpenExternal?: () => void;
   onReveal?: () => void;

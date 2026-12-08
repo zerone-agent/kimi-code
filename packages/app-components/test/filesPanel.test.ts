@@ -111,6 +111,7 @@ beforeEach(() => {
     getFileDownloadUrl: vi.fn(),
     getFsHome: vi.fn(async () => ({ home: '/home/test', recentRoots: [] })),
     readHostFileContent: vi.fn(),
+    readHostFileBlob: vi.fn(),
     readFileContent: vi.fn(),
     readWorkspaceFileBlob: vi.fn(),
     openWorkspaceFile: vi.fn(),
@@ -150,11 +151,14 @@ beforeEach(() => {
     previewLoadedSeq: ref(0),
     previewLoadStartedSeq: ref(0),
     previewMediaUrl: ref(null),
+    previewBlob: ref(null),
+    previewRefreshError: ref(null),
     openFilePreview: vi.fn(),
     closeFilePreview: vi.fn(),
     refreshFilePreview: vi.fn(),
     openPreviewInEditor: vi.fn(),
     revealPreviewFile: vi.fn(),
+    downloadPreviewFile: vi.fn(async () => null),
   };
   fakes.staleness = {
     markers: ref(new Map()),

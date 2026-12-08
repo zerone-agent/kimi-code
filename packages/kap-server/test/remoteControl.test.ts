@@ -37,6 +37,7 @@ import {
 import { writeServerToken } from '../src/services/auth/persistentToken';
 import { type RunningServer, startServer } from '../src/start';
 import { authedFetch } from './helpers/auth';
+import { fixedTokenAuth } from './helpers/fixedAuth';
 import { TEST_HOST_IDENTITY } from './helpers/hostIdentity';
 
 interface Envelope<T> {
@@ -882,6 +883,104 @@ describe('remote-control registration identity', () => {
       if (cliServer !== undefined) await cliServer.close();
       await relay.close();
       await rm(cliHome, { recursive: true, force: true });
+    }
+  });
+});
+
+describe.each([
+  { profile: 'desktop', otherProfile: 'cli', platform: 'kimi_code_desktop', productName: 'kimi-code-desktop' },
+  { profile: 'cli', otherProfile: 'desktop', platform: 'kimi_code_cli', productName: 'kimi-code-cli' },
+] as const)('document preview through a $profile Remote Control host', ({ profile, otherProfile, platform, productName }) => {
+  it('publishes the host profile and serves authorized workspace files with and without a session', async () => {
+    const home = await mkdtemp(join(tmpdir(), 'kimi-preview-rc-'));
+    const relay = await startRemoteControlRelay();
+    let server: RunningServer | undefined;
+    try {
+      const workspace = join(home, 'workspace');
+      const webAssetsDir = join(home, 'web');
+      const wasmPath = 'document-preview/pdfjs-fixture/wasm';
+      const filename = 'preview.csv';
+      const file = join(workspace, filename);
+      const contents = '\uFEFFsample,total\r\n样例,27\r\n';
+      const wasmModule = Buffer.from([0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00]);
+      const entryScript = 'export const boot = true;';
+      await Promise.all([
+        mkdir(workspace),
+        mkdir(join(webAssetsDir, 'assets'), { recursive: true }),
+        mkdir(join(webAssetsDir, wasmPath), { recursive: true }),
+      ]);
+      await Promise.all([
+        writeFile(file, contents),
+        writeFile(join(home, 'config.toml'), `[experimental.${profile}]\ndocument_preview = true\n[experimental.${otherProfile}]\ndocument_preview = false\n`),
+        writeFile(join(webAssetsDir, 'index.html'), '<head><script type="module" src="/assets/app.js"></script></head>'),
+        writeFile(join(webAssetsDir, 'assets', 'app.js'), entryScript),
+        writeFile(join(webAssetsDir, wasmPath, 'module.wasm'), wasmModule),
+        new FileTokenStorage(join(home, 'credentials')).save(
+          resolveKimiTokenStorageName({ providerName: KIMI_CODE_PROVIDER_NAME }),
+          TOKEN,
+        ),
+      ]);
+      vi.stubEnv('KIMI_CODE_REMOTE_CONTROL_RELAY_URL', relay.origin);
+      server = await startServer({
+        hostIdentity: { platform, productName, version: TEST_HOST_IDENTITY.version },
+        host: '127.0.0.1',
+        port: 0,
+        homeDir: home,
+        webAssetsDir,
+        skipInstanceRegistry: true,
+        logLevel: 'silent',
+        authTokenService: fixedTokenAuth(),
+      });
+      const base = `http://127.0.0.1:${server.port}`;
+      const enabled = await authedFetch(server, base, '/api/v1/remote-control', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ enabled: true }),
+      });
+      const enabledBody = (await enabled.json()) as Envelope<RemoteControlStatusWire>;
+      expect(enabledBody).toMatchObject({ code: 0, data: { state: 'on', url: expect.any(String) } });
+
+      const forwardGet = async (path: string) => {
+        const response = await relay.forward(`GET ${path} HTTP/1.1\r\nHost: relay.test\r\n\r\n`);
+        expect(response).toMatch(/^HTTP\/1\.1 200 /);
+        const boundary = response.indexOf('\r\n\r\n');
+        return { headers: response.slice(0, boundary), body: response.slice(boundary + 4) };
+      };
+      const meta = await forwardGet('/api/v1/meta');
+      expect(JSON.parse(meta.body)).toMatchObject({
+        code: 0,
+        data: { experimental_beta: { profile }, experimental_flags: { document_preview: true } },
+      });
+      const relayPath = new URL(enabledBody.data.url!).pathname;
+      expect((await forwardGet('/')).body).toContain(`src="${relayPath}assets/app.js"`);
+      expect((await forwardGet('/assets/app.js')).body).toBe(entryScript);
+      const wasm = await forwardGet(`/${wasmPath}/module.wasm`);
+      expect(wasm.headers).toMatch(/content-type: application\/wasm/i);
+      expect(Buffer.from(wasm.body)).toEqual(wasmModule);
+
+      const hostPath = `/api/v1/fs:content?path=${encodeURIComponent(file)}`;
+      const unauthorized = await fetch(`${base}${hostPath}`);
+      expect(unauthorized.status).toBe(401);
+      await unauthorized.body?.cancel();
+      const hostFile = await forwardGet(hostPath);
+      expect(hostFile.body).toBe(contents);
+
+      const created = await authedFetch(server, base, '/api/v1/sessions', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ metadata: { cwd: workspace } }),
+      });
+      const session = (await created.json()) as Envelope<{ id: string }>;
+      expect(session.code).toBe(0);
+      const sessionPath = `/api/v1/sessions/${session.data.id}/fs/${filename}:download?allow_external_symlinks=true`;
+      const sessionFile = await forwardGet(sessionPath);
+      expect(sessionFile.body).toBe(contents);
+      expect(await readFile(file, 'utf8')).toBe(contents);
+      relay.verify();
+    } finally {
+      await server?.close();
+      await relay.close();
+      await rm(home, { recursive: true, force: true });
     }
   });
 });

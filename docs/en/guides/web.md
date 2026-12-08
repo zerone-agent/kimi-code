@@ -78,6 +78,28 @@ How the two sides compare:
 
 </div>
 
+## Previewing documents
+
+An experimental file-panel preview supports `.docx`, `.xlsx`, `.pptx`, `.pdf`, and `.csv`. It is also available in the desktop app and [Remote Control web UI](./remote-control.md). It is off by default and is not enabled by the Beta master switch.
+
+Add the following settings to [`config.toml`](../configuration/config-files.md#experimental) on the host machine for the interfaces you use. If a sub-table already exists, add the setting to that sub-table:
+
+```toml
+[experimental.cli]
+document_preview = true
+
+[experimental.desktop]
+document_preview = true
+```
+
+`experimental.cli` controls `kimi web` and `kimi rc`; `experimental.desktop` controls the desktop app and Remote Control started from it. Set the relevant value to `false` to restore the previous file preview behavior.
+
+Previews are read-only, leave the original file unchanged, and do not use a third-party document conversion service. The download button saves the complete original file. Desktop environments that support native file opening also show "Open in default app". Full-document search and printing are not available in the preview; download the file and open it in another app for those features.
+
+HTML content embedded in DOCX files is not displayed in the preview. Download the original and open it in another app to view that content.
+
+DOCX, XLSX, and PPTX previews have a 10 MiB limit (10,485,760 bytes). Above that limit, download the original or open it in the default app. This new limit does not apply to PDF. CSV files can switch between table and source views; file links with line numbers open the source at the original file line. For CSV files larger than 10 MiB, only the first 10 MiB of source is shown with a truncation notice. Downloads still contain the complete file.
+
 ## Security notes
 
 - **Set a parallel credential**: when binding a LAN address, also set the `KIMI_CODE_PASSWORD` environment variable; the server then rate-limits authentication failures automatically.

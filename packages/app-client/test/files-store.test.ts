@@ -16,6 +16,7 @@ import { workspacesStore } from '../src/stores/workspaces';
 const {
   loadGitStatus,
   probeWorkspacePath,
+  readHostFileBlob,
   readWorkspaceFileBlob,
   getFileDownloadUrl,
   resolveImageUrl,
@@ -330,6 +331,34 @@ describe('filesStore readWorkspaceFileBlob', () => {
       prefixBytes: 4096,
       allowExternalSymlinks: true,
     });
+  });
+
+  it('passes the cap and cancellation signal to the active session download', async () => {
+    sessionsStore().setActiveSessionId('s1');
+    const signal = new AbortController().signal;
+    const failure = new Error('download failed');
+    apiMock.downloadSessionFile.mockRejectedValue(failure);
+
+    await expect(readWorkspaceFileBlob('report.docx', { maxBytes: 4096, signal })).rejects.toBe(failure);
+    expect(apiMock.downloadSessionFile).toHaveBeenCalledWith('s1', 'report.docx', expect.objectContaining({
+      maxBytes: 4096, signal, allowExternalSymlinks: true,
+    }));
+  });
+
+  it('downloads absolute files from the selected workspace device without a session', async () => {
+    const blob = new Blob(['%PDF-1.7'], { type: 'application/pdf' });
+    const remote = { downloadHostFile: vi.fn().mockResolvedValue(blob) };
+    initClientApi(createFakeKimiWebApi({
+      ...apiMock,
+      deviceApi: (hostId?: string) => (hostId === 'devbox' ? remote : apiMock),
+    } as never));
+    workspacesStore().workspaces = [{ id: 'ws1', root: '/repo', name: 'repo', sessionCount: 0, hostId: 'devbox' }];
+    workspacesStore().storedActiveWorkspaceId = 'ws1';
+
+    expect(await readHostFileBlob('/shared/guide.pdf')).toBe(blob);
+    expect(remote.downloadHostFile).toHaveBeenCalledWith('/shared/guide.pdf', undefined);
+    expect(apiMock.downloadSessionFile).not.toHaveBeenCalled();
+    expect(apiMock.downloadHostFile).not.toHaveBeenCalled();
   });
 
   it('streams a draft workspace file through the host download endpoint', async () => {

@@ -25,6 +25,7 @@ import { filesStore, workspacesStore } from '@moonshot-ai/app-client/stores';
 import { focusAfterTabClose } from './tabCloseFocus';
 
 export interface PanelAdapterClient {
+  experimentalFlags?: Ref<Record<string, boolean>>;
   activeSessionId: Ref<string | null>;
   activeWorkspaceId: Ref<string | null>;
   status: Ref<{ cwd: string }>;
@@ -92,6 +93,10 @@ export function panelTabProps(tab: PanelTab, ctx: PanelAdapterCtx): Record<strin
           line: payload.line,
           downloadUrl: filePreview.previewDownloadUrl.value,
           mediaUrl: filePreview.previewMediaUrl.value,
+          documentBlob: filePreview.previewBlob.value,
+          documentPreviewEnabled: client.experimentalFlags?.value['document_preview'] === true,
+          refreshError: filePreview.previewRefreshError.value,
+          downloadFile: filePreview.downloadPreviewFile,
           displayPath: filePreview.previewAbsolutePath.value ?? undefined,
           closable: true,
           externalActions: filePreview.previewExternalActions.value,

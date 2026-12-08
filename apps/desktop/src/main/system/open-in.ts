@@ -695,8 +695,8 @@ export async function openInApp(
     if (!entry.isFile() || entry.isSymbolicLink()) {
       return { ok: false, error: 'system open only supports regular files' };
     }
-    if (!/\.(png|jpe?g|jfif|gif|webp|svg|avif|bmp|ico|tiff?|heic|html?|md|markdown|mdx)$/i.test(targetPath) && !isOfficeDocumentPath(targetPath)) {
-      return { ok: false, error: 'system open only supports image, HTML, Markdown, or Office document files' };
+    if (!/\.(png|jpe?g|jfif|gif|webp|svg|avif|bmp|ico|tiff?|heic|html?|md|markdown|mdx|pdf|csv)$/i.test(targetPath) && !isOfficeDocumentPath(targetPath)) {
+      return { ok: false, error: 'system open only supports image, HTML, Markdown, PDF, CSV, or Office document files' };
     }
     const shell = deps.shell ?? (await import('electron')).shell;
     const error = await shell.openPath(targetPath);

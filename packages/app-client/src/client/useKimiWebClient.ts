@@ -534,6 +534,7 @@ const {
   observeSessionMoves,
   searchFiles,
   readHostFileContent,
+  readHostFileBlob,
   readWorkspaceFileBlob,
   probeWorkspacePath,
   getFileDownloadUrl,
@@ -3979,6 +3980,7 @@ export function useKimiWebClient() {
 
     readFileContent,
     readHostFileContent,
+    readHostFileBlob,
     readWorkspaceFileBlob,
     probeWorkspacePath,
     getFileDownloadUrl,

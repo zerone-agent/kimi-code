@@ -79,6 +79,28 @@ Web 支持的斜杠命令见上文 [常用斜杠命令](#常用斜杠命令)，�
 
 </div>
 
+## 预览文档
+
+文件面板可通过实验开关预览 `.docx`、`.xlsx`、`.pptx`、`.pdf` 和 `.csv`。这项功能也适用于桌面端和 [Remote Control 网页端](./remote-control.md)，默认关闭，开启 Beta 总开关不会自动启用它。
+
+在宿主机器的 [`config.toml`](../configuration/config-files.md#experimental) 中，为需要使用的入口添加配置；已有对应子表时，把这一行加入原来的子表：
+
+```toml
+[experimental.cli]
+document_preview = true
+
+[experimental.desktop]
+document_preview = true
+```
+
+`experimental.cli` 控制 `kimi web` 和 `kimi rc`，`experimental.desktop` 控制桌面端及其开启的 Remote Control。将对应值改为 `false` 可恢复原来的文件预览方式。
+
+文档预览只读，不修改原文件，也不使用第三方文档转换服务。点击下载按钮可保存完整原件；支持原生文件打开的桌面环境还会显示 "在默认应用打开"。预览暂不提供全文搜索或打印，需要这些功能时可下载原件后在其他应用中打开。
+
+DOCX 中嵌入的 HTML 内容不会在预览中展示；需要查看这部分内容时，请下载原件后在其他应用中打开。
+
+DOCX、XLSX 和 PPTX 的预览上限为 10 MiB（10,485,760 字节）；超过上限时，可下载原件或用默认应用打开。PDF 不受这一新增上限限制。CSV 可在表格和源码之间切换；带行号的文件链接会打开源码并定位到原始文件行。超过 10 MiB 的 CSV 只显示前 10 MiB 源码，并标明内容已截断，下载仍保留完整文件。
+
 ## 安全注意
 
 - **建议设置并列凭证**：绑定局域网地址后，额外设置 `KIMI_CODE_PASSWORD` 环境变量，服务端会对鉴权失败自动限流。
