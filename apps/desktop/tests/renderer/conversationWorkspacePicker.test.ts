@@ -23,6 +23,8 @@ const mockExperimentalFlags = ref<Record<string, boolean>>({});
 const mockActiveSessionId = ref<string | undefined>(undefined);
 const mockPendingApprovals = ref<Array<{ approvalId: string; block: ApprovalBlock }>>([]);
 const mockRespondApproval = vi.fn();
+const mockHasMoreMessages = ref(false);
+const mockLoadOlderMessages = vi.fn<(sessionId: string) => Promise<void>>();
 
 vi.mock('@moonshot-ai/app-client/client', () => ({
   sessionObservationOptions: () => ({}),
@@ -41,7 +43,7 @@ vi.mock('@moonshot-ai/app-client/client', () => ({
     isStartingFirstPrompt: ref(false),
     compaction: ref({ state: 'idle' }),
     sessionLoading: ref(false),
-    hasMoreMessages: ref(false),
+    hasMoreMessages: mockHasMoreMessages,
     loadingMoreMessages: ref(false),
     historyWindowState: ref({ startIndex: 0, totalCount: 0 }),
     sessionPlans: ref([]),
@@ -59,7 +61,7 @@ vi.mock('@moonshot-ai/app-client/client', () => ({
     activeSessionWorktree: ref(undefined),
     activeSessionEnvironment: mockEnvironment,
     sessionById: () => undefined,
-    loadOlderMessages: vi.fn(),
+    loadOlderMessages: mockLoadOlderMessages,
     reorderQueuedPrompts: vi.fn(),
     editQueuedPrompt: vi.fn(),
     forkFromTurn: vi.fn(),
@@ -98,10 +100,12 @@ vi.mock('@moonshot-ai/app-components', async (importOriginal) => {
   return {
     ...actual,
     ChatPane: {
-      props: ['turns'],
-      setup: (props: { turns: ChatTurn[] }) => () => h('div', { 'data-test-chat': '', class: 'chat' }, props.turns.map(turn =>
-        h('div', { 'data-turn-id': turn.id }, turn.text),
-      )),
+      props: ['turns', 'hasMoreMessages'],
+      emits: ['loadOlderMessages'],
+      setup: (props: { turns: ChatTurn[]; hasMoreMessages: boolean }, { emit }: { emit: (event: 'loadOlderMessages') => void }) => () => h('div', { 'data-test-chat': '', class: 'chat' }, [
+        props.hasMoreMessages ? h('button', { type: 'button', 'aria-label': 'Load older messages', onClick: () => emit('loadOlderMessages') }) : null,
+        ...props.turns.map(turn => h('div', { 'data-turn-id': turn.id }, turn.text)),
+      ]),
     },
     Composer: {
       props: { sessionSubmitBlockedReason: String, beforeSubmit: Function },
@@ -158,6 +162,8 @@ beforeEach(() => {
   mockActiveSessionId.value = undefined;
   mockPendingApprovals.value = [];
   mockRespondApproval.mockReset();
+  mockHasMoreMessages.value = false;
+  mockLoadOlderMessages.mockReset().mockResolvedValue(undefined);
   workspacesStore().workspaces = [];
   useNewSessionEnvironment().reset();
   hostsStore().byId = {};
@@ -484,7 +490,7 @@ describe('desktop ConversationPane expanded file preview conversation', () => {
     expect(document.querySelectorAll('textarea[aria-label="Test prompt"]')).toHaveLength(1);
   });
 
-  it('shows the complete latest conversation turn and restores full history without replacing the chat or composer', async () => {
+  it('shows all loaded conversation history without replacing the chat or composer', async () => {
     showLocalProject();
     mockExperimentalFlags.value = { document_preview: true };
     mockActiveSessionId.value = 'session-example';
@@ -512,7 +518,7 @@ describe('desktop ConversationPane expanded file preview conversation', () => {
     expect(panel.target.querySelector('[data-test-chat]')).toBe(chat);
     expect(panel.target.querySelector('textarea')).toBe(input);
     expect([...chat.querySelectorAll('[data-turn-id]')].map(turn => turn.getAttribute('data-turn-id'))).toEqual([
-      'current-user', 'current-reply', 'current-steer', 'continued-reply',
+      'earlier-user', 'earlier-reply', 'current-user', 'current-reply', 'current-steer', 'continued-reply',
     ]);
 
     mockTurns.value.push({ id: 'streamed-reply', role: 'assistant', no: 2, text: '进一步核对中' });
@@ -526,6 +532,49 @@ describe('desktop ConversationPane expanded file preview conversation', () => {
     expect(el.querySelector('textarea')).toBe(input);
     expect(input.value).toBe('下一步检查幻灯片');
     expect([...chat.querySelectorAll('[data-turn-id]')].map(turn => turn.getAttribute('data-turn-id'))).toEqual(mockTurns.value.map(turn => turn.id));
+  });
+
+  it('loads older messages through the existing session client and keeps subsequent replies visible in the preview', async () => {
+    showLocalProject();
+    mockExperimentalFlags.value = { document_preview: true };
+    mockActiveSessionId.value = 'session-example';
+    mockHasMoreMessages.value = true;
+    mockTurns.value = [
+      { id: 'current-user', role: 'user', no: 2, text: '检查表格' },
+      { id: 'current-reply', role: 'assistant', no: 2, text: '正在检查' },
+    ];
+    mockLoadOlderMessages.mockImplementation(async () => {
+      mockTurns.value = [
+        { id: 'earlier-user', role: 'user', no: 1, text: '先看摘要' },
+        { id: 'earlier-reply', role: 'assistant', no: 1, text: '这是摘要' },
+        ...mockTurns.value,
+      ];
+      mockHasMoreMessages.value = false;
+    });
+    const panel = createPreviewPanel();
+    panel.expanded.value = true;
+    mountPane(DesktopConversationPane, { panel: panel.api });
+    await nextTick();
+    panel.target.querySelector<HTMLButtonElement>('button[aria-label="告诉 Kimi 要做什么"]')!.click();
+    await nextTick();
+    const chat = panel.target.querySelector('[data-test-chat]')!;
+    const loadMore = chat.querySelector<HTMLButtonElement>('button[aria-label="Load older messages"]');
+    expect(loadMore).not.toBeNull();
+    loadMore!.click();
+    await nextTick();
+
+    expect(mockLoadOlderMessages).toHaveBeenCalledExactlyOnceWith('session-example');
+    expect([...chat.querySelectorAll('[data-turn-id]')].map(turn => turn.getAttribute('data-turn-id'))).toEqual([
+      'earlier-user', 'earlier-reply', 'current-user', 'current-reply',
+    ]);
+    expect(chat.querySelector('button[aria-label="Load older messages"]')).toBeNull();
+    mockTurns.value.find(turn => turn.id === 'current-reply')!.text = '表格检查完成';
+    mockTurns.value.push({ id: 'continued-reply', role: 'assistant', no: 2, text: '进一步核对中' });
+    await nextTick();
+    expect(panel.target.querySelector('[data-test-chat]')).toBe(chat);
+    expect(chat.querySelector('[data-turn-id="earlier-reply"]')?.textContent).toBe('这是摘要');
+    expect(chat.querySelector('[data-turn-id="current-reply"]')?.textContent).toBe('表格检查完成');
+    expect(chat.querySelector('[data-turn-id="continued-reply"]')?.textContent).toBe('进一步核对中');
   });
 
   it('automatically reveals a pending approval in the preview and keeps the draft after it is resolved', async () => {

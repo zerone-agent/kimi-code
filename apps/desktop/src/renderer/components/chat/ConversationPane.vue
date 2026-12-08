@@ -48,7 +48,7 @@ import type { PanelTab } from '@moonshot-ai/app-client/composables';
 import type { PanelLauncherType } from '@moonshot-ai/app-client/panel';
 import { panelApiKey } from '@moonshot-ai/app-client/panel';
 import type { PanelLauncherItem } from '../../lib/panelLauncher';
-import { recentConversationTurns, turnHasOutput, turnTocTitle } from '@moonshot-ai/app-components';
+import { turnHasOutput, turnTocTitle } from '@moonshot-ai/app-components';
 import type {
   ComposerCommandPayload,
   ComposerSteerPayload,
@@ -135,7 +135,6 @@ const previewChatRef = ref<InstanceType<typeof PreviewChatOverlay> | null>(null)
 
 const turns = client.turns;
 const historyTurnIds = computed(() => turns.value.map(turn => turn.id));
-const displayedTurns = computed(() => previewChatActive.value ? recentConversationTurns(turns.value) : turns.value);
 const approvals = client.pendingApprovals;
 const tasks = client.tasks;
 const todos = client.todos;
@@ -1075,7 +1074,7 @@ defineExpose({ loadComposerForEdit, insertComposerQuote, insertComposerPathMenti
               :session-id="sessionId"
               :fork-enabled="sessionId !== undefined"
               :fork-pending="forkPending"
-              :turns="displayedTurns"
+              :turns="turns"
               :history-turn-ids="historyTurnIds"
               :window-history="true"
               :history-state="historyState"
@@ -1088,7 +1087,7 @@ defineExpose({ loadComposerForEdit, insertComposerQuote, insertComposerPathMenti
               :working="working"
               :session-loading="sessionLoading"
               :compaction="compaction"
-              :has-more-messages="hasMoreMessages && !previewChatActive"
+              :has-more-messages="hasMoreMessages"
               :loading-more="loadingMore"
               :loading-more-error="loadingMoreError"
               :is-following="following"

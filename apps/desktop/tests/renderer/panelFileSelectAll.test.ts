@@ -329,7 +329,7 @@ describe.each([
     await nextTick();
   });
 
-  it('selects the complete current turn including offscreen messages without selecting the file', async () => {
+  it('selects all loaded conversation history including offscreen messages without selecting the file', async () => {
     host.querySelector<HTMLButtonElement>('button[aria-label="Tell Kimi what to do"]')!.click();
     await nextTick();
     const surface = host.querySelector<HTMLElement>('[data-preview-chat-open="true"]')!;
@@ -342,10 +342,10 @@ describe.each([
 
     expect(event.defaultPrevented).toBe(true);
     const selection = window.getSelection()!;
-    expect(selection.toString()).toBe(PREVIEW_TURNS.slice(2).map(turn => turn.text).join(''));
+    expect(selection.toString()).toBe(PREVIEW_TURNS.map(turn => turn.text).join(''));
     expect(chat.contains(selection.getRangeAt(0).commonAncestorContainer)).toBe(true);
     for (const line of FILE_LINES) expect(selection.toString()).not.toContain(line);
-    expect(selection.toString()).not.toContain('EARLIER_QUESTION_SENTINEL');
+    expect(selection.toString()).toContain('EARLIER_QUESTION_SENTINEL');
     expect(selection.toString()).not.toContain('PANEL_TAB_SENTINEL');
   });
 

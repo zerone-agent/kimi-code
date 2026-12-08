@@ -55,7 +55,6 @@ import { createKimiI18n } from '@moonshot-ai/app-i18n';
 import type { ChatTurn } from '@moonshot-ai/app-core/client/types';
 import { useTranscriptScroll, useTurnFolding, type TranscriptScroll } from '@moonshot-ai/app-client/composables';
 import ChatPane from '../src/chat/ChatPane.vue';
-import { recentConversationTurns } from '../src/chatTurnRendering';
 
 const turns = [
   { id: 'u1', role: 'user', no: 1, text: 'Question' },
@@ -70,7 +69,7 @@ let app: App | null = null;
 let host: HTMLDivElement;
 let scroll: TranscriptScroll;
 
-function mount(windowed: boolean, options: { turns?: ChatTurn[] | Ref<ChatTurn[]>; preview?: Ref<boolean> } = {}): void {
+function mount(windowed: boolean, options: { turns?: ChatTurn[] | Ref<ChatTurn[]>; filtered?: Ref<boolean> } = {}): void {
   const historyState = new Map<string, unknown>();
   app = createApp({
     setup() {
@@ -79,11 +78,11 @@ function mount(windowed: boolean, options: { turns?: ChatTurn[] | Ref<ChatTurn[]
         const allTurns = unref(options.turns ?? turns);
         return h('div', { ref: (el: unknown) => windowed && scroll.bindScroller(el as HTMLElement | null) }, [
           h('div', [h(ChatPane, {
-            turns: options.preview?.value ? recentConversationTurns(allTurns) : allTurns,
-            historyTurnIds: options.preview ? allTurns.map(turn => turn.id) : undefined,
+            turns: options.filtered?.value ? allTurns.filter(turn => turn.no === 2) : allTurns,
+            historyTurnIds: options.filtered ? allTurns.map(turn => turn.id) : undefined,
             sessionId: 's1',
             windowHistory: true,
-            renderAllHistory: options.preview !== undefined,
+            renderAllHistory: options.filtered !== undefined,
             historyState,
           })]),
         ]);
@@ -120,8 +119,8 @@ describe('ChatPane with the transcript list', () => {
       { id: 'u2', role: 'user', no: 2, text: 'Review the next document' },
       { id: 'a2', role: 'assistant', no: 2, text: 'Reviewing the document' },
     ] satisfies ChatTurn[];
-    const preview = ref(false);
-    mount(true, { turns: fullTurns, preview });
+    const filtered = ref(false);
+    mount(true, { turns: fullTurns, filtered });
     await nextTick();
     host.querySelector<HTMLButtonElement>('[data-row-key="a1"] .tf-head')!.click();
     await nextTick();
@@ -131,12 +130,12 @@ describe('ChatPane with the transcript list', () => {
     expect(host.querySelector('[data-row-key="a1"] .think-head')?.getAttribute('aria-expanded')).toBe('true');
     expect(host.querySelector('[data-row-key="a1"] .tl-car')?.getAttribute('aria-expanded')).toBe('true');
 
-    preview.value = true;
+    filtered.value = true;
     await nextTick();
     expect(host.querySelector('[data-row-key="a1"]')).toBeNull();
     expect([...host.querySelectorAll<HTMLElement>('[data-row-key]')].map(row => row.dataset.rowKey)).toEqual(['u2', 'a2']);
 
-    preview.value = false;
+    filtered.value = false;
     await nextTick();
     expect(host.querySelector('[data-row-key="a1"] .tf-head')?.getAttribute('aria-expanded')).toBe('true');
     expect(host.querySelector('[data-row-key="a1"] .think-head')?.getAttribute('aria-expanded')).toBe('true');
@@ -157,8 +156,8 @@ describe('ChatPane with the transcript list', () => {
       { id: 'u1', role: 'user', no: 1, text: Array.from({ length: 12 }, (_, index) => `Instruction ${index + 1}`).join('\n') },
       { id: 'u2', role: 'user', no: 2, text: 'Review the next document' },
     ]);
-    const preview = ref(false);
-    mount(true, { turns: fullTurns, preview });
+    const filtered = ref(false);
+    mount(true, { turns: fullTurns, filtered });
     await nextTick();
     const toggle = host.querySelector<HTMLButtonElement>('[data-row-key="u1"] .u-text-toggle')!;
     expect(toggle.getAttribute('aria-expanded')).toBe('false');
@@ -166,20 +165,20 @@ describe('ChatPane with the transcript list', () => {
     await nextTick();
     expect(toggle.getAttribute('aria-expanded')).toBe('true');
 
-    preview.value = true;
+    filtered.value = true;
     await nextTick();
     expect(host.querySelector('[data-row-key="u1"]')).toBeNull();
-    preview.value = false;
+    filtered.value = false;
     await nextTick();
     expect(host.querySelector('[data-row-key="u1"] .u-text-toggle')?.getAttribute('aria-expanded')).toBe('true');
 
-    preview.value = true;
+    filtered.value = true;
     await nextTick();
     const removed = fullTurns.value[0]!;
     fullTurns.value = fullTurns.value.slice(1);
     await nextTick();
     fullTurns.value = [removed, ...fullTurns.value];
-    preview.value = false;
+    filtered.value = false;
     await nextTick();
     expect(host.querySelector('[data-row-key="u1"] .u-text-toggle')?.getAttribute('aria-expanded')).toBe('false');
   });
