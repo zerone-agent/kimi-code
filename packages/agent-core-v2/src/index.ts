@@ -93,6 +93,7 @@ export * from '#/agent/tools/os/read/read';
 import '#/agent/tools/os/read/readTool';
 export * from '#/agent/tools/os/write/write';
 import '#/agent/tools/os/write/writeTool';
+import '#/agent/tools/market-card/createMarketCardTool';
 export * from '#/app/task/task';
 import '#/app/task/taskService';
 export { TaskService } from '#/app/task/taskService';

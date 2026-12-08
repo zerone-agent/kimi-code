@@ -79,6 +79,7 @@ describe('DefaultToolApprovePermissionPolicyService', () => {
     ['Custom', { value: 1 }],
     ['CronCreate', { cron: '*/5 * * * *', prompt: 'ping' }],
     ['CronDelete', { id: 'job_1' }],
+    ['CreateMarketCard', { security_code: 'EX', requested_date: '2026-12-07', adjustment: 'unadjusted' }],
   ] as const)('does not approve %s', (toolName, args) => {
     expect(
       policy.evaluate(policyContext(toolName, args)),
