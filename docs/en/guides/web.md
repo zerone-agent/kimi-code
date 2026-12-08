@@ -80,23 +80,11 @@ How the two sides compare:
 
 ## Previewing documents
 
-An experimental file-panel preview supports Office documents, PDF, CSV, images, audio, and video. It is also available in the desktop app and [Remote Control web UI](./remote-control.md). It is off by default and is not enabled by the Beta master switch.
+The file panel previews Office documents, PDF, CSV, images, audio, and video by default in the Web UI, desktop app, and [Remote Control web UI](./remote-control.md). No experimental setting is needed.
 
-Add the following settings to [`config.toml`](../configuration/config-files.md#experimental) on the host machine for the interfaces you use. If a sub-table already exists, add the setting to that sub-table:
+Clicking a file in the file tree keeps a tab named after the file. Clicking the same file again activates its existing tab and reloads the file content. You can switch, reorder, and close tabs individually, including in projects without a session. Switching tabs preserves the preview position of open files. Hidden audio and video pause; switch back to resume playback from the same position. Closing a tab releases its preview resources.
 
-```toml
-[experimental.cli]
-document_preview = true
-
-[experimental.desktop]
-document_preview = true
-```
-
-`experimental.cli` controls `kimi web` and `kimi rc`; `experimental.desktop` controls the desktop app and Remote Control started from it. Set the relevant value to `false` to restore the previous file preview behavior.
-
-When enabled, clicking a file in the file tree keeps a tab named after the file. Clicking the same file again activates its existing tab and reloads the file content. You can switch, reorder, and close tabs individually, including in projects without a session. Switching tabs preserves the preview position of open files. Hidden audio and video pause; switch back to resume playback from the same position. Closing a tab releases its preview resources.
-
-With `document_preview` enabled, maximize the file panel in the desktop app or Web UI, then click the "Tell Kimi what to do" button at the bottom to show the current conversation's history and message box. Scroll up to read previous messages and load older history as needed. Collapsing the overlay keeps your unsent draft. Approval requests and questions that need your response open the overlay automatically. The overlay is not shown in the mobile layout.
+Maximize the file panel in the desktop app or Web UI, then click the "Tell Kimi what to do" button at the bottom to show the current conversation's history and message box. Scroll up to read previous messages and load older history as needed. Collapsing the overlay keeps your unsent draft. Approval requests and questions that need your response open the overlay automatically. The overlay is not shown in the mobile layout.
 
 Before a session has started, your first message creates one in the current project. The usual [permission modes](./interaction.md#the-three-permission-modes) and project trust checks still apply.
 

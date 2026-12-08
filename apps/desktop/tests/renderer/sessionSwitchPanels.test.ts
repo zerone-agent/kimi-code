@@ -57,7 +57,7 @@ vi.mock('@moonshot-ai/app-components', async (importOriginal) => {
     props: ['preview', 'tree'],
     setup(props: { preview: FilePreviewPanelPreview; tree: FilePreviewPanelTree }) {
       const page = ref(1);
-      return () => h('div', { class: 'test-file-preview', 'data-path': props.preview.file?.path, 'data-active': props.preview.active, 'data-line': props.preview.line }, [
+      return () => h('div', { class: 'test-file-preview', 'data-path': props.preview.file?.path, 'data-active': props.preview.active, 'data-line': props.preview.line, 'data-document-mime': props.preview.documentBlob?.type }, [
         h('div', { class: 'file-content' }, props.preview.file?.content ?? ''),
         h('div', { class: 'refresh-error' }, props.preview.refreshError ?? ''),
         h('button', { class: 'reopen-file', onClick: () => props.tree.onSelectFile(props.tree.selectedPath!) }, 'reopen'),
@@ -142,7 +142,7 @@ function createMockClient() {
   return {
     turns,
     status,
-    experimentalFlags: ref({ document_preview: true }),
+    experimentalFlags: ref<Record<string, boolean>>({}),
     getFileDownloadUrl: vi.fn(() => '/download'),
     getFsHome: vi.fn(async () => ({ home: '/home/example', recentRoots: [] })),
     createWorkspaceFileMediaSource: vi.fn(async (path: string) => ({ url: `https://example.test/media/${path}`, mime: 'video/mp4', size: 100, release: vi.fn(async () => {}) })),
@@ -294,6 +294,20 @@ function mountShell(options: { withPanelTabs?: boolean; fetchContent?: (turnId: 
 }
 
 describe('session switch panel transitions', () => {
+  it.each([undefined, false])('loads document previews with retired host flag %s', async (enabled) => {
+    workspacesStore().workspaces = [{ id: 'ws-1', root: '/repo', name: 'repo', kind: 'managed', additionalDirs: [], sessionCount: 1 }];
+    workspacesStore().storedActiveWorkspaceId = 'ws-1';
+    const client = mocks.client as ReturnType<typeof createMockClient>;
+    client.experimentalFlags.value = enabled === undefined ? {} : { document_preview: enabled };
+    const { panel, host } = mountShell({ withPanelTabs: true });
+
+    panel.openFilePreview({ path: '/repo/report.pdf' });
+
+    await vi.waitFor(() => expect(host.querySelector('[data-path="report.pdf"]')?.getAttribute('data-document-mime')).toBe('application/pdf'));
+    expect(client.readWorkspaceFileBlob).toHaveBeenCalledOnce();
+    expect(client.readFileContent).not.toHaveBeenCalled();
+  });
+
   it('keeps each opened file and its reading position when switching tabs and releases the closed preview', async () => {
     workspacesStore().workspaces = [{ id: 'ws-1', root: '/repo', name: 'repo', kind: 'managed', additionalDirs: [], sessionCount: 1 }];
     workspacesStore().storedActiveWorkspaceId = 'ws-1';
@@ -331,11 +345,11 @@ describe('session switch panel transitions', () => {
     expect(firstSource.release).toHaveBeenCalledOnce();
   });
 
-  it.each([true, false])('only keeps new file-tree tabs when document preview is enabled: %s', async (enabled) => {
+  it.each([undefined, false, true])('keeps new file-tree tabs with retired document preview flag %s', async (enabled) => {
     workspacesStore().workspaces = [{ id: 'ws-1', root: '/repo', name: 'repo', kind: 'managed', additionalDirs: [], sessionCount: 1 }];
     workspacesStore().storedActiveWorkspaceId = 'ws-1';
     const client = mocks.client as ReturnType<typeof createMockClient>;
-    client.experimentalFlags.value.document_preview = enabled;
+    client.experimentalFlags.value = enabled === undefined ? {} : { document_preview: enabled };
     client.readFileContent.mockImplementation(async (path: string) => ({ path, content: path, encoding: 'utf-8', mime: 'text/plain', isBinary: false, size: path.length }));
     const { panel, host } = mountShell({ withPanelTabs: true });
     panel.openFilePreview({ path: 'notes.txt' });
@@ -344,15 +358,15 @@ describe('session switch panel transitions', () => {
 
     host.querySelector<HTMLButtonElement>('.next-file')!.click();
     await vi.waitFor(() => expect(host.querySelector('[data-path="second.mp4"]')).not.toBeNull());
-    expect(panel.panelTabs.value.map(tab => tab.title)).toEqual(enabled ? ['notes.txt', 'second.mp4'] : ['second.mp4']);
-    expect(panel.activeTabId.value === tabId).toBe(!enabled);
+    expect(panel.panelTabs.value.map(tab => tab.title)).toEqual(['notes.txt', 'second.mp4']);
+    expect(panel.activeTabId.value).not.toBe(tabId);
   });
 
-  it.each([true, false])('rereads externally changed files when reopening the same path with document preview %s', async (enabled) => {
+  it.each([undefined, false, true])('rereads externally changed files with retired document preview flag %s', async (enabled) => {
     workspacesStore().workspaces = [{ id: 'ws-1', root: '/repo', name: 'repo', kind: 'managed', additionalDirs: [], sessionCount: 1 }];
     workspacesStore().storedActiveWorkspaceId = 'ws-1';
     const client = mocks.client as ReturnType<typeof createMockClient>;
-    client.experimentalFlags.value.document_preview = enabled;
+    client.experimentalFlags.value = enabled === undefined ? {} : { document_preview: enabled };
     const file = { path: 'notes.txt', content: 'before external edit', encoding: 'utf-8', mime: 'text/plain', isBinary: false, size: 20 };
     client.readFileContent.mockResolvedValue(file);
     const { panel, host } = mountShell({ withPanelTabs: true });

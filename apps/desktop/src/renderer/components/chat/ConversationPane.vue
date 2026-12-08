@@ -127,8 +127,7 @@ const previewChatActive = computed(() =>
   !props.mobile &&
   panelApi?.isVisible() === true &&
   panelApi.isExpanded() &&
-  (panelApi.activeTabType() === 'file' || panelApi.activeTabType() === 'files') &&
-  client.experimentalFlags.value['document_preview'] === true,
+  (panelApi.activeTabType() === 'file' || panelApi.activeTabType() === 'files'),
 );
 const previewChatHost = computed(() => panelApi?.pfcHost() ?? null);
 const previewChatRef = ref<InstanceType<typeof PreviewChatOverlay> | null>(null);

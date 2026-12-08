@@ -34,7 +34,6 @@ function openSession(id: string): void {
 
 function storeBackedClient() {
   return {
-    experimentalFlags: computed(() => configStore().experimentalFlags),
     activeSessionId: computed(() => sessionsStore().activeSessionId ?? null),
     activeWorkspaceId: computed(() => workspacesStore().activeWorkspaceId),
     status: computed(() => ({
@@ -123,40 +122,20 @@ afterEach(() => {
 });
 
 describe('desktop document preview panel adapter', () => {
-  it('uses the connected host opt-in and disables document preview when a host omits or disables the flag', async () => {
-    const { tab, ctx } = makeCtx();
-    const daemon = createFakeKimiWebApi();
-    const defaultMeta = await daemon.getMeta();
-    const enabledMeta = { ...defaultMeta, experimentalFlags: { document_preview: true } };
-    const getMeta = vi.fn<typeof daemon.getMeta>()
-      .mockResolvedValueOnce(enabledMeta)
-      .mockResolvedValueOnce({ ...defaultMeta, experimentalFlags: { document_preview: false } })
-      .mockResolvedValueOnce(enabledMeta)
-      .mockResolvedValueOnce(defaultMeta);
-    initClientApi(createFakeKimiWebApi({ getMeta }));
-
-    await configStore().refreshServerMeta();
-    expect(previewProps(tab, ctx).documentPreviewEnabled).toBe(true);
-
-    await configStore().refreshServerMeta();
-    expect(previewProps(tab, ctx).documentPreviewEnabled).toBe(false);
-
-    await configStore().refreshServerMeta();
-    expect(previewProps(tab, ctx).documentPreviewEnabled).toBe(true);
-
-    await configStore().refreshServerMeta();
-    expect(previewProps(tab, ctx).documentPreviewEnabled).toBe(false);
-  });
-
-  it.each([true, false, undefined])('only preserves new file-tree tabs for an enabled host flag: %s', (enabled) => {
+  it.each([true, false, undefined])('preserves new file-tree tabs with retired host flag %s', async (enabled) => {
     const { tab, ctx, panel } = makeCtx();
-    ctx.client.experimentalFlags = ref<Record<string, boolean>>(enabled === undefined ? {} : { document_preview: enabled });
+    const defaultMeta = await createFakeKimiWebApi().getMeta();
+    const experimentalFlags: Record<string, boolean> = enabled === undefined ? {} : { document_preview: enabled };
+    initClientApi(createFakeKimiWebApi({
+      getMeta: async () => ({ ...defaultMeta, experimentalFlags }),
+    }));
+    await configStore().refreshServerMeta();
 
     treeProps(tab, ctx).onSelectFile('next.txt');
 
     const target = { path: '/a/next.txt' };
-    expect(vi.mocked(ctx.openFile).mock.calls).toEqual(enabled === true ? [[target]] : []);
-    expect(panel.openFilePreview.mock.calls).toEqual(enabled === true ? [] : [[target, { replaceTabId: tab.id }]]);
+    expect(ctx.openFile).toHaveBeenCalledExactlyOnceWith(target);
+    expect(panel.openFilePreview).not.toHaveBeenCalled();
   });
 
   it('passes the preview blob, refresh failure and original download action to the file panel', async () => {
@@ -198,7 +177,8 @@ describe('desktop file preview panel adapter workspace roots', () => {
     expect(treeProps(tab, ctx).root).toBe('/a');
 
     treeProps(tab, ctx).onSelectFile('/a/next.ts');
-    expect(panel.openFilePreview).toHaveBeenCalledWith({ path: '/a/next.ts' }, { replaceTabId: tab.id });
+    expect(ctx.openFile).toHaveBeenCalledExactlyOnceWith({ path: '/a/next.ts' });
+    expect(panel.openFilePreview).not.toHaveBeenCalled();
     expect(panel.updateTabPayload).not.toHaveBeenCalled();
   });
 
