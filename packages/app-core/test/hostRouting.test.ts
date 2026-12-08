@@ -536,3 +536,108 @@ describe('HostRouter', () => {
     expect(remote.stream.watchTaskOutput).toHaveBeenCalledWith(session.id, 'main', 'task-1');
   });
 });
+
+it('discovers the market workspace owner on first access and rejects unknown or canceled requests', async () => {
+  const { api, local, remote } = await setup();
+  const localList = vi.fn(async () => []);
+  const remoteList = vi.fn(async () => []);
+  Object.assign(local.api, { listMarketCards: localList });
+  Object.assign(remote.api, { listMarketCards: remoteList });
+  await api.listMarketCards('remote-ws');
+  expect(remoteList).toHaveBeenCalledExactlyOnceWith('remote-ws');
+  await expect(api.listMarketCards('missing')).rejects.toThrow('Unknown market card workspace');
+  const controller = new AbortController();
+  const canceled = api.listMarketCards('local-ws', { signal: controller.signal });
+  controller.abort();
+  await expect(canceled).rejects.toThrow();
+  expect(localList).not.toHaveBeenCalled();
+  await api.listMarketCards('local-ws');
+  expect(localList).toHaveBeenCalledExactlyOnceWith('local-ws');
+});
+
+it.each(['event-first', 'list-first'])('refuses ambiguous market mutations across workspace owners (%s)', async (order) => {
+  const shared = { ...workspace('implicit-same-path'), kind: 'implicit' } as AppWorkspace;
+  const { api, local, remote } = await setup();
+  const localCreate = vi.fn();
+  const remoteCreate = vi.fn();
+  Object.assign(local.api, { createMarketCard: localCreate });
+  Object.assign(remote.api, { createMarketCard: remoteCreate });
+  await api.listWorkspaces();
+  const connection = api.connectEvents({ onEvent: vi.fn(), onError: vi.fn(), onConnectionChange: vi.fn() });
+  const remoteEvents = (remote.api.connectEvents.mock.calls as unknown as [KimiEventHandlers][])[0]![0];
+  const localEvents = (local.api.connectEvents.mock.calls as unknown as [KimiEventHandlers][])[0]![0];
+  local.api.listWorkspaces.mockResolvedValue([shared]);
+  const observeRemote = () => remoteEvents.onEvent({ type: 'workspaceCreated', workspace: shared }, { sessionId: '' });
+  if (order === 'event-first') observeRemote();
+  await api.listWorkspaces();
+  if (order === 'list-first') observeRemote();
+  const create = () => api.createMarketCard(shared.id, {
+    securityCode: 'EX', requestedDate: '2026-12-07', adjustment: 'unadjusted', idempotencyKey: 'create',
+  });
+  await expect(create()).rejects.toThrow(/ambiguous/i);
+  localEvents.onEvent({ type: 'workspaceUpdated', workspace: shared }, { sessionId: '' });
+  await expect(create()).rejects.toThrow(/ambiguous/i);
+  expect(localCreate).not.toHaveBeenCalled();
+  expect(remoteCreate).not.toHaveBeenCalled();
+  const deleted = order === 'event-first' ? remoteEvents : localEvents;
+  const remainingCreate = order === 'event-first' ? localCreate : remoteCreate;
+  deleted.onEvent({ type: 'workspaceDeleted', workspaceId: shared.id, root: shared.root }, { sessionId: '' });
+  await create();
+  expect(remainingCreate).toHaveBeenCalledTimes(1);
+  localCreate.mockClear();
+  remoteCreate.mockClear();
+  localEvents.onEvent({ type: 'workspaceCreated', workspace: shared }, { sessionId: '' });
+  remoteEvents.onEvent({ type: 'workspaceUpdated', workspace: shared }, { sessionId: '' });
+  localEvents.onEvent({ type: 'hostsChanged', hosts: [] }, { sessionId: '' });
+  await create();
+  expect(localCreate).toHaveBeenCalledTimes(1);
+  expect(remoteCreate).not.toHaveBeenCalled();
+  connection.close();
+});
+
+it('cancels a single market waiter while shared host initialization continues', async () => {
+  const { api, local } = await setup();
+  const gate = Promise.withResolvers<AppHost[]>();
+  local.api.listHosts.mockImplementation(() => gate.promise);
+  const controller = new AbortController();
+  const reason = new Error('Read canceled');
+  const rejected = vi.fn();
+  const request = api.listMarketCards('missing', { signal: controller.signal }).catch(rejected);
+  const survivor = api.listWorkspaces();
+  controller.abort(reason);
+  try {
+    await vi.waitFor(() => expect(rejected).toHaveBeenCalledWith(reason));
+    expect(local.api.listWorkspaces).not.toHaveBeenCalled();
+  } finally {
+    gate.resolve([]);
+    await Promise.all([request, survivor]);
+  }
+  expect(local.api.listHosts).toHaveBeenCalledTimes(1);
+  expect(local.api.listWorkspaces).toHaveBeenCalledTimes(1);
+});
+
+it('cancels market workspace discovery before a slow inventory settles', async () => {
+  const { api, local } = await setup();
+  const gate = Promise.withResolvers<AppWorkspace[]>();
+  const entered = Promise.withResolvers<void>();
+  const localList = vi.fn();
+  Object.assign(local.api, { listMarketCards: localList });
+  local.api.listWorkspaces.mockImplementation(() => {
+    entered.resolve();
+    return gate.promise;
+  });
+  const controller = new AbortController();
+  const reason = new Error('Inventory canceled');
+  const rejected = vi.fn();
+  const request = api.listMarketCards('ws', { signal: controller.signal }).catch(rejected);
+  await entered.promise;
+  controller.abort(reason);
+  try {
+    await vi.waitFor(() => expect(rejected).toHaveBeenCalledWith(reason));
+    expect(local.api.listWorkspaces).toHaveBeenCalledWith({ strict: true, signal: controller.signal });
+  } finally {
+    gate.reject(new Error('Late discovery failure'));
+    await request;
+  }
+  expect(localList).not.toHaveBeenCalled();
+});

@@ -1,3 +1,4 @@
+import { Error2, ErrorCodes } from '#/errors';
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { createDecorator, IInstantiationService, type ServiceIdentifier } from '#/_base/di/instantiation';
@@ -36,7 +37,7 @@ export interface IMarketCardService {
 }
 export const IMarketCardService: ServiceIdentifier<IMarketCardService> = createDecorator('marketCardService');
 
-class MarketTrustError extends Error {}
+export class MarketTrustError extends Error {}
 
 function result(run: MarketCardRun, binding: MarketSecurityBinding, source: MarketSourceResponse, finishedAt: string): MarketRunCompletion {
   const validation = validateMarketQuote(binding, run.requestedDate, source.candidates);
@@ -121,7 +122,7 @@ export class MarketCardService implements IMarketCardService {
   private async authorized<T>(workspaceId: string, signal: AbortSignal, operation: (signal: AbortSignal, verify: () => Promise<void>) => Promise<T>) {
     signal.throwIfAborted();
     const project = await this.projects.get(workspaceId);
-    if (!project) throw new Error('Workspace not found');
+    if (!project) throw new Error2(ErrorCodes.WORKSPACE_NOT_FOUND, 'Workspace not found');
     let current = project;
     let trust = this.trusts.forProject(project);
     const revoked = new AbortController();
