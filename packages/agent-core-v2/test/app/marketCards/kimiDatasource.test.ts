@@ -106,6 +106,46 @@ it('uses a normally installed plugin through the project MCP lease and rejects d
   expect(server.requests.filter((request) => request.rpcMethods.includes('tools/call'))).toHaveLength(1);
 });
 
+it.each(['program MCP', 'MCP service'])('releases a late %s lease after the caller cancels', async (layer) => {
+  const { tool, root, plugins, project, trust, instances, connection, server } = await setupPlugin();
+  await trust.trust();
+  await plugins.installPlugin({ source: root });
+  const projectLease = await instances.acquire({ workspaceId: project.id });
+  const program = projectLease.instance.program;
+  const mcp = await program.acquireMcp();
+  const acquired = deferred();
+  const resume = deferred();
+  const disposed = deferred();
+  const release = vi.fn();
+  const gate = layer === 'program MCP'
+    ? vi.spyOn(program, 'acquireMcp').mockImplementationOnce(async () => {
+        acquired.resolve();
+        await resume.promise;
+        return { ...mcp, dispose: () => disposed.resolve() };
+      })
+    : vi.spyOn(mcp.service, 'acquire').mockImplementationOnce(async () => {
+        acquired.resolve();
+        await resume.promise;
+        return async () => { release(); disposed.resolve(); };
+      });
+  try {
+    const controller = new AbortController();
+    const pending = connection.call(project.id, tool, {}, controller.signal);
+    await acquired.promise;
+    controller.abort(new Error('Query expired'));
+    await expect(pending).rejects.toThrow('Query expired');
+    resume.resolve();
+    await disposed.promise;
+    expect(release).toHaveBeenCalledTimes(layer === 'MCP service' ? 1 : 0);
+    expect(server.requests.filter((request) => request.rpcMethods.includes('tools/call'))).toHaveLength(0);
+  } finally {
+    resume.resolve();
+    gate.mockRestore();
+    mcp.dispose();
+    projectLease.dispose();
+  }
+});
+
 it('rejects a second CSV appearing while the selected CSV is read', async () => {
   const home = await createTestHome('market-output-two');
   onTestFinished(() => home.remove());

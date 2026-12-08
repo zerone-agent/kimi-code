@@ -78,7 +78,15 @@ export class MarketCardService implements IMarketCardService {
 
   async list(workspaceId: string) {
     const cards = await this.store.list(workspaceId);
-    return Promise.all(cards.map((card) => this.recover(card)));
+    const recovered: MarketCardView[] = [];
+    for (const card of cards) {
+      try {
+        recovered.push(await this.recover(card));
+      } catch (error) {
+        recovered.push({ workspaceId, cardId: card.cardId, identity: card.identity, integrityError: String(error) });
+      }
+    }
+    return recovered;
   }
 
   async get(workspaceId: string, cardId: string) {
@@ -201,7 +209,7 @@ export class MarketCardService implements IMarketCardService {
     const binding = card?.identity?.binding ??
       await abortable(this.source.resolveSecurity(workspaceId, input, guard.signal), guard.signal);
     await guard.verify();
-    const created = await this.store.create(workspaceId, input, binding);
+    const created = await this.store.create(workspaceId, input, binding, guard);
     await guard.verify();
     return this.schedule(workspaceId, created.cardId, input.idempotencyKey, guard, input.requestedDate);
   }

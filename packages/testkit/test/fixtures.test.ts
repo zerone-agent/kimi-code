@@ -1272,6 +1272,11 @@ describe('fake MCP server', () => {
       { name: 'csv', reply: { text: 'written', files: [{ pathArgument: ['params', 'file_path'], allowedRoot, content: csv }] } },
       { name: 'suffixed', reply: { text: 'written', files: [{ pathArgument: ['params', 'file_path'], allowedRoot, content: csv, suffix: '_output' }] } },
       { name: 'binary', reply: { text: 'written', files: [{ pathArgument: ['params', 'file_path'], allowedRoot, content: 'AP+A', encoding: 'base64' as const }] } },
+      { name: 'partial', reply: { text: 'written', files: [
+        { pathArgument: ['params', 'file_path'], allowedRoot, content: 'first' },
+        { pathArgument: ['params', 'file_path'], allowedRoot, content: 'second' },
+        { pathArgument: ['params', 'file_path'], allowedRoot, content: 'third', suffix: '_later' },
+      ] } },
       { name: 'invalid_suffix', reply: { text: 'written', files: [{ pathArgument: ['params', 'file_path'], allowedRoot, content: csv, suffix: '/../escape' }] } },
     ];
     try {
@@ -1286,6 +1291,10 @@ describe('fake MCP server', () => {
 
           expect(await call('csv', output)).toEqual({ content: [{ type: 'text', text: 'written' }] });
           expect(await readFile(output)).toEqual(Buffer.from(csv, 'utf8'));
+          const partial = join(allowedRoot, 'partial.csv');
+          expect(await call('partial', partial)).toMatchObject({ isError: true });
+          expect(await readFile(partial, 'utf8')).toBe('first');
+          expect(existsSync(join(allowedRoot, 'partial_later.csv'))).toBe(false);
           const namedCsv = join(allowedRoot, 'named.csv');
           expect(await call('suffixed', namedCsv)).toEqual({ content: [{ type: 'text', text: 'written' }] });
           expect(await readFile(join(allowedRoot, 'named_output.csv'))).toEqual(Buffer.from(csv, 'utf8'));

@@ -1,6 +1,6 @@
 import fs, { type Stats } from 'node:fs';
 import { createHash, randomUUID } from 'node:crypto';
-import { lstat, realpath, readdir, mkdir, readFile, open, link, unlink } from 'node:fs/promises';
+import { lstat, realpath, readdir, mkdir, readFile, open, link, unlink, mkdtemp, rename, rm } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { syncDir } from '@moonshot-ai/core/utils/fs';
@@ -464,12 +464,18 @@ export class FileMarketCardStore {
   }
   async list(workspaceId: string): Promise<MarketCardView[]> {
     const located = [...(await this.scan(workspaceId)).values()];
-    return Promise.all(located.map((card) => this.view(workspaceId, card)));
+    const cards: MarketCardView[] = [];
+    for (const card of located) cards.push(await this.view(workspaceId, card));
+    return cards.toSorted((a, b) => {
+      const left = a.identity ? Date.parse(a.identity.createdAt) : Infinity;
+      const right = b.identity ? Date.parse(b.identity.createdAt) : Infinity;
+      return left - right || a.cardId.localeCompare(b.cardId);
+    });
   }
   async get(workspaceId: string, cardId: string) {
     return this.view(workspaceId, await this.locate(workspaceId, cardId));
   }
-  async create(workspaceId: string, request: CreateMarketCardInput, source: MarketSecurityBinding) {
+  async create(workspaceId: string, request: CreateMarketCardInput, source: MarketSecurityBinding, publication?: MarketPublicationGuard) {
     const input = inputSchema.parse(request);
     const binding = bindingSchema.parse(source);
     if (input.securityCode !== binding.securityCode || input.adjustment !== binding.adjustment)
@@ -494,9 +500,6 @@ export class FileMarketCardStore {
       const root = (await this.roots(workspaceId))[0]!;
       const parent = await directory(await directory(root, '.kimi', true), 'market-cards', true);
       const cardId = randomUUID();
-      const dir = join(parent, cardId);
-      lease.guard();
-      await makeDirectory(dir);
       const identity = identitySchema.parse({
         schemaVersion: 1,
         cardId,
@@ -508,27 +511,34 @@ export class FileMarketCardStore {
         sourceSessionId: input.sourceSessionId,
       });
       const bytes = JSON.stringify({ ...identity, creationInput: input });
-      const verify = async () => {
+      const dir = await mkdtemp(join(parent, '.prepare-'));
+      try {
+        await immutable(dir, 'identity.json', bytes, () => lease.verify(), lease.guard);
+        await directory(dir, 'runs', true);
+        const revDir = await directory(dir, 'revisions', true);
+        const revision: Revision = { revision: 1, cardId, identityDigest: digest(bytes) };
+        await immutable(revDir, revisionName(1), JSON.stringify(revision), () => lease.verify(), lease.guard);
+        if (await realpath(dir) !== dir || digest(await bytesAt(dir, 'identity.json')) !== revision.identityDigest)
+          throw corrupt('Market identity changed');
+        await snapshot({ dir, identity, identityDigest: revision.identityDigest, input });
         if (!(await this.roots(workspaceId)).includes(root))
           throw new MarketCardConflictError('Workspace directory removed');
-        await directory(parent, cardId);
         await lease.verify();
-      };
-      await immutable(dir, 'identity.json', bytes, verify, lease.guard);
-      await directory(dir, 'runs', true);
-      const revDir = await directory(dir, 'revisions', true);
-      const revision: Revision = { revision: 1, cardId, identityDigest: digest(bytes) };
-      await immutable(
-        revDir,
-        revisionName(1),
-        JSON.stringify(revision),
-        async () => {
-          await verify();
-          if ((await this.entry(workspaceId, cardId)).identityDigest !== revision.identityDigest)
-            throw corrupt('Market identity changed');
-        },
-        lease.guard
-      );
+        await publication?.verify();
+        const destination = join(parent, cardId);
+        const existing = await lstat(destination).catch((error: unknown) => {
+          if (code(error) !== 'ENOENT') throw error;
+        });
+        if (existing) throw new MarketCardConflictError('Market card publication conflict');
+        lease.guard();
+        publication?.signal.throwIfAborted();
+        await rename(dir, destination);
+      } catch (error) {
+        if (await realpath(dir).catch(() => undefined) === dir)
+          await rm(dir, { recursive: true, force: true }).catch(() => undefined);
+        throw error;
+      }
+      await syncDir(parent);
       return this.get(workspaceId, cardId);
     });
   }

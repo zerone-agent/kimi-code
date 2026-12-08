@@ -419,3 +419,49 @@ it('recovers a killed refresh owner on read without issuing another query', asyn
     await child.forceKill();
   }
 }, 60_000);
+
+it.each(['trust', 'deadline'])('fences initial creation when %s changes during preparation', async (condition) => {
+  const { workspace, service, trust, app, home } = await setup(async () => { throw new Error('unexpected query'); });
+  const timeout = new AbortController();
+  const original = AbortSignal.timeout.bind(AbortSignal);
+  const timer = vi.spyOn(AbortSignal, 'timeout').mockImplementation((ms) => ms === 120_000 ? timeout.signal : original(ms));
+  const fs = await vi.importActual<typeof import('node:fs/promises')>('node:fs/promises');
+  const store = new FileMarketCardStore(app.accessor.get(IProjectService), join(home.home, 'market-card-locks'));
+  const originalCreate = FileMarketCardStore.prototype.create;
+  const finished = deferred();
+  const creation = vi.spyOn(FileMarketCardStore.prototype, 'create').mockImplementation(function (this: FileMarketCardStore, ...args) {
+    return originalCreate.apply(this, args).finally(() => finished.resolve());
+  });
+  vi.mocked(openFile).mockImplementation(async (path, ...options) => {
+    if (String(path).includes(join('revisions', '.tmp-'))) {
+      if (condition === 'trust') await trust.untrust();
+      else timeout.abort();
+    }
+    return fs.open(path, ...options);
+  });
+  try {
+    await expect(service.create(workspace, input)).rejects.toThrow();
+    await finished.promise;
+    expect(await store.list(workspace)).toEqual([]);
+  } finally {
+    vi.mocked(openFile).mockImplementation(fs.open);
+    creation.mockRestore();
+    timer.mockRestore();
+  }
+});
+
+it('keeps healthy siblings visible when an orphan cannot be recovered', async () => {
+  const { workspace, service, app, home } = await setup(async () => { throw new Error('unexpected query'); });
+  const store = new FileMarketCardStore(app.accessor.get(IProjectService), join(home.home, 'market-card-locks'));
+  const healthy = await store.create(workspace, input, binding);
+  const orphan = await store.create(workspace, { ...input, idempotencyKey: 'other' }, binding);
+  await store.withLock(workspace, orphan.cardId, (tx) => tx.start({
+    runId: randomUUID(), idempotencyKey: 'orphan', requestedDate: input.requestedDate, startedAt: new Date().toISOString(),
+    state: 'running', queryParameters: {},
+  }));
+  await writeFile(join(home.workspace, '.kimi', 'market-cards', orphan.cardId + '.lock'), 'invalid lock');
+  const listed = await service.list(workspace);
+  expect(listed).toContainEqual(healthy);
+  expect(listed).toContainEqual(expect.objectContaining({ cardId: orphan.cardId, integrityError: expect.stringMatching(/lock/i) }));
+  await expect(service.list('absent')).rejects.toThrow();
+});

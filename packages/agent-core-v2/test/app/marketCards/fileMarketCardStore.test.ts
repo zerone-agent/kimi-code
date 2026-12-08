@@ -17,6 +17,7 @@ import { join } from 'node:path';
 import { createTestHome, deferred } from '@moonshot-ai/testkit/fixtures';
 import { expect, it, onTestFinished, vi } from 'vitest';
 import lockfile from 'proper-lockfile';
+import { syncDir } from '@moonshot-ai/core/utils/fs';
 import { serializeMarketTable } from '#/app/marketCards/marketCardData';
 import type { MarketQuote, MarketSecurityBinding } from '#/app/marketCards/marketCard';
 import type { Project } from '#/app/project/project';
@@ -26,6 +27,10 @@ import {
   type MarketCardTransaction,
 } from '#/app/marketCards/fileMarketCardStore';
 
+vi.mock('@moonshot-ai/core/utils/fs', async (original) => {
+  const fs = await original<typeof import('@moonshot-ai/core/utils/fs')>();
+  return { ...fs, syncDir: vi.fn(fs.syncDir) };
+});
 vi.mock('node:fs/promises', async (original) => {
   const fs = await original<typeof import('node:fs/promises')>();
   return { ...fs, link: vi.fn(fs.link), open: vi.fn(fs.open) };
@@ -432,12 +437,25 @@ it('preserves the replacement lock when the first owner loses its acquisition pr
   await rmdir(dir + '.lock');
   await open().withLock('ws', cardId, async () => {
     const cleanup = vi.spyOn(fs, 'rmdir');
+    const cleaned = deferred();
+    const realLstat = fs.lstat.bind(fs);
+    let inspections = 0;
+    const lockFs: { lstat(path: string, done: (error: NodeJS.ErrnoException | null, stat: fs.Stats) => void): void } = fs;
+    const inspect = vi.spyOn(lockFs, 'lstat').mockImplementation((path, callback) => {
+      const cleaning = ++inspections === 2;
+      return realLstat(path, (error, stat) => {
+        callback(error, stat);
+        if (cleaning) cleaned.resolve();
+      });
+    });
     try {
       resume();
       await expect(acquiring).rejects.toThrow();
+      await cleaned.promise;
       expect(cleanup).not.toHaveBeenCalled();
       await expect(store.withLock('ws', cardId, async () => true)).rejects.toBeInstanceOf(MarketCardBusyError);
     } finally {
+      inspect.mockRestore();
       cleanup.mockRestore();
     }
   });
@@ -567,4 +585,102 @@ it('does not publish a running revision when its admission lease is lost during 
     resume.resolve();
     vi.mocked(openFile).mockImplementation(real.open);
   }
+});
+
+it('hides incomplete creation from readers and permits retry after preparation fails', async () => {
+  const { store, open } = await setup();
+  const fs = await vi.importActual<typeof import('node:fs/promises')>('node:fs/promises');
+  let during: Awaited<ReturnType<typeof store.list>> | undefined;
+  vi.mocked(link).mockImplementation(async (from, to) => {
+    if (String(to).endsWith('0000000000000001.json')) {
+      during = await open().list('ws');
+      throw new Error('initial revision failed');
+    }
+    await fs.link(from, to);
+  });
+  try {
+    await expect(store.create('ws', input, binding)).rejects.toThrow();
+  } finally {
+    vi.mocked(link).mockImplementation(fs.link);
+  }
+  expect(during).toEqual([]);
+  expect(await open().list('ws')).toEqual([]);
+  const card = await open().create('ws', input, binding);
+  expect(await open().list('ws')).toEqual([card]);
+});
+
+it('lists cards in creation order across roots after a primary switch', async () => {
+  const { store, project, update, home } = await setup();
+  const first = await store.create('ws', input, binding);
+  const root = join(home.workspace, 'second');
+  await mkdir(root);
+  update({ root, additionalDirs: [project.root] });
+  const second = await store.create('ws', { ...input, idempotencyKey: 'second' }, binding);
+  expect(await store.list('ws')).toEqual([first, second]);
+});
+
+it('reads back the published card after its parent directory sync fails', async () => {
+  const { store, open, project } = await setup();
+  const actual = await vi.importActual<typeof import('@moonshot-ai/core/utils/fs')>('@moonshot-ai/core/utils/fs');
+  const parent = join(project.root, '.kimi', 'market-cards');
+  vi.mocked(syncDir).mockImplementation(async (dir) => {
+    if (dir === parent && (await readdir(parent)).some(name => !name.startsWith('.')))
+      throw new Error('published directory sync failed');
+    await actual.syncDir(dir);
+  });
+  try {
+    await expect(store.create('ws', input, binding)).rejects.toThrow('published directory sync failed');
+  } finally {
+    vi.mocked(syncDir).mockImplementation(actual.syncDir);
+  }
+  const [visible] = await open().list('ws');
+  expect(visible?.identity?.creationKey).toBe(input.idempotencyKey);
+  expect(await open().create('ws', input, binding)).toEqual(visible);
+  expect(await store.list('ws')).toEqual([visible]);
+});
+
+it('reads back a finished revision after its directory sync fails', async () => {
+  const { store, open, cardId, dir } = await seeded();
+  const actual = await vi.importActual<typeof import('@moonshot-ai/core/utils/fs')>('@moonshot-ai/core/utils/fs');
+  const run = start();
+  await store.withLock('ws', cardId, async tx => {
+    await tx.start(run);
+    vi.mocked(syncDir).mockImplementation(async (path) => {
+      if (path === join(dir, 'revisions')) throw new Error('revision directory sync failed');
+      await actual.syncDir(path);
+    });
+    try {
+      await expect(tx.finish(success(run.runId))).rejects.toThrow(/sync already published/);
+    } finally {
+      vi.mocked(syncDir).mockImplementation(actual.syncDir);
+    }
+  });
+  expect((await open().get('ws', cardId)).lastSuccess?.runId).toBe(run.runId);
+  expect((await open().readArtifact('ws', cardId, run.runId, 'raw')).bytes).toEqual(raw.bytes);
+});
+
+it('ignores abandoned preparations and preserves a competing destination at publication', async () => {
+  const { project, store } = await setup();
+  const parent = join(project.root, '.kimi', 'market-cards');
+  const abandoned = join(parent, '.prepare-abandoned');
+  await mkdir(abandoned, { recursive: true });
+  await writeFile(join(abandoned, 'identity.json'), 'partial');
+  expect(await store.list('ws')).toEqual([]);
+  let destination = '';
+  const publication = {
+    signal: new AbortController().signal,
+    verify: async () => {
+      const entries = await readdir(parent);
+      const preparing = entries.find(name => name.startsWith('.prepare-') && name !== '.prepare-abandoned');
+      if (!preparing) throw new Error('Missing preparation');
+      const identity = JSON.parse(await readFile(join(parent, preparing, 'identity.json'), 'utf8')) as { cardId: string };
+      destination = join(parent, identity.cardId);
+      await mkdir(destination);
+    },
+  };
+  await expect(store.create('ws', input, binding, publication)).rejects.toThrow(/publication conflict/);
+  expect(await readdir(destination)).toEqual([]);
+  await rmdir(destination);
+  const card = await store.create('ws', input, binding);
+  expect(await store.list('ws')).toEqual([card]);
 });

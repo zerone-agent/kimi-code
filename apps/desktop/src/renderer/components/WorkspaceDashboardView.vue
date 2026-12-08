@@ -114,6 +114,10 @@ function schedule(key: string, id: string, job: PollingJob) {
 }
 
 watch(running, eligible => {
+  for (const card of cards.value) {
+    const run = card.lastAttempt;
+    if (run && run.state !== 'running') attempts.delete(JSON.stringify([workspaceId.value, card.cardId, run.runId]));
+  }
   for (const [key, job] of jobs) if (!eligible.has(key)) stopPolling(key, job);
   for (const [key, id] of eligible) {
     if (jobs.has(key) || cardErrors.value[id]) continue;
