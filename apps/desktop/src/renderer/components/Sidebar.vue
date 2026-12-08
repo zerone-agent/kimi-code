@@ -78,6 +78,7 @@ withDefaults(
 const emit = defineEmits<{
   select: [selection: { sessionId: string; source: SessionCreatedSource }];
   create: [];
+  openDashboard: [workspaceId: string];
   createInWorkspace: [workspaceId: string];
   addWorkspace: [];
   editWorkspace: [workspace: WorkspaceView];
@@ -99,8 +100,8 @@ const sessions = computed(() => sessionViews.sessionsForView);
 const pinnedSessions = computed(() => sessionViews.pinnedSessions);
 const pendingBySession = computed(() => sessionViews.pendingBySession);
 const unreadBySession = computed(() => sessionViews.unreadBySession);
-const activeWorkspaceId = computed(() => workspaces.activeWorkspaceId);
-const activeId = computed(() => sessionStore.activeSessionId ?? '');
+const activeWorkspaceId = computed(() => client.mainView.value === 'dashboard' ? client.dashboardTarget.value?.workspaceId : workspaces.activeWorkspaceId);
+const activeId = computed(() => client.mainView.value === 'dashboard' ? '' : sessionStore.activeSessionId ?? '');
 const flatSessions = client.flatSessions;
 const doneSessions = client.doneSessions;
 const backend = client.backend;
@@ -415,6 +416,10 @@ function onLogoClick(): void {
         </button>
       </div>
 
+      <button class="dashboard-entry" type="button" :disabled="!activeWorkspaceId" :aria-current="client.mainView.value === 'dashboard' ? 'page' : undefined" @click="activeWorkspaceId && emit('openDashboard', activeWorkspaceId)">
+        <Icon name="folder-tree" size="sm" /> {{ t('workspace.market.dashboard') }}
+      </button>
+
       <!-- The 进行中 / 已完成 / 工作空间 tabs are the sidebar's top level when
            the 实验室 multi-tab toggle is on; the single-list form (toggle off)
            skips them and pins statusTab to 'open'. Flat/grouped is a display
@@ -513,6 +518,9 @@ function onLogoClick(): void {
 </template>
 
 <style scoped>
+.dashboard-entry { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--space-3); color: inherit; font: inherit; background: transparent; border: 0; cursor: pointer; }
+.dashboard-entry[aria-current="page"] { color: var(--color-accent); background: var(--color-surface); }
+
 .side {
   background: var(--color-sidebar-bg);
   display: flex;

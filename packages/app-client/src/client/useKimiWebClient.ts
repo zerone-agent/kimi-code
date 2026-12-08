@@ -452,6 +452,7 @@ const rawState: ExtendedState = reactive({
     sessionListStore().doneSessionsSeeded = next;
   },
   mainView: 'chat',
+  dashboardTarget: null,
 });
 
 function setSessions(next: AppSession[]): void {
@@ -3115,6 +3116,7 @@ const sessionSelection = createSessionSelection({
 });
 
 const sessionRoute = createSessionRoute(rawState, {
+  invalidateNavigation: sessionSelection.invalidateNavigation,
   selectSession: sessionSelection.selectSession,
   fetchSessionIntoList: sessionSelection.fetchSessionIntoList,
   setActiveSessionId,
@@ -3667,6 +3669,8 @@ export function useKimiWebClient() {
     recentSessionsForWorkspace,
     draftEntry: computed(() => promptStore().draftEntry),
     draftEntryNonce: computed(() => promptStore().draftEntryNonce),
+    dashboardTarget: computed(() => rawState.dashboardTarget),
+    openDashboard: sessionRoute.openDashboard,
     mainView: computed(() => rawState.mainView),
     pendingBySession,
     unreadBySession,

@@ -33,3 +33,25 @@ export function sessionUrl(sessionId: string | undefined): string {
 export function sessionLink(sessionId: string): string {
   return `${SESSION_LINK_PREFIX}${encodeURIComponent(sessionId)}`;
 }
+
+export interface DashboardTarget {
+  workspaceId: string;
+  cardId?: string;
+}
+
+export function dashboardUrl(target: DashboardTarget): string {
+  const base = `/workspaces/${encodeURIComponent(target.workspaceId)}/dashboard`;
+  return target.cardId === undefined ? base : `${base}/cards/${encodeURIComponent(target.cardId)}`;
+}
+
+export function readDashboardTargetFromLocation(loc: Pick<Location, 'pathname'>): DashboardTarget | null | undefined {
+  const [, prefix, workspace, dashboard, cards, card, ...extra] = loc.pathname.split('/');
+  if (prefix !== 'workspaces' || dashboard !== 'dashboard') return undefined;
+  if (!workspace || extra.length || (cards !== undefined && (cards !== 'cards' || !card))) return null;
+  try {
+    const workspaceId = decodeURIComponent(workspace);
+    return card === undefined ? { workspaceId } : { workspaceId, cardId: decodeURIComponent(card) };
+  } catch {
+    return null;
+  }
+}

@@ -74,7 +74,7 @@ const props = defineProps<{
   mobile?: boolean;
   loadingMoreError?: boolean;
   rightPanelOpen?: boolean;
-  mainView?: 'chat' | 'sessionAdmin';
+  mainView?: import('@moonshot-ai/app-client/client').MainView;
   panelTabs?: PanelTab[];
   availableTabs?: PanelLauncherItem[];
 }>();
@@ -195,7 +195,7 @@ const showTrustDialog = computed(
 const conversationRootRef = ref<HTMLElement | null>(null);
 const sessionInfoSessionId = computed(() => props.sessionId ?? '');
 const sessionInfoEligible = computed(() =>
-  !props.mobile && props.mainView !== 'sessionAdmin' && !isEmptyDraft.value,
+  !props.mobile && (props.mainView ?? 'chat') === 'chat' && !isEmptyDraft.value,
 );
 const {
   hostWidth: conversationHostWidth,

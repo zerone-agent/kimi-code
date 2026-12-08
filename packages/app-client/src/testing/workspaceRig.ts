@@ -74,6 +74,7 @@ export function createWorkspaceRig(rawState: ExtendedState, deps: WorkspaceRigDe
     },
   });
   const sessionRoute = createSessionRoute(rawState, {
+    invalidateNavigation: sessionSelection.invalidateNavigation,
     selectSession: sessionSelection.selectSession,
     fetchSessionIntoList: sessionSelection.fetchSessionIntoList,
     setActiveSessionId: deps.setActiveSessionId,
@@ -152,6 +153,7 @@ export function createWorkspaceRig(rawState: ExtendedState, deps: WorkspaceRigDe
     startSessionAndOpenSideChat: promptPipeline.startSessionAndOpenSideChat,
     getDraftPromotion,
     writeSessionUrl: sessionRoute.writeSessionUrl,
+    openDashboard: sessionRoute.openDashboard,
     openSessionAdmin: sessionRoute.openSessionAdmin,
     closeSessionAdmin: sessionRoute.closeSessionAdmin,
     fetchSessionIntoList: sessionSelection.fetchSessionIntoList,
