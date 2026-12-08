@@ -4,6 +4,7 @@ import { createApp, h, nextTick, ref, type App } from 'vue';
 import { createKimiI18n } from '@moonshot-ai/app-i18n';
 import { IconResolverKey } from '@moonshot-ai/app-ui';
 import type { AppHost, AppWorkspace, WorkspaceGitBranches } from '@moonshot-ai/app-core/api';
+import { isPurePreviewFile } from '@moonshot-ai/app-core/lib';
 import type { ApprovalBlock, ChatTurn, WorkspaceView } from '@moonshot-ai/app-core/client/types';
 import { ModelDisplayKey, SubagentEffortKey } from '@moonshot-ai/app-client/contracts';
 import { panelApiKey, type PanelApi } from '@moonshot-ai/app-client/panel';
@@ -488,6 +489,50 @@ describe('desktop ConversationPane expanded file preview conversation', () => {
     expect(panel.target.querySelector('textarea')).toBeNull();
     expect(document.querySelector('.preview-chat-overlay')).toBeNull();
     expect(document.querySelectorAll('textarea[aria-label="Test prompt"]')).toHaveLength(1);
+  });
+
+  it.each<{ path: string; mime: string; flags: Record<string, boolean> }>([
+    { path: '/work/clip.mp4', mime: 'video/mp4', flags: {} },
+    { path: '/work/recording.mp3', mime: 'audio/mpeg', flags: { document_preview: false } },
+    { path: '/work/recording', mime: 'audio/wav', flags: {} },
+  ])('keeps the existing composer in expanded $path with the preview experiment off', async ({ path, mime, flags }) => {
+    showLocalProject();
+    mockExperimentalFlags.value = flags;
+    mockActiveSessionId.value = 'session-example';
+    mockTurns.value = [{ id: 'existing-message', role: 'user', no: 1, text: '检查这个文件' }];
+    const panel = createPreviewPanel();
+    panel.api.activeTabPurePreview = () => isPurePreviewFile(path, mime);
+    const { el, onSubmit } = mountPane(DesktopConversationPane, { panel: panel.api });
+    await nextTick();
+    const input = el.querySelector<HTMLTextAreaElement>('textarea[aria-label="Test prompt"]')!;
+    input.value = '继续处理媒体文件';
+    input.dispatchEvent(new Event('input'));
+    panel.expanded.value = true;
+    await nextTick();
+
+    expect(panel.target.querySelector('textarea')).toBe(input);
+    expect(el.contains(input)).toBe(false);
+    expect(document.querySelector('.preview-chat-overlay')).toBeNull();
+    expect(input.value).toBe('继续处理媒体文件');
+    panel.target.querySelector<HTMLButtonElement>('button[aria-label="Send test prompt"]')!.click();
+    await nextTick();
+    expect(onSubmit).toHaveBeenCalledExactlyOnceWith({ text: '继续处理媒体文件', attachments: [] });
+
+    mockExperimentalFlags.value = { document_preview: true };
+    await nextTick();
+    panel.target.querySelector<HTMLButtonElement>('button[aria-label="告诉 Kimi 要做什么"]')!.click();
+    await nextTick();
+    expect(panel.target.querySelector('[data-preview-chat-open="true"] textarea')).toBe(input);
+    expect(document.querySelectorAll('textarea[aria-label="Test prompt"]')).toHaveLength(1);
+
+    mockExperimentalFlags.value = { document_preview: false };
+    await nextTick();
+    expect(panel.target.querySelector('textarea')).toBe(input);
+    expect(panel.target.querySelector('[data-preview-chat-open]')).toBeNull();
+    panel.expanded.value = false;
+    await nextTick();
+    expect(el.querySelector('textarea')).toBe(input);
+    expect(input.value).toBe('继续处理媒体文件');
   });
 
   it('shows all loaded conversation history without replacing the chat or composer', async () => {

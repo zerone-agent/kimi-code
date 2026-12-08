@@ -28,6 +28,7 @@ import { MediaPreviewGrants } from '../src/services/auth/mediaPreviewGrants';
 import { registerMediaPreviewGrantRoutes } from '../src/routes/mediaPreviewGrants';
 import { fixedTokenAuth } from './helpers/fixedAuth';
 import { TEST_HOST_IDENTITY } from './helpers/hostIdentity';
+import { HostFileSystem } from '@moonshot-ai/agent-core-v2/os/backends/node-local/hostFsService';
 import {
   HostConnectError,
   SshKapBridge,
@@ -1154,8 +1155,14 @@ describe('host HTTP proxy', () => {
       writeFileSync(file, '0123456789');
       const target = `/api/v1/hosts/example/proxy/api/v1/fs:content?path=${encodeURIComponent(file)}`;
       expect((await app.inject({ method: 'GET', url: target })).statusCode).toBe(401);
+      const reads = vi.spyOn(HostFileSystem.prototype, 'readBytes');
       const issued = await app.inject({ method: 'POST', url: '/api/v1/media-preview-grants', headers: { authorization: `Bearer ${auth.getToken()}` }, payload: { target } });
-      expect(issued.statusCode).toBe(200);
+      try {
+        expect(issued.statusCode).toBe(200);
+        expect(reads.mock.calls.filter(([path]) => path.endsWith('clip.mp4')).map(([, length]) => length)).toEqual([10]);
+      } finally {
+        reads.mockRestore();
+      }
       const grant = issued.json().data as { target: string; mime: string; size: number };
       expect(grant).toMatchObject({ mime: 'video/mp4', size: 10 });
       const response = await app.inject({ method: 'GET', url: `/api/v1${grant.target}`, headers: { range: 'bytes=3-6' } });

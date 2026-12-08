@@ -13,7 +13,7 @@ assert(['--web', '--electron', '--all'].includes(mode), 'Usage: verify-document-
 assert(process.argv.length <= 3, 'Unexpected command arguments');
 const repository = fileURLToPath(new URL('../../../', import.meta.url));
 const fixtures = resolve(repository, 'packages/app-components/test/fixtures/document-preview');
-const names = ['report.docx', 'external-html.docx', 'damaged.docx', 'budget.xlsx', 'slides.pptx', 'report.pdf', 'cmap.pdf', 'encrypted.pdf', 'records.csv'];
+const names = ['report.docx', 'style-escape.docx', 'external-html.docx', 'damaged.docx', 'budget.xlsx', 'slides.pptx', 'report.pdf', 'cmap.pdf', 'encrypted.pdf', 'records.csv'];
 await mkdir(resolve(repository, '.tmp'), { recursive: true });
 const output = await mkdtemp(resolve(repository, '.tmp/document-preview-'));
 const dist = resolve(output, 'dist');
@@ -29,6 +29,7 @@ import { createApp, h, shallowRef } from ${JSON.stringify(fileURLToPath(import.m
 import { createKimiI18n } from ${JSON.stringify(fileURLToPath(import.meta.resolve('@moonshot-ai/app-i18n')))};
 import DocumentPreview from ${JSON.stringify(component)};
 import { selectContentsOf } from ${JSON.stringify(resolve(repository, 'packages/app-core/src/lib/transcriptSelectAll.ts'))};
+import { selectionQuoteAnchor, captureQuoteSource, PANEL_QUOTE_CONTAINER } from ${JSON.stringify(resolve(repository, 'packages/app-client/src/lib/quoteSelection.ts'))};
 const current = shallowRef(null);
 const names = ${JSON.stringify(names)};
 const i18n = createKimiI18n({ locale: 'zh' });
@@ -38,12 +39,16 @@ async function load(name) {
   if (!response.ok) throw new Error('Fixture request failed: ' + response.status);
   current.value = { path: name, blob: await response.blob() };
 }
-const app = createApp({ render: () => h('main', { style: 'height:95vh;display:flex;flex-direction:column' }, [
-  h('nav', names.map(name => h('button', { onClick: () => load(name) }, name))),
+const app = createApp({ render: () => h('main', { class: 'file-preview', style: 'height:95vh;display:flex;flex-direction:column' }, [
+  h('nav', { class: 'preview-host-probe' }, names.map(name => h('button', { onClick: () => load(name) }, name))),
   h('nav', [
     ...['zh', 'en'].map(locale => h('button', { onClick: () => { i18n.global.locale.value = locale; } }, locale)),
     ...['light', 'dark'].map(theme => h('button', { onClick: () => { document.documentElement.dataset.colorScheme = theme; } }, theme)),
     h('button', { onClick: () => selectContentsOf(document.querySelector('[data-panel-content]')) }, 'Select content'),
+    h('button', { onClick: () => {
+      const selection = document.getSelection();
+      document.body.dataset.quote = JSON.stringify({ anchor: selectionQuoteAnchor(selection, PANEL_QUOTE_CONTAINER), source: captureQuoteSource(selection, current.value.path) });
+    } }, 'Capture quote'),
   ]),
   current.value ? h(DocumentPreview, current.value) : null,
 ]) });
@@ -64,14 +69,30 @@ await cp(fixtures, resolve(dist, 'fixtures'), { recursive: true });
 
 async function verifyFormats(page, label) {
   page.setDefaultTimeout(30_000);
-  const body = page.locator('.fp-body[data-panel-content]');
+  const body = page.locator('.document-preview-surface .fp-body[data-panel-content]');
   await page.getByRole('button', { name: 'report.docx', exact: true }).click();
   await expect(body.getByText('样品巡检记录', { exact: true })).toBeVisible();
   await expect(body.getByRole('cell', { name: '已核对', exact: true })).toBeVisible();
   const documentImage = body.locator('img').first();
   await expect(documentImage).toBeVisible();
   await expect(documentImage).toHaveJSProperty('naturalWidth', 240);
+  assert.equal(await page.locator('.ofv-toolbar').evaluate(element => getComputedStyle(element).userSelect), 'none');
+  await page.getByRole('button', { name: 'Select content', exact: true }).click();
+  const documentSelection = await page.evaluate(() => document.getSelection().toString());
+  assert(documentSelection.includes('样品巡检记录') && documentSelection.includes('已核对'));
+  assert(!documentSelection.includes('Select content'), 'DOCX select all must exclude application controls');
+  await page.getByRole('button', { name: 'Capture quote', exact: true }).click();
+  const documentQuote = await page.evaluate(() => JSON.parse(document.body.dataset.quote));
+  assert.equal(documentQuote.anchor?.quote, documentSelection.trim());
+  assert.equal(documentQuote.source, 'report.docx');
   await page.screenshot({ path: resolve(output, `${label}-docx.png`) });
+
+  await page.getByRole('button', { name: 'style-escape.docx', exact: true }).click();
+  await expect(body.getByText('样品巡检记录', { exact: true })).toBeVisible();
+  assert.equal(await page.evaluate(() => document.querySelector('.ofv-docx-style-container')), null, 'Generated DOCX styles must not be attached to the application document');
+  await expect(body.locator('.ofv-docx-style-container')).toHaveCount(1);
+  const escapedStyles = await page.evaluate(() => [document.body, document.querySelector('.preview-host-probe')].map(element => getComputedStyle(element).getPropertyValue('--docx-style-escape').trim()));
+  assert.deepEqual(escapedStyles, ['', ''], 'DOCX styles must not affect the application body or controls');
 
   await page.getByRole('button', { name: 'external-html.docx', exact: true }).click();
   await expect(body.getByText('样品巡检记录', { exact: true })).toBeVisible();

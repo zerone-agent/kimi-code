@@ -1,5 +1,5 @@
 import { isAbsolute } from 'node:path';
-import type { Readable } from 'node:stream';
+import { Readable } from 'node:stream';
 
 import {
   ErrorCodes,
@@ -236,6 +236,7 @@ const fsContentQuerySchema = z.object({
 
 interface FsContentRequest {
   id: string;
+  method?: string;
   query: { path: string; environment_id?: string };
   headers: Record<string, unknown>;
 }
@@ -360,6 +361,10 @@ async function handleFsContent(
     reply.header('etag', etag);
     reply.header('last-modified', new Date(st.mtimeMs ?? 0).toUTCString());
     reply.type(guessMime(abs, isBinary));
+    if (req.method === 'HEAD') {
+      reply.code(200).header('content-length', String(st.size)).send(Readable.from([]));
+      return;
+    }
 
     const log = requestLog(req);
     const onStreamError = (stream: Readable) => (error: unknown) => {

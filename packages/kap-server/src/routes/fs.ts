@@ -700,6 +700,11 @@ export function registerFsRoutes(app: FsRouteHost, core: Scope): void {
       const base = resolved.relative.split('/').at(-1) ?? resolved.relative;
       r.header('content-disposition', buildContentDisposition(base, resolved.mime, 'attachment'));
       r.type(resolved.mime);
+      if ('method' in req && req.method === 'HEAD') {
+        environmentFs.lease.dispose();
+        r.code(200).header('content-length', String(resolved.size)).send(Readable.from([]));
+        return;
+      }
 
       const rangeHeader = pickHeader(headers, 'range');
       const range = parseRangeHeader(rangeHeader, resolved.size);

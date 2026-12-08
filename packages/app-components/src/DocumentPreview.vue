@@ -35,22 +35,41 @@ watch(
     if (host === null) return;
     let active = true;
     let viewer: FileViewer | null = null;
+    const previewKind = getDocumentPreviewKind(path, mime);
+    const boundary = document.createElement('div');
+    boundary.className = 'document-preview-boundary';
+    const isolated = previewKind === 'docx';
+    const renderRoot = isolated ? boundary.attachShadow({ mode: 'open' }) : boundary;
+    if (isolated) {
+      boundary.classList.add('fp-body');
+      boundary.setAttribute('data-panel-content', '');
+      boundary.setAttribute('data-quote-display-lines', '');
+    }
     const surface = document.createElement('div');
     surface.className = 'document-preview-surface';
-    host.replaceChildren(surface);
+    surface.style.cssText = 'height:100%;min-width:0;min-height:0;flex:1';
+    renderRoot.append(surface);
+    host.replaceChildren(boundary);
     loading.value = true;
     failed.value = false;
     onCleanup(() => {
       active = false;
       viewer?.destroy();
-      surface.remove();
+      boundary.remove();
     });
     try {
-      const [{ createViewer, officePlugin, pdfPlugin, imagePlugin, audioPlugin, videoPlugin }] = await Promise.all([
+      const [{ createViewer, officePlugin, pdfPlugin, imagePlugin, audioPlugin, videoPlugin }, styleText] = await Promise.all([
         import('./lib/documentViewer'),
-        import('@open-file-viewer/core/style.css'),
+        isolated
+          ? import('@open-file-viewer/core/style.css?inline').then(module => module.default)
+          : import('@open-file-viewer/core/style.css').then(() => undefined),
       ]);
       if (!active) return;
+      if (styleText !== undefined) {
+        const style = document.createElement('style');
+        style.textContent = `${styleText}\n.ofv-toolbar { user-select: none; }`;
+        renderRoot.prepend(style);
+      }
       const assetRoot = resolveDocumentPreviewAssetRoot(
         import.meta.url,
         new URL(import.meta.env.BASE_URL, document.baseURI),
@@ -64,7 +83,6 @@ watch(
         wasmUrl: new URL('wasm/', assetRoot).href,
         webFallbackScripts: 'never',
       };
-      const previewKind = getDocumentPreviewKind(path, mime);
       const playback = previewKind === 'audio' || previewKind === 'video';
       const visualMedia = playback || previewKind === 'image';
       const source = playback ? mediaUrl : blob ?? mediaUrl;
@@ -192,11 +210,17 @@ watch(
   flex-direction: column;
 }
 .document-preview-container,
+.document-preview-container :deep(.document-preview-boundary),
 .document-preview-container :deep(.document-preview-surface) {
   flex: 1;
   min-width: 0;
   min-height: 0;
   height: 100%;
+}
+.document-preview-container {
+  contain: layout paint;
+  isolation: isolate;
+  overflow: hidden;
 }
 .document-preview-container :deep(.fp-body) {
   min-width: 0;

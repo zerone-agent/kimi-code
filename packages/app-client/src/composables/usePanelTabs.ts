@@ -922,12 +922,18 @@ export function usePanelTabs({ client, fileRoot, sideWidth, t, locale, onTabRemo
     } satisfies TurnDiffTabPayload);
   }
 
-  function openFilePreview(target: FileTabPayload): void {
+  function openFilePreview(target: FileTabPayload, options?: { replaceTabId?: string }): void {
     const pathKey = (path: string): string => workspaceRootKey(fileRoot?.value ? resolveLocalPath(fileRoot.value, path) : path);
     const key = pathKey(target.path);
     const existing = panelTabs.value.find(tab => tab.type === 'file' && pathKey((tab.payload as FileTabPayload).path) === key);
     if (existing !== undefined) {
       openTab('file', { ...target, path: (existing.payload as FileTabPayload).path });
+      return;
+    }
+    const replace = panelTabs.value.find(tab => tab.id === options?.replaceTabId && tab.type === 'file');
+    if (replace !== undefined) {
+      updateTabPayload(replace.id, { ...target });
+      activateTab(replace.id);
       return;
     }
     openTab('file', { ...target });

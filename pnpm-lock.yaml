@@ -15,6 +15,9 @@ overrides:
   shiki@^4.3.0: 4.3.1
 
 patchedDependencies:
+  '@open-file-viewer/core@1.0.0':
+    hash: 6c60d731d5d8662e8864b16d9167dcd41099fd305a712ea6fdc07245afaebd27
+    path: patches/@open-file-viewer__core@1.0.0.patch
   markstream-vue@2.0.19:
     hash: e379fa73cafd4b419eba05e1f2666d9749b11ca264bb8384635b219c60356a1d
     path: patches/markstream-vue@2.0.19.patch
@@ -934,7 +937,7 @@ importers:
         version: link:../app-ui
       '@open-file-viewer/core':
         specifier: 1.0.0
-        version: 1.0.0(@napi-rs/canvas@1.2.1)(lodash-es@4.18.1)(pdfjs-dist@6.5.438)
+        version: 1.0.0(patch_hash=6c60d731d5d8662e8864b16d9167dcd41099fd305a712ea6fdc07245afaebd27)(@napi-rs/canvas@1.2.1)(lodash-es@4.18.1)(pdfjs-dist@6.5.438)
       '@rive-app/canvas':
         specifier: 2.38.5
         version: 2.38.5
@@ -14482,7 +14485,7 @@ snapshots:
 
   '@open-draft/until@2.1.0': {}
 
-  '@open-file-viewer/core@1.0.0(@napi-rs/canvas@1.2.1)(lodash-es@4.18.1)(pdfjs-dist@6.5.438)':
+  '@open-file-viewer/core@1.0.0(patch_hash=6c60d731d5d8662e8864b16d9167dcd41099fd305a712ea6fdc07245afaebd27)(@napi-rs/canvas@1.2.1)(lodash-es@4.18.1)(pdfjs-dist@6.5.438)':
     dependencies:
       '@aiden0z/pptx-renderer': 1.4.0(pdfjs-dist@6.5.438)
       '@kenjiuno/msgreader': 1.29.0

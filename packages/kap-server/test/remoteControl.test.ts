@@ -39,6 +39,7 @@ import { type RunningServer, startServer } from '../src/start';
 import { authedFetch } from './helpers/auth';
 import { fixedTokenAuth } from './helpers/fixedAuth';
 import { TEST_HOST_IDENTITY } from './helpers/hostIdentity';
+import { HostFileSystem } from '@moonshot-ai/agent-core-v2/os/backends/node-local/hostFsService';
 
 interface Envelope<T> {
   code: number;
@@ -983,8 +984,14 @@ describe.each([
         `/api/v1/sessions/${session.data.id}/fs/clip.mp4:download?allow_external_symlinks=true`,
       ]) {
         const body = JSON.stringify({ target });
+        const reads = vi.spyOn(HostFileSystem.prototype, 'readBytes');
         const issued = await relay.forward(`POST /api/v1/media-preview-grants HTTP/1.1\r\nHost: relay.test\r\nContent-Type: application/json\r\nContent-Length: ${Buffer.byteLength(body)}\r\n\r\n${body}`);
-        expect(issued).toMatch(/^HTTP\/1\.1 200 /);
+        try {
+          expect(issued).toMatch(/^HTTP\/1\.1 200 /);
+          expect(reads.mock.calls.filter(([path]) => path.endsWith('clip.mp4')).map(([, length]) => length)).toEqual([10]);
+        } finally {
+          reads.mockRestore();
+        }
         const grant = JSON.parse(issued.slice(issued.indexOf('\r\n\r\n') + 4)).data as { target: string; size: number; mime: string };
         expect(grant).toMatchObject({ size: 10, mime: 'video/mp4' });
         const streamed = await relay.forward(`GET /api/v1${grant.target} HTTP/1.1\r\nHost: relay.test\r\nRange: bytes=3-6\r\n\r\n`);

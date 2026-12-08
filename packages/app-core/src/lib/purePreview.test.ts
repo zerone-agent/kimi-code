@@ -80,10 +80,10 @@ describe('isPurePreviewFile', () => {
     expect(isPurePreviewFile('/work/spec.PDF', '')).toBe(true);
   });
 
-  it('keeps expanded media playback separate from the text composer', () => {
-    expect(isPurePreviewFile('/work/recording.mp3', 'application/octet-stream')).toBe(true);
-    expect(isPurePreviewFile('/work/clip.mp4', 'video/mp4')).toBe(true);
-    expect(isPurePreviewFile('/work/recording', 'audio/wav')).toBe(true);
+  it('keeps legacy media previews eligible for the text composer', () => {
+    expect(isPurePreviewFile('/work/recording.mp3', 'application/octet-stream')).toBe(false);
+    expect(isPurePreviewFile('/work/clip.mp4', 'video/mp4')).toBe(false);
+    expect(isPurePreviewFile('/work/recording', 'audio/wav')).toBe(false);
   });
 
   it('rejects non-image mime for image-looking extensions and text files', () => {

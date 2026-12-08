@@ -108,7 +108,11 @@ export function filePreviewPanelProps(tab: PanelTab, ctx: FilePanelAdapterCtx) {
       selectedPath: filePreview.previewAbsolutePath.value === null ? null : pathRelativeTo(filePreview.previewAbsolutePath.value, root),
       onSelectRoot: (nextRoot: string) =>
         filesStore().selectFileTreeRoot(workspaceId, roots, nextRoot, panelRoot),
-      onSelectFile: (path: string) => ctx.openFile({ path: resolveLocalPath(root, path) }),
+      onSelectFile: (path: string) => {
+        const target = { path: resolveLocalPath(root, path) };
+        if (client.experimentalFlags?.value['document_preview'] === true) ctx.openFile(target);
+        else panel.openFilePreview(target, { replaceTabId: tab.id });
+      },
     },
   };
 }

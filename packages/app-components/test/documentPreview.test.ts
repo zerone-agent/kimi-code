@@ -113,6 +113,10 @@ afterEach(async () => {
   vi.restoreAllMocks();
 });
 
+function previewText(): string {
+  return `${host.textContent ?? ''}${host.querySelector('.document-preview-boundary')?.shadowRoot?.textContent ?? ''}`;
+}
+
 function mount(options: {
   file: FileData;
   documentBlob?: Blob;
@@ -156,8 +160,8 @@ describe('unified document preview', () => {
       documentPreviewEnabled: true,
     });
 
-    expect(host.textContent).toContain('# Proposed plan');
-    expect(host.textContent).not.toContain('Unable to preview');
+    expect(previewText()).toContain('# Proposed plan');
+    expect(previewText()).not.toContain('Unable to preview');
     expect(runtime.mounts).toHaveLength(0);
   });
 
@@ -166,9 +170,9 @@ describe('unified document preview', () => {
     const openNative = vi.fn(async () => true);
     const downloadFile = vi.fn(async () => new Blob(['remote document']));
     mount({ file: documentFile('/remote/report.pdf'), documentBlob: new Blob(['pdf']), documentPreviewEnabled: true, openNative, downloadFile });
-    await vi.waitFor(() => expect(host.textContent).toContain('Rendered report.pdf'));
+    await vi.waitFor(() => expect(previewText()).toContain('Rendered report.pdf'));
 
-    expect(host.textContent).not.toContain('Open in default app');
+    expect(previewText()).not.toContain('Open in default app');
     expect(host.querySelector('button[aria-label="Download"]')).not.toBeNull();
     expect(openNative).not.toHaveBeenCalled();
   });
@@ -178,7 +182,7 @@ describe('unified document preview', () => {
     const blob = new Blob(['doc']);
     mount({ file: documentFile('report.docx'), documentBlob: blob, documentPreviewEnabled: true, openNative });
 
-    await vi.waitFor(() => expect(host.textContent).toContain('Rendered report.docx'));
+    await vi.waitFor(() => expect(previewText()).toContain('Rendered report.docx'));
     expect(runtime.mounts[0]!.file).toBe(blob);
     expect(runtime.mounts[0]!.toolbar).toMatchObject({ search: false, print: false });
     const button = [...host.querySelectorAll('button')].find((el) => el.textContent?.includes('Open in default app'));
@@ -209,7 +213,7 @@ describe('unified document preview', () => {
     expect(within(host).getByRole('tab', { name: 'Actual' })).toBeTruthy();
     props.file = documentFile('recording.mp3');
     await nextTick();
-    expect(host.textContent).toContain("Can't preview this file");
+    expect(previewText()).toContain("Can't preview this file");
     expect(runtime.mounts).toHaveLength(0);
   });
 
@@ -276,31 +280,31 @@ describe('unified document preview', () => {
 
     expect(within(host).getByRole('alert').textContent).toContain(message);
     expect(within(host).getByRole('button', { name: 'Download' })).toBeTruthy();
-    expect(host.textContent).not.toContain('PLUGIN_FALLBACK_DOWNLOAD');
+    expect(previewText()).not.toContain('PLUGIN_FALLBACK_DOWNLOAD');
     expect(host.querySelector('a[href="https://example.test/unauthenticated-download"]')).toBeNull();
   });
 
   it('switches renderers and destroys the document instance when the flag changes', async () => {
     const props = mount({ file: documentFile('report.xlsx'), documentBlob: new Blob(['sheet']), documentPreviewEnabled: true });
-    await vi.waitFor(() => expect(host.textContent).toContain('Rendered report.xlsx'));
+    await vi.waitFor(() => expect(previewText()).toContain('Rendered report.xlsx'));
     const instance = runtime.mounts[0]!;
 
     props.documentPreviewEnabled = false;
     await nextTick();
 
     expect(instance.destroy).toHaveBeenCalledOnce();
-    expect(host.textContent).toContain("Can't preview this file");
+    expect(previewText()).toContain("Can't preview this file");
   });
 
   it('cleans up each preview and ignores callbacks from the previous file', async () => {
     runtime.deferredLoads = true;
     const props = mount({ file: documentFile('old.docx'), documentBlob: new Blob(['old']), documentPreviewEnabled: true });
-    await vi.waitFor(() => expect(host.textContent).toContain('Rendered old.docx'));
+    await vi.waitFor(() => expect(previewText()).toContain('Rendered old.docx'));
     const previous = runtime.mounts[0]!;
 
     props.file = documentFile('current.pdf');
     props.documentBlob = new Blob(['current']);
-    await vi.waitFor(() => expect(host.textContent).toContain('Rendered current.pdf'));
+    await vi.waitFor(() => expect(previewText()).toContain('Rendered current.pdf'));
     const current = runtime.mounts[1]!;
     expect(previous.destroy).toHaveBeenCalledOnce();
 
@@ -310,12 +314,12 @@ describe('unified document preview', () => {
 
     expect(within(host).getByRole('status', { name: 'Loading…' })).toBeTruthy();
     expect(within(host).queryByRole('alert')).toBeNull();
-    expect(host.textContent).not.toContain('Rendered old.docx');
+    expect(previewText()).not.toContain('Rendered old.docx');
 
     current.load();
     await nextTick();
     expect(within(host).queryByRole('status', { name: 'Loading…' })).toBeNull();
-    expect(host.textContent).toContain('Rendered current.pdf');
+    expect(previewText()).toContain('Rendered current.pdf');
 
     app?.unmount();
     app = null;
@@ -352,7 +356,7 @@ describe('unified document preview', () => {
 
     props.file = documentFile('reports/second.docx');
     props.documentBlob = new Blob(['another preview']);
-    await vi.waitFor(() => expect(host.textContent).toContain('Rendered second.docx'));
+    await vi.waitFor(() => expect(previewText()).toContain('Rendered second.docx'));
     download.resolve(original);
 
     await vi.waitFor(() => expect(saved).toEqual([{ filename: 'first.docx', url: blobUrl }]));
@@ -378,12 +382,12 @@ describe('unified document preview', () => {
       title: 'Unable to download this file',
     }));
     expect(button.disabled).toBe(false);
-    expect(host.textContent).toContain('report.docx');
+    expect(previewText()).toContain('report.docx');
   });
 
   it('keeps viewer controls outside the file selection and quote boundary', async () => {
     mount({ file: documentFile('slides.pptx'), documentBlob: new Blob(['slides']), documentPreviewEnabled: true });
-    await vi.waitFor(() => expect(host.textContent).toContain('Rendered slides.pptx'));
+    await vi.waitFor(() => expect(previewText()).toContain('Rendered slides.pptx'));
 
     const body = host.querySelector('.fp-body[data-panel-content]');
     expect(body?.textContent).toBe('Rendered slides.pptx');
@@ -394,7 +398,7 @@ describe('unified document preview', () => {
   it('opens a complete CSV in the table preview and can switch to the physical source lines', async () => {
     mount({ file: csvFile(), documentBlob: new Blob([csvContent]), documentPreviewEnabled: true });
     const panel = within(host);
-    await vi.waitFor(() => expect(host.textContent).toContain('Rendered records.csv'));
+    await vi.waitFor(() => expect(previewText()).toContain('Rendered records.csv'));
     expect(panel.getByRole('tab', { name: 'Preview' }).getAttribute('aria-selected')).toBe('true');
     expect(host.querySelector('[data-line]')).toBeNull();
 
@@ -403,7 +407,7 @@ describe('unified document preview', () => {
 
     expect(panel.getByRole('tab', { name: 'Source' }).getAttribute('aria-selected')).toBe('true');
     expect(textOf(host.querySelector('[data-line="3"]'))).toContain('second"');
-    expect(host.textContent).not.toContain('Rendered records.csv');
+    expect(previewText()).not.toContain('Rendered records.csv');
   });
 
   it.each([
@@ -418,7 +422,7 @@ describe('unified document preview', () => {
     await nextTick();
 
     const panel = within(host);
-    expect(host.textContent).toContain(notice);
+    expect(previewText()).toContain(notice);
     expect(textOf(host.querySelector('[data-line="3"]'))).toContain('second"');
     expect(panel.queryByRole('tab', { name: 'Preview' })).toBeNull();
     expect(panel.getByRole('button', { name: 'Download' })).toBeTruthy();
@@ -441,12 +445,12 @@ describe('unified document preview', () => {
 
   it('shows a refresh failure without replacing the previous preview', async () => {
     const props = mount({ file: documentFile('report.docx'), documentBlob: new Blob(['doc']), documentPreviewEnabled: true });
-    await vi.waitFor(() => expect(host.textContent).toContain('Rendered report.docx'));
+    await vi.waitFor(() => expect(previewText()).toContain('Rendered report.docx'));
     props.refreshError = 'The remote file is unavailable';
     await nextTick();
 
-    expect(host.textContent).toContain('The remote file is unavailable');
-    expect(host.textContent).toContain('Rendered report.docx');
+    expect(previewText()).toContain('The remote file is unavailable');
+    expect(previewText()).toContain('Rendered report.docx');
   });
 
   it('surfaces a parser failure without requiring a native bridge', async () => {
@@ -455,7 +459,7 @@ describe('unified document preview', () => {
     runtime.mounts[0]!.fail(new Error('Invalid document'));
     await nextTick();
 
-    expect(host.textContent).toContain('Unable to preview this document');
-    expect(host.textContent).not.toContain('Open in default app');
+    expect(previewText()).toContain('Unable to preview this document');
+    expect(previewText()).not.toContain('Open in default app');
   });
 });

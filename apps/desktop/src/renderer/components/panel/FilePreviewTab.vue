@@ -47,16 +47,9 @@ watch(filePreview.previewTarget, target => {
 watch(filePreview.previewFile, file => emit('fileChange', file), { immediate: true });
 let loadedPayload: FilePreviewRequest | undefined;
 watch(() => [props.active, props.tab.payload as FilePreviewRequest | undefined] as const, ([active, payload]) => {
-  if (!active || payload === undefined) return;
-  if (loadedPayload?.path === payload.path && loadedPayload.content === payload.content && loadedPayload.urlSuffix === payload.urlSuffix) {
-    loadedPayload = payload;
-    if (filePreview.previewTarget.value !== null) {
-      filePreview.previewTarget.value = { ...filePreview.previewTarget.value, line: payload.line, assumed: payload.assumed };
-    }
-    return;
-  }
+  if (!active || payload === undefined || loadedPayload === payload) return;
   loadedPayload = payload;
-  void filePreview.openFilePreview(payload);
+  void filePreview.openFilePreview(payload, { preserveCurrent: true });
 }, { immediate: true });
 const binding = computed(() => filePreviewPanelProps(props.tab, {
   panel: props.panel,

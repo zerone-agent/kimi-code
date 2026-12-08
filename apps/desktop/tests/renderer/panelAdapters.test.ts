@@ -148,6 +148,17 @@ describe('desktop document preview panel adapter', () => {
     expect(previewProps(tab, ctx).documentPreviewEnabled).toBe(false);
   });
 
+  it.each([true, false, undefined])('only preserves new file-tree tabs for an enabled host flag: %s', (enabled) => {
+    const { tab, ctx, panel } = makeCtx();
+    ctx.client.experimentalFlags = ref<Record<string, boolean>>(enabled === undefined ? {} : { document_preview: enabled });
+
+    treeProps(tab, ctx).onSelectFile('next.txt');
+
+    const target = { path: '/a/next.txt' };
+    expect(vi.mocked(ctx.openFile).mock.calls).toEqual(enabled === true ? [[target]] : []);
+    expect(panel.openFilePreview.mock.calls).toEqual(enabled === true ? [] : [[target, { replaceTabId: tab.id }]]);
+  });
+
   it('passes the preview blob, refresh failure and original download action to the file panel', async () => {
     const { tab, ctx, filePreview } = makeCtx();
     const blob = new Blob(['preview contents']);
@@ -187,7 +198,7 @@ describe('desktop file preview panel adapter workspace roots', () => {
     expect(treeProps(tab, ctx).root).toBe('/a');
 
     treeProps(tab, ctx).onSelectFile('/a/next.ts');
-    expect(ctx.openFile).toHaveBeenCalledWith({ path: '/a/next.ts' });
+    expect(panel.openFilePreview).toHaveBeenCalledWith({ path: '/a/next.ts' }, { replaceTabId: tab.id });
     expect(panel.updateTabPayload).not.toHaveBeenCalled();
   });
 

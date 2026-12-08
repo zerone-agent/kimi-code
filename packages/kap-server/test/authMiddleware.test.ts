@@ -3,6 +3,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { HostFileSystem } from '@moonshot-ai/agent-core-v2/os/backends/node-local/hostFsService';
+import { FS_BINARY_SAMPLE_BYTES } from '@moonshot-ai/agent-core-v2/_base/utils/fileMeta';
 
 import { type RunningServer, startServer } from '../src/start';
 import { MEDIA_PREVIEW_CHUNK_BYTES, MEDIA_PREVIEW_GRANT_TTL_MS } from '../src/services/auth/mediaPreviewGrants';
@@ -106,6 +108,31 @@ describe('server-v2 /api/v1 bearer auth', () => {
     expect((await server!.app.inject({ method: 'POST', url: '/api/v1/media-preview-grants/revoke', payload: { token: grant.token } })).statusCode).toBe(401);
     expect((await server!.app.inject({ method: 'POST', url: '/api/v1/media-preview-grants/revoke', headers, payload: { token: grant.token } })).statusCode).toBe(200);
     expect((await server!.app.inject({ method: 'GET', url })).statusCode).toBe(401);
+  });
+
+  it.each(['host', 'session'])('creates a %s media grant without reading the file beyond its MIME sample', async (source) => {
+    const name = `grant-budget-${source}.mp4`;
+    const path = join(home!, name);
+    const size = 12 * 1024 * 1024;
+    await writeFile(path, Buffer.alloc(size));
+    const headers = { authorization: `Bearer ${server!.authTokenService.getToken()}` };
+    const session = await server!.app.inject({ method: 'POST', url: '/api/v1/sessions', headers, payload: { metadata: { cwd: home } } });
+    const sessionId = session.json().data.id as string;
+    const target = source === 'host'
+      ? `/api/v1/fs:content?path=${encodeURIComponent(path)}`
+      : `/api/v1/sessions/${sessionId}/fs/${name}:download`;
+    const reads = vi.spyOn(HostFileSystem.prototype, 'readBytes');
+    try {
+      const created = await server!.app.inject({ method: 'POST', url: '/api/v1/media-preview-grants', headers, payload: { target } });
+      expect(created.statusCode).toBe(200);
+      expect(created.json().data).toMatchObject({ size, mime: 'video/mp4' });
+      const mediaReads = reads.mock.calls.filter(([file]) => file.endsWith(name));
+      expect(mediaReads.map(([, length, offset]) => ({ length, offset: offset ?? 0 }))).toEqual([
+        { length: FS_BINARY_SAMPLE_BYTES, offset: 0 },
+      ]);
+    } finally {
+      reads.mockRestore();
+    }
   });
 
   it('keeps the session download permission boundary and rejects expired media grants', async () => {

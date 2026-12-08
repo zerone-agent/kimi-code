@@ -58,6 +58,9 @@ vi.mock('@moonshot-ai/app-components', async (importOriginal) => {
     setup(props: { preview: FilePreviewPanelPreview; tree: FilePreviewPanelTree }) {
       const page = ref(1);
       return () => h('div', { class: 'test-file-preview', 'data-path': props.preview.file?.path, 'data-active': props.preview.active, 'data-line': props.preview.line }, [
+        h('div', { class: 'file-content' }, props.preview.file?.content ?? ''),
+        h('div', { class: 'refresh-error' }, props.preview.refreshError ?? ''),
+        h('button', { class: 'reopen-file', onClick: () => props.tree.onSelectFile(props.tree.selectedPath!) }, 'reopen'),
         h('button', { class: 'next-page', onClick: () => { page.value += 1; } }, String(page.value)),
         h('button', { class: 'next-file', onClick: () => props.tree.onSelectFile('second.mp4') }, 'second.mp4'),
         h('button', { class: 'first-file', onClick: () => props.tree.onSelectFile('first.mp4') }, 'first.mp4'),
@@ -298,6 +301,7 @@ describe('session switch panel transitions', () => {
     panel.openFilePreview({ path: '/repo/first.mp4' });
     await vi.waitFor(() => expect(host.querySelector('[data-path="first.mp4"]')).not.toBeNull());
     const first = host.querySelector<HTMLElement>('[data-path="first.mp4"]')!;
+    const firstTabId = panel.activeTabId.value!;
     first.querySelector<HTMLButtonElement>('.next-page')!.click();
     first.querySelector<HTMLButtonElement>('.next-file')!.click();
     await vi.waitFor(() => expect(host.querySelector('[data-path="second.mp4"]')).not.toBeNull());
@@ -306,21 +310,18 @@ describe('session switch panel transitions', () => {
     expect(panel.panelTabs.value.map(tab => tab.title)).toEqual(['first.mp4', 'second.mp4']);
     expect(first.style.display).toBe('none');
     expect(first.dataset.active).toBe('false');
-    second.querySelector<HTMLButtonElement>('.first-file')!.click();
-    await nextTick();
-    panel.openFilePreview({ path: 'first.mp4', line: 7 });
+    panel.activateTab(firstTabId);
     await nextTick();
 
     expect(host.querySelector('[data-path="first.mp4"]')).toBe(first);
     expect(first.querySelector('.next-page')?.textContent).toBe('2');
     expect(first.dataset.active).toBe('true');
-    expect(first.dataset.line).toBe('7');
     const client = mocks.client as ReturnType<typeof createMockClient>;
     expect(client.createWorkspaceFileMediaSource).toHaveBeenCalledTimes(2);
     const firstSource = await client.createWorkspaceFileMediaSource.mock.results[0]!.value;
     expect(firstSource.release).not.toHaveBeenCalled();
     first.querySelector<HTMLButtonElement>('.open-external')!.click();
-    expect(client.openWorkspaceFile).toHaveBeenCalledWith('first.mp4', 7);
+    expect(client.openWorkspaceFile).toHaveBeenCalledWith('first.mp4', undefined);
     expect(panel.panelTabs.value).toHaveLength(2);
     first.querySelector<HTMLButtonElement>('.close-file')!.click();
     await nextTick();
@@ -328,6 +329,53 @@ describe('session switch panel transitions', () => {
     expect(host.querySelector('[data-path="first.mp4"]')).toBeNull();
     expect(second.dataset.active).toBe('true');
     expect(firstSource.release).toHaveBeenCalledOnce();
+  });
+
+  it.each([true, false])('only keeps new file-tree tabs when document preview is enabled: %s', async (enabled) => {
+    workspacesStore().workspaces = [{ id: 'ws-1', root: '/repo', name: 'repo', kind: 'managed', additionalDirs: [], sessionCount: 1 }];
+    workspacesStore().storedActiveWorkspaceId = 'ws-1';
+    const client = mocks.client as ReturnType<typeof createMockClient>;
+    client.experimentalFlags.value.document_preview = enabled;
+    client.readFileContent.mockImplementation(async (path: string) => ({ path, content: path, encoding: 'utf-8', mime: 'text/plain', isBinary: false, size: path.length }));
+    const { panel, host } = mountShell({ withPanelTabs: true });
+    panel.openFilePreview({ path: 'notes.txt' });
+    await vi.waitFor(() => expect(host.querySelector('[data-path="notes.txt"]')).not.toBeNull());
+    const tabId = panel.activeTabId.value!;
+
+    host.querySelector<HTMLButtonElement>('.next-file')!.click();
+    await vi.waitFor(() => expect(host.querySelector('[data-path="second.mp4"]')).not.toBeNull());
+    expect(panel.panelTabs.value.map(tab => tab.title)).toEqual(enabled ? ['notes.txt', 'second.mp4'] : ['second.mp4']);
+    expect(panel.activeTabId.value === tabId).toBe(!enabled);
+  });
+
+  it.each([true, false])('rereads externally changed files when reopening the same path with document preview %s', async (enabled) => {
+    workspacesStore().workspaces = [{ id: 'ws-1', root: '/repo', name: 'repo', kind: 'managed', additionalDirs: [], sessionCount: 1 }];
+    workspacesStore().storedActiveWorkspaceId = 'ws-1';
+    const client = mocks.client as ReturnType<typeof createMockClient>;
+    client.experimentalFlags.value.document_preview = enabled;
+    const file = { path: 'notes.txt', content: 'before external edit', encoding: 'utf-8', mime: 'text/plain', isBinary: false, size: 20 };
+    client.readFileContent.mockResolvedValue(file);
+    const { panel, host } = mountShell({ withPanelTabs: true });
+    panel.openFilePreview({ path: 'notes.txt' });
+    await vi.waitFor(() => expect(host.querySelector('.file-content')?.textContent).toBe('before external edit'));
+    const preview = host.querySelector<HTMLElement>('.test-file-preview')!;
+    const tabId = panel.activeTabId.value!;
+
+    client.readFileContent.mockResolvedValue({ ...file, content: 'after external edit' });
+    preview.querySelector<HTMLButtonElement>('.reopen-file')!.click();
+    await vi.waitFor(() => expect(preview.querySelector('.file-content')?.textContent).toBe('after external edit'));
+    expect(panel.activeTabId.value).toBe(tabId);
+    expect(panel.panelTabs.value).toHaveLength(1);
+    expect(host.querySelector('.test-file-preview')).toBe(preview);
+
+    client.readFileContent.mockRejectedValue(new Error('temporarily unavailable'));
+    panel.openFilePreview({ path: '/repo/notes.txt', line: 7 });
+    await vi.waitFor(() => expect(preview.querySelector('.refresh-error')?.textContent).toBe('temporarily unavailable'));
+    expect(preview.querySelector('.file-content')?.textContent).toBe('after external edit');
+    expect(preview.dataset.line).toBe('7');
+    preview.querySelector<HTMLButtonElement>('.open-external')!.click();
+    expect(client.openWorkspaceFile).toHaveBeenCalledWith('notes.txt', 7);
+    expect(client.readFileContent).toHaveBeenCalledTimes(3);
   });
 
   it('settles session info immediately across session switches while keeping same-session slide transitions', async () => {
