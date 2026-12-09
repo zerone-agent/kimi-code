@@ -2,11 +2,25 @@ import { z } from 'zod';
 
 import { Event2 } from '#/app/event/event2';
 
-const queued = z.object({
+const intent = z.object({
   executionId: z.string(), taskId: z.string(), idempotencyKey: z.string(), promptId: z.string(),
-  trigger: z.enum(['manual', 'scheduled']), requestedAt: z.number(), scheduledAt: z.number().optional(),
-  occurrenceEnd: z.number().optional(), coalescedCount: z.number().int().positive().optional(),
+  requestedAt: z.number(),
 });
+
+const queued = z.discriminatedUnion('trigger', [
+  intent.extend({
+    trigger: z.literal('manual'),
+    scheduledAt: z.never().optional(), occurrenceEnd: z.never().optional(), coalescedCount: z.never().optional(),
+  }),
+  intent.extend({
+    trigger: z.literal('scheduled'),
+    scheduledAt: z.number(), occurrenceEnd: z.number(), coalescedCount: z.number().int().positive(),
+  }),
+]).refine((event) => event.trigger === 'manual' || event.occurrenceEnd >= event.scheduledAt, {
+  error: 'Occurrence end must be at or after the scheduled time',
+});
+
+export type CronExecutionIntent = z.infer<typeof queued>;
 
 const handingOff = z.object({ executionId: z.string(), handedOffAt: z.number() });
 

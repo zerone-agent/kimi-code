@@ -4,10 +4,11 @@ import { createCronExecutionState, foldCronExecution } from '#/features/cron/cro
 import type { WireRecord } from '#/wire/record';
 
 const add = { type: 'cron.add', task: { id: 'task', cron: '* * * * *', prompt: 'hello', createdAt: 1, recurring: false } };
-const queued = {
-  type: 'cron.execution_queued', taskId: 'task', executionId: 'execution', trigger: 'scheduled',
-  requestedAt: 2, scheduledAt: 2, promptId: 'prompt', idempotencyKey: 'occurrence',
+const intent = {
+  type: 'cron.execution_queued', taskId: 'task', executionId: 'execution',
+  requestedAt: 2, promptId: 'prompt', idempotencyKey: 'occurrence',
 };
+const queued = { ...intent, trigger: 'scheduled', scheduledAt: 2, occurrenceEnd: 2, coalescedCount: 1 };
 const fold = (...records: WireRecord[]) => records.reduce(foldCronExecution, createCronExecutionState());
 
 describe('cron execution history', () => {
@@ -16,13 +17,25 @@ describe('cron execution history', () => {
       .tasks.get('task')?.planState).toBe('one_shot_fired');
   });
 
+  it('rejects occurrence fields on manual executions', () => {
+    for (const fields of [{ scheduledAt: 2 }, { occurrenceEnd: 2 }, { coalescedCount: 1 }]) {
+      expect(() => fold(add, { ...intent, trigger: 'manual', ...fields })).toThrow();
+    }
+  });
+
+  it('requires the entire covered range and count on scheduled executions', () => {
+    for (const field of ['scheduledAt', 'occurrenceEnd', 'coalescedCount'] as const) {
+      expect(() => fold(add, { ...queued, [field]: undefined })).toThrow();
+    }
+  });
+
   it('deduplicates an occurrence', () => {
     expect(fold(add, queued, { ...queued, executionId: 'duplicate' }).executions.size).toBe(1);
   });
 
   it('cancels only queued scheduled work in the same deletion', () => {
     const prior = fold(add, queued,
-      { ...queued, executionId: 'manual', trigger: 'manual' },
+      { ...intent, executionId: 'manual', trigger: 'manual' },
       { ...queued, executionId: 'started', idempotencyKey: 'later' },
       { type: 'cron.execution_handing_off', executionId: 'started', handedOffAt: 3 });
     const next = foldCronExecution(prior, { type: 'cron.delete', ids: ['task'], reason: 'cancelled', endedAt: 4 });
