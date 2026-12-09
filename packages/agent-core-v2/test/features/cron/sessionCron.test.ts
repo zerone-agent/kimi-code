@@ -291,3 +291,81 @@ it('does not repeat an already recorded occurrence after disabling the flag', as
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+it('continues a recorded queued occurrence after disabling the flag', async () => {
+  const t = 1800000000000;
+  const p = new InMemoryWireRecordPersistence([
+    { type: 'cron.add', task: { id: 'task', cron: '* * * * *', prompt: 'report', createdAt: t } },
+    {
+      type: 'cron.execution_queued',
+      executionId: 'execution',
+      taskId: 'task',
+      trigger: 'scheduled',
+      requestedAt: t + 60000,
+      scheduledAt: t + 60000,
+      occurrenceEnd: t + 60000,
+      coalescedCount: 1,
+      promptId: 'prompt',
+      idempotencyKey: String(t + 60000),
+    },
+  ]);
+  const ctx = await bootCronContext({ persistence: p });
+  const root = mkdtempSync(join(tmpdir(), 'review-known-'));
+  const file = join(root, 'clock');
+  writeFileSync(file, String(t + 120000));
+  ctx.kimiConfig = { ...ctx.kimiConfig, cron: { manualTick: true, noJitter: true, clock: 'file:' + file } };
+  const cron = ctx.get(IAgentCronService);
+  try {
+    await ctx.restorePersisted();
+    await cron.tick();
+    expect(cron.getExecutionState().executions.get('execution')?.state).not.toBe('queued');
+  } finally {
+    await ctx.dispose();
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+it.each(['failed', 'cancelled'])('keeps a competing %s turn uncertain after restore', async (reason) => {
+  const persistence = new InMemoryWireRecordPersistence([
+    { type: 'cron.add', task: { id: 'task', cron: '* * * * *', prompt: 'hello', createdAt: 1 } },
+    { type: 'cron.execution_queued', executionId: 'execution', taskId: 'task', trigger: 'manual',
+      requestedAt: 2, promptId: 'prompt', idempotencyKey: 'request' },
+    { type: 'cron.execution_handing_off', executionId: 'execution', handedOffAt: 3 },
+    { type: 'turn.prompt', agentId: 'main', turnId: 1, promptId: 'prompt', input: [],
+      origin: { kind: 'cron_job', executionId: 'execution', jobId: 'task' } },
+    { type: 'turn.steer', agentId: 'main', turnId: 1, input: [{ type: 'text', text: 'other' }], origin: { kind: 'user' } },
+    { type: 'turn.ended', agentId: 'main', turnId: 1, reason },
+  ]);
+  const ctx = await bootCronContext({ persistence });
+  try {
+    const cron = ctx.get(IAgentCronService);
+    await ctx.restorePersisted();
+    expect(cron.getExecutionState().executions.get('execution')?.state).toBe('needs_review');
+  } finally {
+    await ctx.dispose();
+  }
+});
+
+it.each([
+  ['completed', 'finished'],
+  ['tool_calls', 'needs_review'],
+  ['prompt_only', 'needs_review'],
+])('recovers a continuing turn with stop reason %s as %s', async (stopReason, state) => {
+  const ctx = await bootCronContext({ persistence: new InMemoryWireRecordPersistence([
+    { type: 'cron.add', task: { id: 'task', cron: '* * * * *', prompt: 'hello', createdAt: 1 } },
+    { type: 'cron.execution_queued', executionId: 'execution', taskId: 'task', trigger: 'manual',
+      requestedAt: 2, promptId: 'prompt', idempotencyKey: 'request' },
+    { type: 'cron.execution_handing_off', executionId: 'execution', handedOffAt: 3 },
+    { type: 'turn.prompt', agentId: 'main', turnId: 1, promptId: 'prompt', input: [],
+      origin: { kind: 'cron_job', executionId: 'execution', jobId: 'task' } },
+    { type: 'turn.ended', agentId: 'main', turnId: 1, reason: 'completed', stopReason, continuation: 'turn',
+      modelSteps: [{ step: 1, role: 'step', model: 'example', provider: 'example', isKfc: false }] },
+  ]) });
+  try {
+    const cron = ctx.get(IAgentCronService);
+    await ctx.restorePersisted();
+    expect(cron.getExecutionState().executions.get('execution')?.state).toBe(state);
+  } finally {
+    await ctx.dispose();
+  }
+});

@@ -97,7 +97,6 @@ interface CronEffectState {
   clocks: ClockSources;
   readonly parsedCache: Map<string, ParsedCronExpression>;
   readonly lastSeenAt: Map<string, number>;
-  readonly seededFromStore: Set<string>;
   readonly inFlight: Set<string>;
 }
 
@@ -241,18 +240,8 @@ async function processDue(
     debugLog(runtime, `tick failed to parse cron for task ${task.id}: ${error instanceof Error ? error.message : String(error)}`);
     return;
   }
-  if (
-    !state.seededFromStore.has(task.id) &&
-    task.lastFiredAt !== undefined &&
-    Number.isFinite(task.lastFiredAt) &&
-    task.lastFiredAt <= now &&
-    !state.lastSeenAt.has(task.id)
-  ) {
-    state.lastSeenAt.set(task.id, task.lastFiredAt);
-  }
-  state.seededFromStore.add(task.id);
-  const seen = state.lastSeenAt.get(task.id);
-  const baseFromMs = seen !== undefined && seen > task.createdAt ? seen : task.createdAt;
+  const cursor = task.lastFiredAt !== undefined && task.lastFiredAt <= now ? task.lastFiredAt : task.createdAt;
+  const baseFromMs = Math.max(task.createdAt, cursor, state.lastSeenAt.get(task.id) ?? task.createdAt);
   const nextFireAt = computeJitteredNext(runtime, task, parsed, baseFromMs);
   if (nextFireAt === null || now < nextFireAt) return;
   const ideal = computeNextCronRun(parsed, baseFromMs);
@@ -291,7 +280,6 @@ async function processDue(
   if (task.recurring === false || isStaleAt(runtime, task, firedAt)) {
     const removed = removeTasks(runtime, [task.id], task.recurring === false ? 'one_shot_fired' : 'expired');
     state.lastSeenAt.delete(task.id);
-    state.seededFromStore.delete(task.id);
     if (task.recurring !== false && removed.length > 0) {
       const properties: CronDeletedEvent = { task_id: task.id, agent_id: undefined };
       telemetryOf(runtime).track2(CRON_DELETED, properties);
@@ -337,27 +325,33 @@ async function handOffNext(runtime: AgentActorContext<CronModelState>): Promise<
   };
   const dispatcher = runtime.get(IEventDispatcher);
   const executionId = execution.executionId;
-  await runtime.dispatch(new CronExecutionHandingOff({ executionId, handedOffAt: now }));
-  await dispatcher.flush();
   let turnId: number | undefined;
   let materializedTurn: number | undefined;
   let modelStep = false;
+  let competingNotification = false;
+  let finalAnswer = false;
   let outcome: 'finished' | 'failed' | 'interrupted' | 'needs_review' = 'needs_review';
   const subscription = runtime.get(IEventBus).subscribe(CoreLoopEvent, (envelope) => {
     if (envelope.agentId !== runtime.agent.agentId) return;
     const event = envelope.event;
+    if (event.type === 'prompt.notified' && event.message.attributes?.promptId !== execution.promptId && !modelStep) competingNotification = true;
     if (event.type === 'turn.started' && !event.promptOnly &&
       event.message?.attributes?.promptId === execution.promptId) turnId = event.turnId;
     if (event.type === 'message.appended' && event.message.role === 'user' &&
       event.message.attributes?.promptId === execution.promptId) materializedTurn = event.turnId;
-    if (event.type === 'message.appended' && event.message.role === 'user' && event.turnId === turnId &&
+    if (event.type === 'message.appended' && event.message.role === 'assistant' && event.turnId === turnId) {
+      finalAnswer = event.source === 'llm' && event.message.attributes?.finish?.finishReason === 'completed' && event.message.toolCalls.length === 0 && event.message.content.some((part) => part.type === 'text' && part.text.length > 0);
+    }
+    if (event.type === 'message.appended' && event.source !== 'remind' && event.message.role === 'user' && event.turnId === turnId &&
       event.message.attributes?.promptId !== execution.promptId) turnId = undefined;
     if (event.type === 'llm.requested' && event.turnId === turnId) modelStep = true;
-    if (event.type === 'turn.ended' && event.turnId === turnId && modelStep && event.continuation !== 'turn' && event.continuation !== 'background') {
+    if (event.type === 'turn.ended' && event.turnId === turnId && modelStep && !competingNotification && (event.continuation !== 'turn' || finalAnswer) && event.continuation !== 'background') {
       outcome = event.outcome.type === 'done' ? 'finished' : event.outcome.type === 'failed' ? 'failed' : 'interrupted';
     }
   });
   try {
+    await runtime.dispatch(new CronExecutionHandingOff({ executionId, handedOffAt: now }));
+    await dispatcher.flush();
     const receipt = loop.notify({
       role: 'user', content: [{ type: 'text', text: renderCronFireXml(origin, task.prompt) }],
       attributes: { promptId: execution.promptId, origin: { ...origin } },
@@ -374,6 +368,7 @@ async function handOffNext(runtime: AgentActorContext<CronModelState>): Promise<
     subscription.dispose();
     await runtime.dispatch(new CronExecutionFinished({ executionId, state: 'needs_review', finishedAt: clocksOf(runtime).wallNow() }));
     await dispatcher.flush();
+    runtime.send({ type: 'cron.tick' });
     throw error;
   }
   const finish = async () => {
@@ -409,11 +404,11 @@ async function tickCron(
   const now = state.clocks.wallNow();
   if (runtime.get(IFlagService).enabled(WORKSPACE_TASK_CENTER_FLAG)) {
     for (const task of runtime.getState().tasks.values()) await processDue(runtime, state, task, now);
-    if ([...runtime.getState().ledger.executions.values()].some((entry) => entry.state === 'queued')) {
-      runtime.send({ type: 'cron.tick', command: () => handOffNext(runtime) });
-    }
   } else {
     await Promise.all([...runtime.getState().tasks.values()].map((task) => processDue(runtime, state, task, now)));
+  }
+  if ([...runtime.getState().ledger.executions.values()].some((entry) => entry.state === 'queued')) {
+    runtime.send({ type: 'cron.tick', command: () => handOffNext(runtime) });
   }
 }
 
@@ -440,7 +435,6 @@ const cronEffects = fromCallback(({
     clocks: SYSTEM_CLOCKS,
     parsedCache: new Map(),
     lastSeenAt: new Map(),
-    seededFromStore: new Set(),
     inFlight: new Set(),
   };
   let disposed = false;
@@ -475,7 +469,10 @@ const cronEffects = fromCallback(({
       const competingInput = records.some((record) => record.type === 'turn.steer' &&
         record['agentId'] === input.runtime.agent.agentId && record['turnId'] === turnId);
       const steps = ended?.['modelSteps'];
-      const state = !competingInput && ended?.['continuation'] !== 'turn' && ended?.['continuation'] !== 'background' && Array.isArray(steps) && steps.length > 0 && reason === 'completed' ? 'finished'
+      const continuedWithoutAnswer = ended?.['continuation'] === 'turn' && ended?.['stopReason'] !== 'completed';
+      const attributable = !competingInput && !continuedWithoutAnswer && ended?.['continuation'] !== 'background';
+      const state = !attributable ? 'needs_review'
+        : reason === 'completed' && Array.isArray(steps) && steps.length > 0 ? 'finished'
         : reason === 'failed' ? 'failed' : reason === 'cancelled' ? 'interrupted' : 'needs_review';
       await input.runtime.dispatch(new CronExecutionFinished({
         executionId: execution.executionId, state, finishedAt: clocksOf(input.runtime).wallNow(),
@@ -510,7 +507,7 @@ const cronEffects = fromCallback(({
       () => { event.resolve?.(); },
       (error: unknown) => {
         if (event.reject) event.reject(error);
-        else debugLog(input.runtime, String(error));
+        else if (!disposed) debugLog(input.runtime, String(error));
       },
     );
   });
@@ -521,7 +518,6 @@ const cronEffects = fromCallback(({
     if (signalHandler !== undefined) process.off('SIGUSR1', signalHandler);
     state.inFlight.clear();
     state.lastSeenAt.clear();
-    state.seededFromStore.clear();
     state.parsedCache.clear();
   };
 });
