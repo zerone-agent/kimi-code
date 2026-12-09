@@ -175,6 +175,10 @@ curl -sf "${ORIGIN}/api/v1/sessions/${SID}/agents/main/turns?page_size=5" \
 
 ### Workspace market cards
 
+A host with `capabilities.workspace_task_center` enabled serves scheduled tasks under
+`/api/v1/workspaces/{workspace_id}/scheduled-tasks`. Run and cancel target the original session.
+A successful run request returns the accepted execution ID. Clients can read its state under `/runs`.
+
 A host advertising `capabilities.market_cards` supports the following authenticated routes under
 `/api/v1/workspaces/{workspace_id}/market-cards`. Resolve the workspace on its owning host.
 Creating or refreshing a card requires effective workspace trust. Saved records and committed

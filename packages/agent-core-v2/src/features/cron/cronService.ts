@@ -682,6 +682,12 @@ const cronActorLogic = setup({
   },
 });
 
+export class CronCommandError extends Error {
+  constructor(readonly reason: 'capability_disabled' | 'scheduling_disabled' | 'plan_ended' | 'execution_unresolved', message: string) {
+    super(message);
+  }
+}
+
 export interface IAgentCronService {
   readonly _serviceBrand: undefined;
   requestRun(taskId: string, input: { idempotencyKey: string }): Promise<CronExecution>;
@@ -774,12 +780,12 @@ export class AgentCronService extends AgentActorService<CronModelState> implemen
             resolve(previous);
             return;
           }
-          if (!this.actor.get(IFlagService).enabled(WORKSPACE_TASK_CENTER_FLAG)) throw new Error('Workspace task center is disabled');
-          if (this.isDisabled()) throw new Error('Cron scheduling is disabled');
-          if (!this.getTask(taskId)) throw new Error('Cron schedule is no longer active');
+          if (!this.actor.get(IFlagService).enabled(WORKSPACE_TASK_CENTER_FLAG)) throw new CronCommandError('capability_disabled', 'Workspace task center is disabled');
+          if (this.isDisabled()) throw new CronCommandError('scheduling_disabled', 'Cron scheduling is disabled');
+          if (!this.getTask(taskId)) throw new CronCommandError('plan_ended', 'Cron schedule is no longer active');
           if (!input.idempotencyKey.trim()) throw new Error('An idempotency key is required');
           if ([...ledger.executions.values()].some((entry) => entry.taskId === taskId && (entry.finishedAt === undefined || entry.state === 'needs_review') && entry.state !== 'cancelled')) {
-            throw new Error('A cron execution is unresolved');
+            throw new CronCommandError('execution_unresolved', 'A cron execution is unresolved');
           }
           const executionId = ulid();
           await this.actor.dispatch(new CronExecutionQueued({
@@ -799,7 +805,7 @@ export class AgentCronService extends AgentActorService<CronModelState> implemen
       this.actor.send({
         type: 'cron.tick', resolve, reject,
         command: async () => {
-          if (!this.getTask(taskId)) throw new Error('Cron schedule is no longer active');
+          if (!this.getTask(taskId)) throw new CronCommandError('plan_ended', 'Cron schedule is no longer active');
           await this.actor.dispatch(new CronDelete({ ids: [taskId], reason: 'cancelled', endedAt: this.now() }));
           await this.actor.get(IEventDispatcher).flush();
         },

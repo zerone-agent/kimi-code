@@ -19,7 +19,7 @@ import { IMarketCardService } from '#/app/marketCards/marketCardService';
 import { ISessionContext } from '#/session/sessionContext/sessionContext';
 import { IEventDispatcher } from '#/state/eventDispatcher';
 import type { WireRecord } from '#/wire/record';
-import type { CronExecution, CronFailureKind, CronResultRef } from './cronExecution';
+import { cronFailureMessages, type CronExecution, type CronFailureKind, type CronResultRef } from './cronExecution';
 import { CronExecutionFinished, CronExecutionObserved } from './cronExecutionOps';
 import type { CronModelState } from './cronOps';
 
@@ -362,11 +362,7 @@ export class CronExecutionObserver {
   private async finish(executionId: string, outcome: Terminal): Promise<void> {
     this.release(executionId);
     if (this.disposed || this.runtime.getState().ledger.executions.get(executionId)?.finishedAt !== undefined) return;
-    const messages = {
-      permission: 'Permission denied.', quota: 'Provider quota exhausted.',
-      rate_limit: 'Provider rate limit reached.', other: 'Execution failed.',
-    };
-    const error = outcome.error ?? (outcome.failureKind ? messages[outcome.failureKind] : undefined);
+    const error = outcome.error ?? (outcome.failureKind ? cronFailureMessages[outcome.failureKind] : undefined);
     await this.runtime.dispatch(new CronExecutionFinished({ executionId, ...outcome, error, finishedAt: this.now() }));
     await this.runtime.get(IEventDispatcher).flush();
     if (!this.disposed) this.runtime.send({ type: 'cron.tick' });

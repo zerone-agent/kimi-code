@@ -13,7 +13,13 @@ import type { DaemonKimiWebApi } from './daemon/client';
 
 const WORKSPACE_INVENTORY_TIMEOUT_MS = 5_000;
 
-type Route = 'local' | 'session' | 'sessionSync' | 'localSession' | 'workspace' | 'marketWorkspace' | 'file' | 'custom';
+interface WorkspaceInventory {
+  items: AppWorkspace[];
+  complete: boolean;
+  epoch: number;
+}
+
+type Route = 'local' | 'session' | 'sessionSync' | 'localSession' | 'workspace' | 'strictWorkspace' | 'file' | 'custom';
 
 const ROUTES = {
   dispose: 'custom',
@@ -109,12 +115,18 @@ const ROUTES = {
   revealFile: 'localSession',
   openInApp: 'localSession',
   connectEvents: 'custom',
-  listMarketCards: 'marketWorkspace',
-  getMarketCard: 'marketWorkspace',
-  createMarketCard: 'marketWorkspace',
-  refreshMarketCard: 'marketWorkspace',
-  getMarketCardRun: 'marketWorkspace',
-  readMarketCardArtifact: 'marketWorkspace',
+  listWorkspaceTasks: 'strictWorkspace',
+  getWorkspaceTask: 'strictWorkspace',
+  listWorkspaceTaskRuns: 'strictWorkspace',
+  getWorkspaceTaskRun: 'strictWorkspace',
+  runWorkspaceTask: 'strictWorkspace',
+  cancelWorkspaceTask: 'strictWorkspace',
+  listMarketCards: 'strictWorkspace',
+  getMarketCard: 'strictWorkspace',
+  createMarketCard: 'strictWorkspace',
+  refreshMarketCard: 'strictWorkspace',
+  getMarketCardRun: 'strictWorkspace',
+  readMarketCardArtifact: 'strictWorkspace',
   listWorkspaces: 'custom',
   addWorkspace: 'custom',
   updateWorkspace: 'custom',
@@ -229,7 +241,7 @@ export class HostRouter implements HostRoutingControls {
   private readonly lookups = new Map<string, Promise<AppSession>>();
   private readonly workspaceOwners = new Map<string, (string | undefined)[]>();
   private workspaceEpoch = 0;
-  private workspaceInventory: Promise<AppWorkspace[]> | undefined;
+  private workspaceInventory: Promise<WorkspaceInventory> | undefined;
   private readonly fileHost = new Map<string, string>();
   private readonly streamSyncs = new Set<() => void>();
   private readonly hostListeners = new Set<(hosts: AppHost[]) => void>();
@@ -334,7 +346,7 @@ export class HostRouter implements HostRoutingControls {
 
   private dispatch(method: string, route: Exclude<Route, 'custom'>, args: unknown[]): unknown {
     const key = args[0] as string;
-    if (route === 'marketWorkspace') return this.dispatchMarket(method, key, args);
+    if (route === 'strictWorkspace') return this.dispatchStrictWorkspace(method, args);
     if (route === 'workspace') return this.dispatchWorkspace(method, key, args);
     if (route === 'session' || route === 'localSession') {
       const owner = this.sessionHost.get(key);
@@ -357,18 +369,22 @@ export class HostRouter implements HostRoutingControls {
     return api[method]!(...args);
   }
 
-  private async dispatchMarket(method: string, workspaceId: string, args: unknown[]): Promise<unknown> {
+  private async dispatchStrictWorkspace(method: string, args: unknown[]): Promise<unknown> {
     const { signal } = (args.at(-1) ?? {}) as ReadRequestOptions;
     signal?.throwIfAborted();
     await waitForDiscovery(this.whenReady(), signal);
     signal?.throwIfAborted();
-    if (!this.workspaceOwners.has(workspaceId)) {
-      await waitForDiscovery(this.route_listWorkspaces({ strict: true, signal }), signal);
+    const target = args[0] as string | { workspaceId: string };
+    const workspaceId = typeof target === 'string' ? target : target.workspaceId;
+    for (;;) {
+      const inventory = await waitForDiscovery(this.discoverWorkspaces({ signal }), signal);
+      if (!inventory.complete) throw new Error('Workspace discovery is incomplete');
+      if (inventory.epoch === this.workspaceEpoch) break;
     }
     signal?.throwIfAborted();
     const owners = this.workspaceOwners.get(workspaceId);
-    if (!owners) throw new Error('Unknown market card workspace');
-    if (owners.length !== 1) throw new Error('Ambiguous market card workspace');
+    if (!owners) throw new Error('Unknown workspace');
+    if (owners.length !== 1) throw new Error('Ambiguous workspace');
     const api = this.apiFor(owners[0]);
     return api[method]!(...args);
   }
@@ -633,6 +649,12 @@ export class HostRouter implements HostRoutingControls {
   }
 
   protected async route_listWorkspaces(options?: ReadRequestOptions & { strict?: boolean }): Promise<AppWorkspace[]> {
+    const snapshot = await this.discoverWorkspaces(options);
+    if (options?.strict && !snapshot.complete) throw new Error('Workspace discovery is incomplete');
+    return snapshot.items;
+  }
+
+  private discoverWorkspaces(options?: ReadRequestOptions): Promise<WorkspaceInventory> {
     options?.signal?.throwIfAborted();
     const epoch = this.workspaceEpoch;
     const hosts = [...this.hosts];
@@ -641,7 +663,7 @@ export class HostRouter implements HostRoutingControls {
       AbortSignal.timeout(WORKSPACE_INVENTORY_TIMEOUT_MS),
       ...options?.signal ? [options.signal] : [],
     ]);
-    const inventory: Promise<AppWorkspace[]> = Promise.allSettled([
+    const inventory: Promise<WorkspaceInventory> = Promise.allSettled([
       this.local.listWorkspaces(readOptions),
       ...hosts.map(([, host]) => waitForDiscovery(
         host.api.listWorkspaces({ ...readOptions, signal: remoteSignal }), remoteSignal,
@@ -653,13 +675,12 @@ export class HostRouter implements HostRoutingControls {
           return await waitForDiscovery(this.workspaceInventory!, options?.signal);
         } catch {
           options?.signal?.throwIfAborted();
-          return this.route_listWorkspaces(options);
+          return this.discoverWorkspaces(options);
         }
       }
-      if (epoch !== this.workspaceEpoch) return this.route_listWorkspaces(options);
+      if (epoch !== this.workspaceEpoch) return this.discoverWorkspaces(options);
       if (local!.status === 'rejected') {
-        if (options?.strict) throw local!.reason;
-        return [];
+        return { items: [], complete: false, epoch: this.workspaceEpoch };
       }
       const workspaces = local!.value;
       const result = this.replaceWorkspaces(undefined, workspaces.filter((workspace) => workspace.hostId === undefined));
@@ -679,7 +700,8 @@ export class HostRouter implements HostRoutingControls {
           result.push(this.rememberWorkspace(workspace.hostId, workspace));
         }
       }
-      return result;
+      return { items: result, epoch: this.workspaceEpoch, complete: remote.every(response => response.status === 'fulfilled')
+        && workspaces.every(workspace => workspace.hostId === undefined || this.hosts.has(workspace.hostId)) };
     });
     this.workspaceInventory = inventory;
     return inventory;

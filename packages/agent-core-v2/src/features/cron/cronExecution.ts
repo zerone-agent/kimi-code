@@ -4,6 +4,11 @@ import type { CronTask } from './cronTask';
 export type CronExecutionState = 'queued' | 'handing_off' | 'running' | 'waiting_approval' | 'waiting_result' | 'finished' | 'failed' | 'interrupted' | 'cancelled' | 'needs_review';
 export type CronPlanState = 'active' | 'cancelled' | 'one_shot_fired' | 'expired' | 'legacy_ended';
 export type CronFailureKind = 'permission' | 'quota' | 'rate_limit' | 'other';
+export const cronFailureMessages: Record<CronFailureKind, string> = {
+  permission: 'Permission denied.', quota: 'Provider quota exhausted.',
+  rate_limit: 'Provider rate limit reached.', other: 'Execution failed.',
+};
+
 export type CronResultRef =
   | { kind: 'session'; turnId: string }
   | { kind: 'file'; artifactId: string }

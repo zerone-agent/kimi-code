@@ -1307,6 +1307,71 @@ export interface AppMarketQuote {
   finalized: true;
 }
 
+export interface AppWorkspaceTaskRef {
+  workspaceId: string;
+  sessionId: string;
+  taskId: string;
+}
+export interface AppWorkspaceTaskRunRef extends AppWorkspaceTaskRef {
+  executionId: string;
+}
+export interface AppWorkspaceTaskQuery {
+  limit?: number;
+  before?: string;
+}
+export interface AppWorkspaceTaskPage<T> {
+  items: T[];
+  nextCursor?: string;
+  incompleteSessionIds: string[];
+}
+
+export type AppWorkspaceTaskResultRef =
+  | { kind: 'session'; turnId: string }
+  | { kind: 'file'; artifactId: string }
+  | { kind: 'background'; taskId: string }
+  | { kind: 'market'; workspaceId: string; cardId: string; runId: string };
+
+export type AppWorkspaceTaskRun = {
+  executionId: string;
+  taskId: string;
+  idempotencyKey: string;
+  promptId: string;
+  requestedAt: number;
+  handedOffAt?: number;
+  startedAt?: number;
+  finishedAt?: number;
+  failureKind?: 'permission' | 'quota' | 'rate_limit' | 'other';
+  error?: string;
+  state: 'queued' | 'handing_off' | 'running' | 'waiting_approval' | 'waiting_result' | 'finished' | 'failed' | 'interrupted' | 'cancelled' | 'needs_review';
+  turnIds: string[];
+  toolCallIds: string[];
+  resultRefs: AppWorkspaceTaskResultRef[];
+} & (
+  | { trigger: 'manual' }
+  | { trigger: 'scheduled'; scheduledAt: number; occurrenceEnd: number; coalescedCount: number }
+);
+
+export interface AppWorkspaceTaskSnapshot {
+  id: string;
+  cron: string;
+  prompt: string;
+  createdAt: number;
+  recurring?: boolean;
+  lastFiredAt?: number;
+  tags?: Record<string, string>;
+}
+
+export interface AppWorkspaceTask extends AppWorkspaceTaskRef {
+  task: AppWorkspaceTaskSnapshot;
+  planState: 'active' | 'cancelled' | 'one_shot_fired' | 'expired' | 'legacy_ended';
+  endedAt?: number;
+  nextFireAt: number | null;
+  timeZone: string;
+  runCondition: 'unloaded' | 'busy' | 'idle' | 'disabled';
+  latestExecution?: AppWorkspaceTaskRun;
+  historyIncomplete: boolean;
+}
+
 export interface AppMarketCardRun {
   runId: string;
   idempotencyKey: string;
@@ -1555,6 +1620,12 @@ export interface KimiWebApi {
   openInApp(sessionId: string, appId: string, path: string, line?: number): Promise<void>;
   connectEvents(handlers: KimiEventHandlers): KimiEventConnection;
 
+  listWorkspaceTasks(workspaceId: string, query: AppWorkspaceTaskQuery, options?: ReadRequestOptions): Promise<AppWorkspaceTaskPage<AppWorkspaceTask>>;
+  getWorkspaceTask(ref: AppWorkspaceTaskRef, options?: ReadRequestOptions): Promise<AppWorkspaceTask>;
+  listWorkspaceTaskRuns(ref: AppWorkspaceTaskRef, query: AppWorkspaceTaskQuery, options?: ReadRequestOptions): Promise<AppWorkspaceTaskPage<AppWorkspaceTaskRun>>;
+  getWorkspaceTaskRun(ref: AppWorkspaceTaskRunRef, options?: ReadRequestOptions): Promise<AppWorkspaceTaskRun>;
+  runWorkspaceTask(ref: AppWorkspaceTaskRef, input: { idempotencyKey: string }, options?: ReadRequestOptions): Promise<{ executionId: string }>;
+  cancelWorkspaceTask(ref: AppWorkspaceTaskRef, options?: ReadRequestOptions): Promise<void>;
   listMarketCards(workspaceId: string, options?: ReadRequestOptions): Promise<AppMarketCard[]>;
   getMarketCard(workspaceId: string, cardId: string, options?: ReadRequestOptions): Promise<AppMarketCard>;
   createMarketCard(workspaceId: string, input: AppCreateMarketCardInput): Promise<AppMarketRunAccepted>;

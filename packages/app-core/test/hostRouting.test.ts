@@ -333,7 +333,7 @@ describe('HostRouter', () => {
     localEvents.onEvent({ type: 'hostsChanged', hosts: [] }, { sessionId: '' });
     snapshot.resolve([tagged]);
     expect(await pending).toEqual([]);
-    await expect(api.listMarketCards(shared.id)).rejects.toThrow('Unknown market card workspace');
+    await expect(api.listMarketCards(shared.id)).rejects.toThrow('Unknown workspace');
     events.close();
   });
 
@@ -861,7 +861,7 @@ it('discovers the market workspace owner on first access and rejects unknown or 
   Object.assign(remote.api, { listMarketCards: remoteList });
   await api.listMarketCards('remote-ws');
   expect(remoteList).toHaveBeenCalledExactlyOnceWith('remote-ws');
-  await expect(api.listMarketCards('missing')).rejects.toThrow('Unknown market card workspace');
+  await expect(api.listMarketCards('missing')).rejects.toThrow('Unknown workspace');
   const controller = new AbortController();
   const canceled = api.listMarketCards('local-ws', { signal: controller.signal });
   controller.abort();
@@ -898,11 +898,13 @@ it.each(['event-first', 'list-first'])('refuses ambiguous market mutations acros
   expect(remoteCreate).not.toHaveBeenCalled();
   const deleted = order === 'event-first' ? remoteEvents : localEvents;
   const remainingCreate = order === 'event-first' ? localCreate : remoteCreate;
+  (order === 'event-first' ? remote : local).api.listWorkspaces.mockResolvedValue([]);
   deleted.onEvent({ type: 'workspaceDeleted', workspaceId: shared.id, root: shared.root }, { sessionId: '' });
   await create();
   expect(remainingCreate).toHaveBeenCalledTimes(1);
   localCreate.mockClear();
   remoteCreate.mockClear();
+  local.api.listWorkspaces.mockResolvedValue([shared]);
   localEvents.onEvent({ type: 'workspaceCreated', workspace: shared }, { sessionId: '' });
   remoteEvents.onEvent({ type: 'workspaceUpdated', workspace: shared }, { sessionId: '' });
   localEvents.onEvent({ type: 'hostsChanged', hosts: [] }, { sessionId: '' });
@@ -957,4 +959,31 @@ it('cancels market workspace discovery before a slow inventory settles', async (
     await request;
   }
   expect(localList).not.toHaveBeenCalled();
+});
+
+it('requires complete discovery even with cached ownership and a superseding best-effort list', async () => {
+  const { api, local, remote } = await setup();
+  const run = vi.fn();
+  const wrongHost = vi.fn();
+  Object.assign(remote.api, { runWorkspaceTask: run });
+  Object.assign(local.api, { runWorkspaceTask: wrongHost });
+  const ref = { workspaceId: 'remote-ws', sessionId: 'session', taskId: 'task' };
+  const input = { idempotencyKey: 'example' };
+  await api.listWorkspaces();
+  await api.runWorkspaceTask(ref, input);
+  expect(run).toHaveBeenCalledExactlyOnceWith(ref, input);
+  const entered = Promise.withResolvers<void>();
+  const delayed = Promise.withResolvers<AppWorkspace[]>();
+  remote.api.listWorkspaces.mockImplementationOnce(() => {
+    entered.resolve();
+    return delayed.promise;
+  }).mockRejectedValue(new Error('offline'));
+  const pending = api.runWorkspaceTask(ref, input);
+  await entered.promise;
+  expect(await api.listWorkspaces()).toContainEqual(expect.objectContaining({ id: 'local-ws' }));
+  delayed.resolve([workspace('remote-ws')]);
+  await expect(pending).rejects.toThrow('incomplete');
+  await expect(api.runWorkspaceTask(ref, input)).rejects.toThrow('incomplete');
+  expect(run).toHaveBeenCalledTimes(1);
+  expect(wrongHost).not.toHaveBeenCalled();
 });
