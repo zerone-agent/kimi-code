@@ -227,7 +227,7 @@ export async function* taskSessionPages(hostId: string | undefined, input: ListS
   const seen = new Set<string>();
   let pageToken: string | undefined;
   do {
-    const page = await api.listSessions({ ...input, pageToken }, { signal });
+    const page = await api.listSessions({ ...input, pageToken, localOnly: true }, { signal });
     signal.throwIfAborted();
     if (page.unavailableHosts?.length) throw new Error('Session list is incomplete');
     yield page.items;

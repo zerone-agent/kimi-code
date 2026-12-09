@@ -114,7 +114,7 @@ it('names unloaded sources from owner summaries and refreshes after actions and 
   try {
     const row = host.querySelector('li')!;
     expect(row.textContent).toContain('Older conversation');
-    expect(api.listSessions).toHaveBeenLastCalledWith({ workspaceId: 'w', archived: 'all', pageToken: 'next' }, { signal: expect.any(AbortSignal) });
+    expect(api.listSessions).toHaveBeenLastCalledWith({ workspaceId: 'w', archived: 'all', localOnly: true, pageToken: 'next' }, { signal: expect.any(AbortSignal) });
     const click = (label: string) => [...row.querySelectorAll('button')].find(b => b.textContent === label)!.click();
     click('Run now');
     await vi.advanceTimersByTimeAsync(0);
@@ -193,7 +193,7 @@ it('retries a failed candidate read and reports an empty workspace only after a 
     await vi.advanceTimersByTimeAsync(0);
     expect(host.textContent).toContain('No existing conversation');
     expect(host.textContent).not.toContain('Candidates unavailable');
-    expect(api.listSessions).toHaveBeenCalledWith({ workspaceId: 'w', archived: false, pageToken: 'next' }, { signal: expect.any(AbortSignal) });
+    expect(api.listSessions).toHaveBeenCalledWith({ workspaceId: 'w', archived: false, localOnly: true, pageToken: 'next' }, { signal: expect.any(AbortSignal) });
     expect(device).toHaveBeenLastCalledWith('remote');
   } finally { app.unmount(); }
 });

@@ -1,6 +1,8 @@
 import { effectScope, ref } from 'vue';
 import { expect, it, vi } from 'vitest';
-import { useWorkspaceTasks } from '../src/composables/useWorkspaceTasks';
+import { DaemonKimiWebApi } from '@moonshot-ai/app-core/api';
+import { initClientApi, resetClientApi } from '../src/client/api';
+import { taskSessionPages, useWorkspaceTasks } from '../src/composables/useWorkspaceTasks';
 import { createFakeKimiWebApi } from '../src/testing';
 
 it('discovers new tasks on a visible page and discards superseded responses', async () => {
@@ -51,4 +53,30 @@ it('rejects a late response after returning to the same workspace and reads ever
     expect(data.incomplete.value).toEqual(['missing']);
     expect(data.error.value).toBe('');
   } finally { scope.stop(); vi.useRealTimers(); }
+});
+
+it.each([false, 'all'] as const)('keeps every workspace session page on its owning host (archived=%s)', async archived => {
+  const api = new DaemonKimiWebApi({ origin: 'http://daemon.test', includeHosts: true,
+    identity: { clientId: 'example', clientName: 'example', clientVersion: '1', clientUiMode: 'web' } });
+  const requests: URLSearchParams[] = [];
+  vi.stubGlobal('fetch', async (input: string) => {
+    const query = new URL(input).searchParams;
+    requests.push(query);
+    const first = !query.has('page_token');
+    const data = { items: first ? [] : [{ id: 'source', title: 'Local source', workspace_id: 'workspace' }],
+      has_more: first, next_page_token: first ? 'next' : null, unavailable_hosts: query.has('hosts') ? ['offline'] : [] };
+    return Response.json({ code: 0, data });
+  });
+  initClientApi(api);
+  try {
+    const names: string[] = [];
+    for await (const page of taskSessionPages(undefined, { workspaceId: 'workspace', archived }, new AbortController().signal)) {
+      names.push(...page.map(session => session.title));
+    }
+    expect(names).toEqual(['Local source']);
+    expect(requests.map(query => Object.fromEntries(query))).toEqual([
+      { workspace_id: 'workspace', archived: String(archived) },
+      { workspace_id: 'workspace', archived: String(archived), page_token: 'next' },
+    ]);
+  } finally { resetClientApi(); vi.unstubAllGlobals(); }
 });
