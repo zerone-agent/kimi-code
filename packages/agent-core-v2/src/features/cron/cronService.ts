@@ -412,9 +412,26 @@ async function tickCron(
   }
 }
 
+function waitingApprovalCalls(records: readonly WireRecord[], execution: CronExecution) {
+  const calls = new Set<string>();
+  let turnId: string | undefined;
+  if (execution.state !== 'waiting_approval') return { turnId, calls };
+  for (const record of records) {
+    if (record.type !== CronExecutionObserved.type || record['executionId'] !== execution.executionId) continue;
+    const observation = CronExecutionObserved.schema.safeParse(record).data;
+    if (!observation) continue;
+    turnId = observation.turnIds?.at(-1) ?? turnId;
+    if (observation.state !== 'waiting_approval') calls.clear();
+    else if (observation.turnIds?.length || calls.size === 0) {
+      for (const id of observation.toolCallIds ?? []) calls.add(id);
+    }
+  }
+  return { turnId, calls };
+}
+
 async function recoverExecution(
   runtime: AgentActorContext<CronModelState>, observer: CronExecutionObserver, execution: CronExecution,
-  records: readonly WireRecord[], waitDeliveries: ReadonlySet<string>,
+  records: readonly WireRecord[], waitDeliveries: ReadonlySet<string>, waiting: ReturnType<typeof waitingApprovalCalls>,
 ): Promise<void> {
   const { executionId } = execution;
   const first = records.findIndex((record) => {
@@ -432,6 +449,7 @@ async function recoverExecution(
   let state: CronTurnOutcome = 'needs_review';
   let error: unknown;
   let denied = false;
+  let approvalConfirmed = execution.state !== 'waiting_approval';
   for (let index = first; index >= 0 && index < records.length; index++) {
     const record = records[index]!;
     if (record.type !== TurnPrompt.type) continue;
@@ -470,6 +488,9 @@ async function recoverExecution(
     }
     const finalAnswer = hasJournalFinalAnswer(slice, turnId);
     const evidence = await journalToolEvidence(slice, turnId, runtime);
+    if (waiting.turnId === String(turnId) && waiting.calls.size > 0) {
+      approvalConfirmed = [...waiting.calls].every((id) => evidence.verifiedApprovalCalls.has(id));
+    }
     for (const ref of evidence.resultRefs) if (ref.kind === 'background') backgrounds.add(ref.taskId);
     if (finalAnswer) evidence.resultRefs.push({ kind: 'session', turnId: String(turnId) });
     if (evidence.toolCallIds.length || evidence.resultRefs.length) await runtime.dispatch(new CronExecutionObserved({
@@ -477,7 +498,7 @@ async function recoverExecution(
     }));
     state = cronTurnOutcome(ended.reason, ended.continuation, Boolean(ended.modelSteps?.length), finalAnswer);
     if (ended.reason === 'completed' && ended.continuation === 'background' && ended.modelSteps?.length && backgrounds.size) state = 'finished';
-    if (state === 'finished' && (evidence.incomplete || (execution.state === 'waiting_approval' && index === first && !evidence.verifiedApproval))) state = 'needs_review';
+    if (state === 'finished' && evidence.incomplete) state = 'needs_review';
     else if (state === 'finished' && evidence.denied) {
       state = 'failed';
       denied = true;
@@ -487,7 +508,7 @@ async function recoverExecution(
     if (origin?.kind === 'task') handled.add(origin.notificationId);
     for (const id of consumed) handled.add(id);
   }
-  if (!execution.turnIds.every((id) => turns.has(id))) state = 'needs_review';
+  if ((!approvalConfirmed && (state === 'finished' || denied)) || !execution.turnIds.every((id) => turns.has(id))) state = 'needs_review';
   if (state === 'finished' && backgrounds.size) {
     for (const taskId of backgrounds) {
       const task = runtime.get(IAgentTaskService).getTask(taskId);
@@ -572,7 +593,7 @@ const cronEffects = fromCallback(({
       const { journal, restorable } = await input.runtime.get(IWireService).readRestoreChains();
       const records = journal.filter((record) => record['agentId'] === input.runtime.agent.agentId);
       const delivered = restoredWaitDeliveries(restorable, input.runtime.agent.agentId);
-      for (const execution of ambiguous) await recoverExecution(input.runtime, observer, execution, records, delivered);
+      for (const execution of ambiguous) await recoverExecution(input.runtime, observer, execution, records, delivered, waitingApprovalCalls(journal, execution));
     }
     await checkWaitingResults();
     trackResults();

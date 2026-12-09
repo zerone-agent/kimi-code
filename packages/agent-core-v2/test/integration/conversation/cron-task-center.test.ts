@@ -8,6 +8,8 @@ import { expect, test as base, vi } from 'vitest';
 import { IAgentLoopService } from '#/agent/loop/loop';
 import { IAgentTaskOutputService } from '#/agent/task/taskOutput';
 import { IAgentTaskService } from '#/agent/task/task';
+import { StorageError, StorageErrors } from '#/persistence/interface/storage';
+import { IAgentMediaResolverService } from '#/agent/media/mediaResolver';
 import { ISessionMediaStore } from '#/agent/media/sessionMediaStore';
 import { mcpResultToExecutableOutput } from '#/agent/mcp/output';
 import { IAgentToolRegistryService } from '#/agent/toolRegistry/toolRegistry';
@@ -448,10 +450,7 @@ test('keeps a prompt-only cron turn uncertain when the next notification consume
   }
 });
 
-test.for(['notify', 'suppress'] as const)('tracks the result notice of a detached process and leaves the idle session available (%s)', async (delivery, { model }) => {
-  vi.stubEnv('KIMI_CODE_EXPERIMENTAL_WORKSPACE_TASK_CENTER', '1');
-  const exit = deferred<number>();
-  const releaseNotice = deferred();
+function heldProcessRunner(exit: { promise: Promise<number> }) {
   const runner = createCommandRunner('done');
   const spawn = runner.spawn.bind(runner);
   runner.spawn = async (...args) => {
@@ -463,6 +462,14 @@ test.for(['notify', 'suppress'] as const)('tracks the result notice of a detache
       return exitCode;
     } };
   };
+  return runner;
+}
+
+test.for(['notify', 'suppress'] as const)('tracks the result notice of a detached process and leaves the idle session available (%s)', async (delivery, { model }) => {
+  vi.stubEnv('KIMI_CODE_EXPERIMENTAL_WORKSPACE_TASK_CENTER', '1');
+  const exit = deferred<number>();
+  const releaseNotice = deferred();
+  const runner = heldProcessRunner(exit);
   const agent = createTestAgent({ model }, execEnvServices({ processRunner: runner }));
   try {
     agent.configure({});
@@ -590,5 +597,106 @@ test('records only current-session media from the scheduled tool output live and
     } finally {
       await restored.dispose();
     }
+  }
+});
+
+test.for(['approved', 'rejected'] as const)('recovers the %s decision on the background notification turn', async (decision, { model }) => {
+  vi.stubEnv('KIMI_CODE_EXPERIMENTAL_WORKSPACE_TASK_CENTER', '1');
+  const exit = deferred<number>();
+  const agent = createTestAgent({ model }, execEnvServices({ processRunner: heldProcessRunner(exit) }));
+  try {
+    agent.configure({});
+    await agent.restorePersisted();
+    await agent.rpc.setPermission({ mode: 'yolo' });
+    const cron = agent.get(IAgentCronService);
+    const task = cron.addTask({ cron: '0 0 * * *', prompt: 'Create a report when the process completes.' });
+    model.script(call('Bash', { command: 'hold-cron-job', description: 'Wait', run_in_background: true }), say('Started.'),
+      call('Bash', { command: 'example-report', description: 'Generate the report' }, { id: 'report' }), say('Processed.'));
+    const run = await cron.requestRun(task.id, { idempotencyKey: 'report' });
+    const current = () => cron.getExecutionState().executions.get(run.executionId);
+    await vi.waitFor(() => expect(current()?.state).toBe('waiting_result'));
+    await agent.rpc.setPermission({ mode: 'manual' });
+    exit.resolve(0);
+    const approval = await agent.takeApprovalRequest();
+    await vi.waitFor(() => expect(current()?.state).toBe('waiting_approval'));
+    approval.respond({ decision, selectedLabel: decision });
+    const expected = decision === 'approved' ? { state: 'finished' } : { state: 'failed', failureKind: 'permission' };
+    await vi.waitFor(() => expect(current()).toMatchObject(expected));
+    const journal = (await agent.get(IWireService).readRestoreChains()).journal;
+    const waiting = journal.findLastIndex((entry) => entry.type === 'cron.execution_observed' && entry['state'] === 'waiting_approval');
+    expect(waiting).toBeGreaterThan(0);
+    expect(current()?.turnIds).toHaveLength(2);
+    const records = journal.filter((entry, index) => index <= waiting || !entry.type.startsWith('cron.execution_'));
+    for (const marker of ['current', 'legacy', 'wrong-call', 'wrong-turn']) {
+      const replay = records.map((entry) => {
+        if (entry.type !== 'cron.execution_observed' || entry['state'] !== 'waiting_approval') return entry;
+        if (marker === 'legacy') {
+          const { turnIds: _turnIds, ...legacy } = entry;
+          return legacy;
+        }
+        if (marker === 'wrong-call') return { ...entry, toolCallIds: ['unknown-call'] };
+        if (marker === 'wrong-turn') return { ...entry, turnIds: [current()?.turnIds[0]] };
+        return entry;
+      });
+      const restored = createTestAgent({ persistence: new InMemoryWireRecordPersistence(replay) });
+      try {
+        await restored.restorePersisted();
+        expect(restored.get(IAgentCronService).getExecutionState().executions.get(run.executionId), marker).toMatchObject(
+          marker === 'current' || marker === 'legacy' ? expected : { state: 'needs_review' },
+        );
+      } finally {
+        await restored.dispose();
+      }
+    }
+  } finally {
+    exit.resolve(0);
+    await agent.dispose();
+  }
+});
+
+test('isolates a damaged attachment from verified evidence and other executions during replay', async ({ agent, model }) => {
+  vi.stubEnv('KIMI_CODE_EXPERIMENTAL_WORKSPACE_TASK_CENTER', '1');
+  const store = agent.get(ISessionMediaStore);
+  const published = await mcpResultToExecutableOutput({ isError: false, content: [{ type: 'image', mimeType: 'image/png', data: ONE_PIXEL_PNG_BASE64 }] }, 'mcp__example__image', { attachmentStore: store });
+  if (!Array.isArray(published.output)) throw new Error('Missing MCP output');
+  const image = published.output.find((part) => part.type === 'image_url');
+  if (!image) throw new Error('Missing image reference');
+  const damaged = await store.put({ bytes: Buffer.from(ONE_PIXEL_PNG_BASE64, 'base64'), mimeType: 'image/png', filename: 'damaged.png' });
+  const tool = shapeTool('MediaEvidence', { result: {
+    output: [{ type: 'image_url', imageUrl: { url: damaged } }, ...published.output],
+  } });
+  const open = store.open.bind(store);
+  const resolver = vi.spyOn(agent.get(IAgentMediaResolverService), 'resolve').mockImplementation(async (messages) => messages);
+  const metadata = vi.spyOn(store, 'open').mockImplementation((id) => {
+    if (damaged === `kimi-file://${id}`) throw new StorageError(StorageErrors.codes.STORAGE_DECODE_FAILED, 'private-metadata-path');
+    return open(id);
+  });
+  agent.get(IAgentToolRegistryService).register(tool);
+  await agent.restorePersisted();
+  await agent.rpc.setPermission({ mode: 'yolo' });
+  const cron = agent.get(IAgentCronService);
+  const first = cron.addTask({ cron: '0 0 * * *', prompt: 'Read attachments' });
+  const second = cron.addTask({ cron: '0 0 * * *', prompt: 'Answer separately' });
+  model.script(call(tool.name, { shape: 'result' }), say('Read.'), say('Other answer.'));
+  const media = await cron.requestRun(first.id, { idempotencyKey: 'media' });
+  const other = await cron.requestRun(second.id, { idempotencyKey: 'other' });
+  await vi.waitFor(() => expect(cron.getExecutionState().executions.get(other.executionId)?.state).toBe('finished'));
+  const check = (service: IAgentCronService) => {
+    const run = service.getExecutionState().executions.get(media.executionId);
+    return { state: run?.state, files: run?.resultRefs.filter((ref) => ref.kind === 'file'),
+      privateDetails: JSON.stringify(run).includes('private-metadata-path'), other: service.getExecutionState().executions.get(other.executionId)?.state };
+  };
+  const expected = { state: 'needs_review', files: [{ kind: 'file', artifactId: image.imageUrl.url.slice('kimi-file://'.length) }], privateDetails: false, other: 'finished' };
+  const journal = (await agent.get(IWireService).readRestoreChains()).journal;
+  const records = journal.filter((entry) => entry.type !== 'cron.execution_finished' && entry.type !== 'cron.execution_observed');
+  const restored = createTestAgent({ persistence: new InMemoryWireRecordPersistence(records) }, sessionService(ISessionMediaStore, store));
+  try {
+    expect.soft(check(cron)).toEqual(expected);
+    await restored.restorePersisted();
+    expect(check(restored.get(IAgentCronService))).toEqual(expected);
+  } finally {
+    metadata.mockRestore();
+    resolver.mockRestore();
+    await restored.dispose();
   }
 });

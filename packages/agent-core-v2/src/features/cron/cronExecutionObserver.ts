@@ -67,14 +67,20 @@ function marketExecutionRef(name: string | undefined, output: unknown, workspace
   }
 }
 
-async function outputFiles(output: string | readonly ContentPart[], store: ISessionMediaStore): Promise<CronResultRef[]> {
+async function outputFiles(output: string | readonly ContentPart[], store: ISessionMediaStore) {
   const refs: CronResultRef[] = [];
-  if (typeof output === 'string') return refs;
+  let incomplete = false;
+  if (typeof output === 'string') return { refs, incomplete };
   for (const part of output) {
     const media = daemonFileRefFromPart(part);
-    if (media && await store.open(media.ref.fileId)) refs.push({ kind: 'file', artifactId: media.ref.fileId });
+    if (!media) continue;
+    try {
+      if (await store.open(media.ref.fileId)) refs.push({ kind: 'file', artifactId: media.ref.fileId });
+    } catch {
+      incomplete = true;
+    }
   }
-  return refs;
+  return { refs, incomplete };
 }
 
 const approvalIdentity = z.object({
@@ -87,7 +93,7 @@ function journalApprovals(records: readonly WireRecord[], turnId: number, calls:
   const responses = records.filter((record) => record.type === InteractionResolvedEvent.type);
   const decisions = records.filter((record) => record.type === PermissionRecordApprovalResult.type && record['turnId'] === turnId);
   let denied = false;
-  let verified = false;
+  const verified = new Set<string>();
   let incomplete = false;
   for (const request of requests) {
     const identity = approvalIdentity.safeParse(request['request']).data;
@@ -104,7 +110,7 @@ function journalApprovals(records: readonly WireRecord[], turnId: number, calls:
     if (matched.length !== 1 || results.length !== 1 || !answer || approvalDecision.safeParse(results[0]?.['result']).data?.decision !== answer) {
       incomplete = true;
     } else {
-      verified = true;
+      verified.add(identity.toolCallId);
       if (answer !== 'approved') denied = true;
     }
   }
@@ -133,14 +139,16 @@ export async function journalToolEvidence(records: readonly WireRecord[], turnId
     if (event?.type !== 'tool.result' || !event.result || event.result.isError) continue;
     const call = calls.get(event.toolCallId);
     if (!call?.uuid || call.uuid !== event.parentUuid) continue;
-    resultRefs.push(...await outputFiles(event.result.output, runtime.get(ISessionMediaStore)));
+    const files = await outputFiles(event.result.output, runtime.get(ISessionMediaStore));
+    resultRefs.push(...files.refs);
+    incomplete ||= files.incomplete;
     if (call.name !== 'CreateMarketCard' && call.name !== 'RefreshMarketCard') continue;
     const ref = marketExecutionRef(call.name, event.result.output, runtime.get(ISessionContext).workspaceId);
     if (ref) resultRefs.push(ref);
     else incomplete = true;
   }
   const approval = journalApprovals(records, turnId, calls, runtime.get(ISessionContext).sessionId);
-  return { toolCallIds: [...calls.keys()], resultRefs, incomplete: incomplete || approval.incomplete, denied: approval.denied, verifiedApproval: approval.verified };
+  return { toolCallIds: [...calls.keys()], resultRefs, incomplete: incomplete || approval.incomplete, denied: approval.denied, verifiedApprovalCalls: approval.verified };
 }
 
 type Observation = Omit<ConstructorParameters<typeof CronExecutionObserved>[0], 'executionId'>;
@@ -151,7 +159,7 @@ export class CronExecutionObserver {
   private readonly subscriptions = new Map<string, DisposableStore>();
   private readonly handledNotices = new Map<string, Set<string>>();
   private readonly continuing = new Set<string>();
-  private readonly outcomes = new Map<string, Terminal>();
+  private readonly outcomes = new Map<string, () => Terminal>();
 
   constructor(private readonly runtime: AgentActorContext<CronModelState>, private readonly now: () => number) {}
 
@@ -180,7 +188,7 @@ export class CronExecutionObserver {
     store.add(bus.subscribe(PermissionApprovalRequested, (event) => {
       if (!event.id || !matches(event)) return;
       approvals.set(event.id, event.toolCallId);
-      record({ state: 'waiting_approval', toolCallIds: [event.toolCallId] });
+      record({ state: 'waiting_approval', turnIds: [String(event.turnId)], toolCallIds: [event.toolCallId] });
     }));
     store.add(bus.subscribe(PermissionApprovalResolved, (event) => {
       if (!event.id || !matches(event) || approvals.get(event.id) !== event.toolCallId) return;
@@ -245,7 +253,8 @@ export class CronExecutionObserver {
             const state = approvals.size ? 'waiting_approval' : 'running';
             runtime.send({ type: 'cron.tick', command: async () => {
               const files = await outputFiles(output, runtime.get(ISessionMediaStore));
-              if (files.length) await runtime.dispatch(new CronExecutionObserved({ executionId, state, resultRefs: files }));
+              incomplete ||= files.incomplete;
+              if (files.refs.length) await runtime.dispatch(new CronExecutionObserved({ executionId, state, resultRefs: files.refs }));
             } });
           }
           const name = calls.get(event.toolCallId);
@@ -267,14 +276,14 @@ export class CronExecutionObserver {
         let terminal: Terminal = { state };
         if (reason === 'completed' && modelStep && event.continuation === 'background' && backgrounds.size) terminal = { state: 'finished' };
         if (state === 'failed' || (denial && terminal.state === 'finished')) terminal = { state: 'failed', failureKind };
-        if (incomplete && terminal.state === 'finished') terminal = { state: 'needs_review' };
+        const outcome = (): Terminal => incomplete && terminal.state === 'finished' ? { state: 'needs_review' } : terminal;
         if (event.turnId === continuationTurn) {
           runtime.send({ type: 'cron.tick', command: () => {
             this.continuing.delete(executionId);
-            return this.settle(executionId, terminal);
+            return this.settle(executionId, outcome());
           } });
         } else {
-          this.outcomes.set(executionId, terminal);
+          this.outcomes.set(executionId, outcome);
         }
         turnId = undefined;
       }
@@ -297,7 +306,7 @@ export class CronExecutionObserver {
   }
 
   async settle(executionId: string, recovered?: Terminal): Promise<void> {
-    let outcome = recovered ?? this.outcomes.get(executionId) ?? { state: 'needs_review' };
+    let outcome = recovered ?? this.outcomes.get(executionId)?.() ?? { state: 'needs_review' };
     const execution = this.runtime.getState().ledger.executions.get(executionId);
     if (this.disposed || !execution || execution.finishedAt !== undefined) return;
     if (outcome.state === 'finished' && execution.failureKind === 'permission') outcome = { state: 'failed', failureKind: 'permission' };
