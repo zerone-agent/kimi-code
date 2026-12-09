@@ -4,7 +4,11 @@ import { DisposableStore, type IDisposable } from '#/_base/di/lifecycle';
 import type { AgentActorContext } from '#/agent/actorService/agentActorService';
 import { ContextAppendLoopEvent } from '#/agent/contextMemory/contextEvents';
 import { CoreLoopEvent, turnOutcomeReason } from '#/agent/loop/coreLoopEvent';
-import { IAgentLoopService } from '#/agent/loop/loop';
+import { daemonFileRefFromPart } from '#/agent/media/mediaRef';
+import { ISessionMediaStore } from '#/agent/media/sessionMediaStore';
+import { PermissionRecordApprovalResult } from '#/agent/permissionRules/permissionRulesOps';
+import { InteractionRequestEvent, InteractionResolvedEvent } from '#/features/interaction/interactionOps';
+import type { ContentPart } from '@moonshot-ai/core/llm/message';
 import type { TurnEnded } from '#/agent/loop/turnOps';
 import { TaskStarted } from '#/agent/task/taskOps';
 import { taskNotificationId } from '#/agent/task/taskOutput';
@@ -63,7 +67,55 @@ function marketExecutionRef(name: string | undefined, output: unknown, workspace
   }
 }
 
-export function journalToolEvidence(records: readonly WireRecord[], turnId: number, workspaceId: string) {
+async function outputFiles(output: string | readonly ContentPart[], store: ISessionMediaStore): Promise<CronResultRef[]> {
+  const refs: CronResultRef[] = [];
+  if (typeof output === 'string') return refs;
+  for (const part of output) {
+    const media = daemonFileRefFromPart(part);
+    if (media && await store.open(media.ref.fileId)) refs.push({ kind: 'file', artifactId: media.ref.fileId });
+  }
+  return refs;
+}
+
+const approvalIdentity = z.object({
+  id: z.string(), turnId: z.number(), toolCallId: z.string(), toolName: z.string(), sessionId: z.string(), agentId: z.string(),
+});
+const approvalDecision = z.object({ decision: z.enum(['approved', 'rejected', 'cancelled']) });
+
+function journalApprovals(records: readonly WireRecord[], turnId: number, calls: Map<string, { name: string }>, sessionId: string) {
+  const requests = records.filter((record) => record.type === InteractionRequestEvent.type && record['kind'] === 'approval');
+  const responses = records.filter((record) => record.type === InteractionResolvedEvent.type);
+  const decisions = records.filter((record) => record.type === PermissionRecordApprovalResult.type && record['turnId'] === turnId);
+  let denied = false;
+  let verified = false;
+  let incomplete = false;
+  for (const request of requests) {
+    const identity = approvalIdentity.safeParse(request['request']).data;
+    if (identity?.turnId !== turnId) continue;
+    if (requests.filter((item) => item['id'] === identity.id).length !== 1 || identity.sessionId !== sessionId ||
+      request['agentId'] !== identity.agentId || request['id'] !== identity.id ||
+      request['toolCallId'] !== identity.toolCallId || calls.get(identity.toolCallId)?.name !== identity.toolName) {
+      incomplete = true;
+      continue;
+    }
+    const matched = responses.filter((response) => response['id'] === identity.id);
+    const results = decisions.filter((decision) => decision['toolCallId'] === identity.toolCallId && decision['toolName'] === identity.toolName);
+    const answer = approvalDecision.safeParse(matched[0]?.['response']).data?.decision;
+    if (matched.length !== 1 || results.length !== 1 || !answer || approvalDecision.safeParse(results[0]?.['result']).data?.decision !== answer) {
+      incomplete = true;
+    } else {
+      verified = true;
+      if (answer !== 'approved') denied = true;
+    }
+  }
+  if (decisions.some((decision) => requests.filter((request) => {
+    const identity = approvalIdentity.safeParse(request['request']).data;
+    return identity?.turnId === turnId && identity.toolCallId === decision['toolCallId'];
+  }).length !== 1)) incomplete = true;
+  return { denied, incomplete, verified };
+}
+
+export async function journalToolEvidence(records: readonly WireRecord[], turnId: number, runtime: AgentActorContext<CronModelState>) {
   const calls = new Map<string, { uuid?: string; name: string }>();
   const resultRefs: CronResultRef[] = [];
   let incomplete = false;
@@ -81,12 +133,14 @@ export function journalToolEvidence(records: readonly WireRecord[], turnId: numb
     if (event?.type !== 'tool.result' || !event.result || event.result.isError) continue;
     const call = calls.get(event.toolCallId);
     if (!call?.uuid || call.uuid !== event.parentUuid) continue;
+    resultRefs.push(...await outputFiles(event.result.output, runtime.get(ISessionMediaStore)));
     if (call.name !== 'CreateMarketCard' && call.name !== 'RefreshMarketCard') continue;
-    const ref = marketExecutionRef(call.name, event.result.output, workspaceId);
+    const ref = marketExecutionRef(call.name, event.result.output, runtime.get(ISessionContext).workspaceId);
     if (ref) resultRefs.push(ref);
     else incomplete = true;
   }
-  return { toolCallIds: [...calls.keys()], resultRefs, incomplete };
+  const approval = journalApprovals(records, turnId, calls, runtime.get(ISessionContext).sessionId);
+  return { toolCallIds: [...calls.keys()], resultRefs, incomplete: incomplete || approval.incomplete, denied: approval.denied, verifiedApproval: approval.verified };
 }
 
 type Observation = Omit<ConstructorParameters<typeof CronExecutionObserved>[0], 'executionId'>;
@@ -95,6 +149,7 @@ type Terminal = Omit<ConstructorParameters<typeof CronExecutionFinished>[0], 'ex
 export class CronExecutionObserver {
   private disposed = false;
   private readonly subscriptions = new Map<string, DisposableStore>();
+  private readonly handledNotices = new Map<string, Set<string>>();
   private readonly continuing = new Set<string>();
   private readonly outcomes = new Map<string, Terminal>();
 
@@ -109,6 +164,7 @@ export class CronExecutionObserver {
     this.subscriptions.set(executionId, store);
     let turnId: number | undefined;
     let activePromptId = execution.promptId;
+    const consumed = new Set<string>();
     let continuationTurn: number | undefined;
     const backgrounds = new Set(execution.resultRefs.flatMap((ref) => ref.kind === 'background' ? [ref.taskId] : []));
     let modelStep = false;
@@ -139,7 +195,7 @@ export class CronExecutionObserver {
       const attributes = message?.role === 'user' ? message.attributes : undefined;
       const origin = attributes?.origin;
       const taskNotice = origin?.kind === 'task' && 'taskId' in origin && 'status' in origin && typeof origin.taskId === 'string' && typeof origin.status === 'string' &&
-        backgrounds.has(origin.taskId) && attributes?.promptId === taskNotificationId(origin.taskId, origin.status);
+        backgrounds.has(origin.taskId) && 'notificationId' in origin && origin.notificationId === attributes?.promptId && attributes?.promptId === taskNotificationId(origin.taskId, origin.status);
       if (event.type === 'turn.started' && taskNotice && attributes?.promptId) {
         continuationTurn = event.turnId;
         this.continuing.add(executionId);
@@ -164,6 +220,7 @@ export class CronExecutionObserver {
       }
       if (!('turnId' in event) || turnId === undefined || event.turnId !== turnId) return;
       if (event.type === 'message.appended' && event.message.role === 'user' && event.source !== 'remind' && attributes?.promptId !== activePromptId && !taskNotice) turnId = undefined;
+      if (event.type === 'message.appended' && taskNotice && attributes?.promptId) consumed.add(attributes.promptId);
       if (event.type === 'llm.requested') {
         modelStep = true;
         finalAnswer = false;
@@ -183,6 +240,14 @@ export class CronExecutionObserver {
           refs.push({ kind: 'background', taskId: event.taskId });
         }
         if (!event.result?.isError && !event.outcome.message.attributes?.isError) {
+          const output = event.result?.output ?? event.outcome.message.content;
+          if (typeof output !== 'string' && output.some((part) => part.type === 'image_url' || part.type === 'video_url')) {
+            const state = approvals.size ? 'waiting_approval' : 'running';
+            runtime.send({ type: 'cron.tick', command: async () => {
+              const files = await outputFiles(output, runtime.get(ISessionMediaStore));
+              if (files.length) await runtime.dispatch(new CronExecutionObserved({ executionId, state, resultRefs: files }));
+            } });
+          }
           const name = calls.get(event.toolCallId);
           if (name === 'CreateMarketCard' || name === 'RefreshMarketCard') {
             const ref = marketExecutionRef(name, event.result?.output ?? event.outcome.message.content, session.workspaceId);
@@ -193,6 +258,8 @@ export class CronExecutionObserver {
         if (refs.length) record({ state: approvals.size ? 'waiting_approval' : 'running', resultRefs: refs });
       }
       if (event.type === 'turn.ended') {
+        this.markNoticesHandled(executionId, consumed);
+        consumed.clear();
         const reason = turnOutcomeReason(event.outcome);
         const state = cronTurnOutcome(reason, event.continuation, modelStep, finalAnswer);
         if (finalAnswer) record({ state: 'running', resultRefs: [{ kind: 'session', turnId: String(event.turnId) }] });
@@ -215,7 +282,14 @@ export class CronExecutionObserver {
     return { dispose: () => this.release(executionId) };
   }
 
+  markNoticesHandled(id: string, notices: Iterable<string>): void {
+    const handled = this.handledNotices.get(id) ?? new Set<string>();
+    for (const notice of notices) handled.add(notice);
+    this.handledNotices.set(id, handled);
+  }
+
   private release(id: string): void {
+    this.handledNotices.delete(id);
     this.subscriptions.get(id)?.dispose();
     this.subscriptions.delete(id);
     this.outcomes.delete(id);
@@ -246,7 +320,7 @@ export class CronExecutionObserver {
         const task = this.runtime.get(IAgentTaskService).getTask(ref.taskId);
         if (!task || task.status === 'lost') terminal = { state: 'needs_review' };
         else if (task.status === 'running') pending = true;
-        else if (['pending', 'running', 'steered'].includes(this.runtime.get(IAgentLoopService).promptSnapshot(taskNotificationId(task.taskId, task.status))?.state ?? '')) pending = true;
+        else if (!task.terminalNotificationSuppressed && !this.handledNotices.get(execution.executionId)?.has(taskNotificationId(task.taskId, task.status))) pending = true;
         else if (task.status === 'killed') terminal = { state: 'interrupted' };
         else if (task.status !== 'completed') terminal = { state: 'failed', failureKind: 'other' };
       } else {

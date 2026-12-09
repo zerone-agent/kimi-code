@@ -1,17 +1,23 @@
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { createTestHome, deferred } from '@moonshot-ai/testkit/fixtures';
+import { createTestHome, deferred, ONE_PIXEL_PNG_BASE64 } from '@moonshot-ai/testkit/fixtures';
 import { call, held, httpError, say } from '@moonshot-ai/testkit/model';
 import { expect, test as base, vi } from 'vitest';
 
 import { IAgentLoopService } from '#/agent/loop/loop';
+import { IAgentTaskOutputService } from '#/agent/task/taskOutput';
+import { IAgentTaskService } from '#/agent/task/task';
+import { ISessionMediaStore } from '#/agent/media/sessionMediaStore';
+import { mcpResultToExecutableOutput } from '#/agent/mcp/output';
+import { IAgentToolRegistryService } from '#/agent/toolRegistry/toolRegistry';
+import { shapeTool } from '../../harness/toolResultShapes';
 import { IWireService } from '#/wire/wire';
 import { CoreLoopEvent } from '#/agent/loop/coreLoopEvent';
 import { IEventBus } from '#/app/event/eventBus';
 import { CronExecutionFinished, CronExecutionHandingOff } from '#/features/cron/cronExecutionOps';
 import { IAgentCronService } from '#/features/cron/cronService';
-import { createCommandRunner, execEnvServices, createTestAgent, InMemoryWireRecordPersistence, testkitAgentFixtures, type TestkitAgentFixtures } from '../../harness';
+import { sessionService, createCommandRunner, execEnvServices, createTestAgent, InMemoryWireRecordPersistence, testkitAgentFixtures, type TestkitAgentFixtures } from '../../harness';
 
 const test = base.extend<TestkitAgentFixtures & { clockFile: string }>({
   ...testkitAgentFixtures(),
@@ -442,9 +448,10 @@ test('keeps a prompt-only cron turn uncertain when the next notification consume
   }
 });
 
-test('tracks the result notice of a detached process and leaves the idle session available', async ({ model }) => {
+test.for(['notify', 'suppress'] as const)('tracks the result notice of a detached process and leaves the idle session available (%s)', async (delivery, { model }) => {
   vi.stubEnv('KIMI_CODE_EXPERIMENTAL_WORKSPACE_TASK_CENTER', '1');
   const exit = deferred<number>();
+  const releaseNotice = deferred();
   const runner = createCommandRunner('done');
   const spawn = runner.spawn.bind(runner);
   runner.spawn = async (...args) => {
@@ -464,20 +471,61 @@ test('tracks the result notice of a detached process and leaves the idle session
     const cron = agent.get(IAgentCronService);
     const first = cron.addTask({ cron: '0 0 * * *', prompt: 'Run a process.' });
     const second = cron.addTask({ cron: '0 0 * * *', prompt: 'Other work.' });
-    model.script(call('Bash', { command: 'hold-cron-job', description: 'Wait', run_in_background: true }, { id: 'start-process' }), say('Started.'), say('Other done.'), say('Process done.'));
+    model.script(call('Bash', { command: 'hold-cron-job', description: 'Wait', run_in_background: true }, { id: 'start-process' }), say('Started.'), say('Other done.'), ...(delivery === 'notify' ? [say('Process done.')] : []));
     const run = await cron.requestRun(first.id, { idempotencyKey: 'start' });
     const current = () => cron.getExecutionState().executions.get(run.executionId);
     await vi.waitFor(() => expect(current()?.state).toBe('waiting_result'));
     const other = await cron.requestRun(second.id, { idempotencyKey: 'second' });
     await vi.waitFor(() => expect(cron.getExecutionState().executions.get(other.executionId)?.state).toBe('finished'));
     expect(current()?.state).toBe('waiting_result');
+    const taskId = current()?.resultRefs.find((ref) => ref.kind === 'background')?.taskId;
+    if (!taskId) throw new Error('Missing process reference');
+    if (delivery === 'suppress') agent.get(IAgentLoopService).suppressTaskNotifications([taskId]);
+    const outputs = agent.get(IAgentTaskOutputService);
+    const completion = outputs.createCompletion.bind(outputs);
+    const makingNotice = deferred();
+    vi.spyOn(outputs, 'createCompletion').mockImplementationOnce(async (...args) => {
+      makingNotice.resolve();
+      await releaseNotice.promise;
+      return completion(...args);
+    });
+    const tasks = agent.get(IAgentTaskService);
+    const get = tasks.getTask.bind(tasks);
+    const terminalRead = deferred();
+    vi.spyOn(tasks, 'getTask').mockImplementation((id) => {
+      const task = get(id);
+      if (task?.status === 'completed') terminalRead.resolve();
+      return task;
+    });
     exit.resolve(0);
+    await makingNotice.promise;
+    await terminalRead.promise;
+    await cron.tick();
+    expect(current()?.state).toBe('waiting_result');
+    releaseNotice.resolve();
     await vi.waitFor(() => expect(current()?.state).toBe('finished'), { timeout: 4000 });
-    expect(current()?.resultRefs.filter((ref) => ref.kind === 'session')).toHaveLength(2);
+    expect(current()?.resultRefs.filter((ref) => ref.kind === 'session')).toHaveLength(delivery === 'notify' ? 2 : 1);
     expect(current()?.toolCallIds).toEqual(['start-process']);
     const journal = (await agent.get(IWireService).readRestoreChains()).journal;
     const cut = journal.findIndex((entry) => entry.type === CronExecutionFinished.type && entry['executionId'] === run.executionId);
     expect(cut).toBeGreaterThan(0);
+    const terminated = journal.findIndex((entry) => entry.type === 'task.terminated');
+    expect(terminated).toBeGreaterThan(0);
+    for (const [name, keys, expected] of [
+      ['before delivery', [], 'waiting_result'],
+      ['another status', [`${taskId}\0failed\0task:${taskId}:failed`], 'waiting_result'],
+      ['explicit delivery', [`${taskId}\0completed\0task:${taskId}:completed`], 'finished'],
+    ] as const) {
+      const records = journal.slice(0, terminated + 1);
+      if (keys.length) records.push({ type: 'task.waitDelivered', agentId: 'main', keys });
+      const early = createTestAgent({ persistence: new InMemoryWireRecordPersistence(records) });
+      try {
+        await early.restorePersisted();
+        expect(early.get(IAgentCronService).getExecutionState().executions.get(run.executionId)?.state, name).toBe(delivery === 'suppress' ? 'finished' : expected);
+      } finally {
+        await early.dispose();
+      }
+    }
     const restored = createTestAgent({ persistence: new InMemoryWireRecordPersistence(journal.slice(0, cut)) });
     try {
       await restored.restorePersisted();
@@ -488,7 +536,59 @@ test('tracks the result notice of a detached process and leaves the idle session
       await restored.dispose();
     }
   } finally {
+    releaseNotice.resolve();
     exit.resolve(0);
     await agent.dispose();
+  }
+});
+
+test('records only current-session media from the scheduled tool output live and after replay', async ({ agent, model }) => {
+  vi.stubEnv('KIMI_CODE_EXPERIMENTAL_WORKSPACE_TASK_CENTER', '1');
+  const store = agent.get(ISessionMediaStore);
+  const published = await mcpResultToExecutableOutput({ isError: false, content: [{ type: 'image', mimeType: 'image/png', data: ONE_PIXEL_PNG_BASE64 }] }, 'mcp__example__image', { attachmentStore: store });
+  if (!Array.isArray(published.output)) throw new Error('Expected MCP image output');
+  const image = published.output.find((part) => part.type === 'image_url');
+  if (!image) throw new Error('Expected MCP image reference');
+  const other = createTestAgent();
+  let foreign: string;
+  try {
+    const otherStore = other.get(ISessionMediaStore);
+    foreign = await otherStore.put({ bytes: Buffer.from(ONE_PIXEL_PNG_BASE64, 'base64'), mimeType: 'image/png', filename: 'other.png' });
+    expect(await otherStore.get(foreign)).toBeDefined();
+    expect(await store.get(foreign)).toBeUndefined();
+  } finally {
+    await other.dispose();
+  }
+  const media = { ...published, output: [...published.output, { type: 'image_url' as const, imageUrl: { url: foreign } }, { type: 'image_url' as const, imageUrl: { url: 'https://example.test/image.png' } }] };
+  const tool = shapeTool('MediaEvidence', { media });
+  agent.get(IAgentToolRegistryService).register(tool);
+  await agent.restorePersisted();
+  await agent.rpc.setPermission({ mode: 'yolo' });
+  const cron = agent.get(IAgentCronService);
+  const task = cron.addTask({ cron: '0 0 * * *', prompt: 'Read media' });
+  model.script(call(tool.name, { shape: 'media' }), say('Received.'));
+  const run = await cron.requestRun(task.id, { idempotencyKey: 'media' });
+  await vi.waitFor(() => expect(cron.getExecutionState().executions.get(run.executionId)?.state).toBe('finished'));
+  expect(model.requests().at(-1)?.view.messages.some((message) => message.role === 'tool')).toBe(true);
+  const files = [{ kind: 'file', artifactId: image.imageUrl.url.slice('kimi-file://'.length) }];
+  const journal = (await agent.get(IWireService).readRestoreChains()).journal;
+  const records = journal.filter((entry) => entry.type !== 'cron.execution_finished' && entry.type !== 'cron.execution_observed');
+  const live = cron.getExecutionState().executions.get(run.executionId)?.resultRefs.filter((ref) => ref.kind === 'file');
+  expect(live).toEqual(files);
+  for (const parent of ['recorded', 'unrelated']) {
+    const replay = records.map((entry) => {
+      const event = entry['event'];
+      if (parent === 'unrelated' && entry.type === 'context.append_loop_event' && typeof event === 'object' && event !== null &&
+        'type' in event && event.type === 'tool.result') return { ...entry, event: { ...event, parentUuid: 'unrelated' } };
+      return entry;
+    });
+    const restored = createTestAgent({ persistence: new InMemoryWireRecordPersistence(replay) }, sessionService(ISessionMediaStore, store));
+    try {
+      await restored.restorePersisted();
+      const refs = restored.get(IAgentCronService).getExecutionState().executions.get(run.executionId)?.resultRefs;
+      expect(refs?.filter((ref) => ref.kind === 'file')).toEqual(parent === 'recorded' ? files : []);
+    } finally {
+      await restored.dispose();
+    }
   }
 });

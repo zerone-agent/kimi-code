@@ -26,11 +26,12 @@ import type { ContentPart } from '@moonshot-ai/core/llm/message';
 import { ContextAppendLoopEvent, ContextAppendMessage } from '#/agent/contextMemory/contextEvents';
 import { IAgentReminderService } from '#/features/reminder/reminderService';
 import { MAIN_AGENT_ID } from '#/session/agentLifecycle/agentLifecycle';
-import { ISessionContext } from '#/session/sessionContext/sessionContext';
 import { Forked } from '#/session/agentLifecycle/forked';
 import { IEventDispatcher } from '#/state/eventDispatcher';
 
 import { IEventBus } from '#/app/event/eventBus';
+import { restoredWaitDeliveries } from '#/agent/task/completionRestore';
+import { IAgentTaskService } from '#/agent/task/task';
 import { taskNotificationId } from '#/agent/task/taskOutput';
 import { TurnEnded, TurnPrompt } from '#/agent/loop/turnOps';
 import type { WireRecord } from '#/wire/record';
@@ -39,7 +40,7 @@ import { CoreLoopEvent } from '#/agent/loop/coreLoopEvent';
 import { IFlagService } from '#/app/flag/flag';
 import { WORKSPACE_TASK_CENTER_FLAG } from './flag';
 
-import { classifyCronFailure, CronExecutionObserver, cronTurnOutcome, journalToolEvidence } from './cronExecutionObserver';
+import { classifyCronFailure, CronExecutionObserver, cronTurnOutcome, type CronTurnOutcome, journalToolEvidence } from './cronExecutionObserver';
 import { CronAdd, CronCursor, CronDelete, CronFired, type CronModelState } from './cronOps';
 
 import { createCronExecutionState, foldCronExecution } from './cronExecutionFold';
@@ -411,6 +412,100 @@ async function tickCron(
   }
 }
 
+async function recoverExecution(
+  runtime: AgentActorContext<CronModelState>, observer: CronExecutionObserver, execution: CronExecution,
+  records: readonly WireRecord[], waitDeliveries: ReadonlySet<string>,
+): Promise<void> {
+  const { executionId } = execution;
+  const first = records.findIndex((record) => {
+    if (record.type !== TurnPrompt.type || record['promptId'] !== execution.promptId) return false;
+    const origin = TurnPrompt.schema.safeParse(record).data?.origin;
+    return origin?.kind === 'cron_job' && origin.executionId === executionId && origin.jobId === execution.taskId;
+  });
+  if (first >= 0 || execution.state !== 'handing_off') {
+    await runtime.get(IEventDispatcher).flush();
+    await commitScheduledOccurrence(runtime, execution, execution.handedOffAt ?? execution.requestedAt);
+  }
+  const backgrounds = new Set(execution.resultRefs.flatMap((ref) => ref.kind === 'background' ? [ref.taskId] : []));
+  const handled = new Set<string>();
+  const turns = new Set<string>();
+  let state: CronTurnOutcome = 'needs_review';
+  let error: unknown;
+  let denied = false;
+  for (let index = first; index >= 0 && index < records.length; index++) {
+    const record = records[index]!;
+    if (record.type !== TurnPrompt.type) continue;
+    const prompt = TurnPrompt.schema.safeParse(record).data;
+    if (!prompt || prompt.turnId === undefined) continue;
+    const origin = prompt.origin;
+    if (index !== first && !(origin?.kind === 'task' && backgrounds.has(origin.taskId) &&
+      origin.notificationId === taskNotificationId(origin.taskId, origin.status) && prompt.promptId === origin.notificationId)) continue;
+    const turnId = prompt.turnId;
+    turns.add(String(turnId));
+    await runtime.dispatch(new CronExecutionObserved({ executionId, state: 'running', turnIds: [String(turnId)] }));
+    const end = records.findIndex((item, pos) => pos > index && item.type === TurnEnded.type && item['turnId'] === turnId);
+    const ended = TurnEnded.schema.safeParse(records[end]).data;
+    if (!ended || ended.stopReason === 'prompt_only') {
+      state = 'needs_review';
+      break;
+    }
+    const slice = records.slice(index + 1, end);
+    const consumed = new Set<string>();
+    const competition = slice.some((item) => {
+      if (item.type === 'turn.steer') return item['turnId'] === turnId;
+      if (item.type !== ContextAppendMessage.type) return false;
+      const message = ContextAppendMessage.schema.safeParse(item).data?.message;
+      if (message?.role !== 'user' || message.origin?.kind === 'injection') return false;
+      const source = message.origin;
+      if (source?.kind === 'task' && backgrounds.has(source.taskId) && source.notificationId === taskNotificationId(source.taskId, source.status) &&
+        (message.id === undefined || message.id === source.notificationId)) {
+        consumed.add(source.notificationId);
+        return false;
+      }
+      return message.id !== undefined && message.id !== prompt.promptId;
+    });
+    if (competition) {
+      state = 'needs_review';
+      break;
+    }
+    const finalAnswer = hasJournalFinalAnswer(slice, turnId);
+    const evidence = await journalToolEvidence(slice, turnId, runtime);
+    for (const ref of evidence.resultRefs) if (ref.kind === 'background') backgrounds.add(ref.taskId);
+    if (finalAnswer) evidence.resultRefs.push({ kind: 'session', turnId: String(turnId) });
+    if (evidence.toolCallIds.length || evidence.resultRefs.length) await runtime.dispatch(new CronExecutionObserved({
+      executionId, state: 'running', toolCallIds: evidence.toolCallIds, resultRefs: evidence.resultRefs,
+    }));
+    state = cronTurnOutcome(ended.reason, ended.continuation, Boolean(ended.modelSteps?.length), finalAnswer);
+    if (ended.reason === 'completed' && ended.continuation === 'background' && ended.modelSteps?.length && backgrounds.size) state = 'finished';
+    if (state === 'finished' && (evidence.incomplete || (execution.state === 'waiting_approval' && index === first && !evidence.verifiedApproval))) state = 'needs_review';
+    else if (state === 'finished' && evidence.denied) {
+      state = 'failed';
+      denied = true;
+    }
+    error = ended.error;
+    if (state !== 'finished') break;
+    if (origin?.kind === 'task') handled.add(origin.notificationId);
+    for (const id of consumed) handled.add(id);
+  }
+  if (!execution.turnIds.every((id) => turns.has(id))) state = 'needs_review';
+  if (state === 'finished' && backgrounds.size) {
+    for (const taskId of backgrounds) {
+      const task = runtime.get(IAgentTaskService).getTask(taskId);
+      if (!task) continue;
+      const id = taskNotificationId(taskId, task.status);
+      if (waitDeliveries.has([taskId, task.status, id].join('\0'))) handled.add(id);
+    }
+    const unattributed = records.slice(first).some((item) => {
+      if (item.type !== ContextAppendMessage.type) return false;
+      const source = ContextAppendMessage.schema.safeParse(item).data?.message?.origin;
+      return source?.kind === 'task' && backgrounds.has(source.taskId) && !handled.has(source.notificationId);
+    });
+    if (unattributed) state = 'needs_review';
+    observer.markNoticesHandled(executionId, handled);
+  }
+  await observer.settle(executionId, { state, ...(state === 'failed' && { failureKind: denied ? 'permission' : classifyCronFailure(error) }) });
+}
+
 const cronEffects = fromCallback(({
   input,
   receive,
@@ -471,57 +566,13 @@ const cronEffects = fromCallback(({
       if (execution.state === 'waiting_result') observer.observe(execution);
     }
     const ambiguous = [...input.runtime.getState().ledger.executions.values()].filter((execution) =>
-      execution.state === 'handing_off' || execution.state === 'running' || execution.state === 'waiting_approval');
-    const records = ambiguous.length ? (await input.runtime.get(IWireService).readRestoreChains()).journal : [];
-    for (const execution of ambiguous) {
-      const initialPrompt = records.find((record) => {
-        if (record.type !== TurnPrompt.type || record['agentId'] !== input.runtime.agent.agentId || record['promptId'] !== execution.promptId) return false;
-        const parsed = TurnPrompt.schema.safeParse(record);
-        const origin = parsed.data?.origin;
-        return origin?.kind === 'cron_job' && origin.executionId === execution.executionId && origin.jobId === execution.taskId;
-      });
-      const backgrounds = execution.resultRefs.flatMap((ref) => ref.kind === 'background' ? [ref.taskId] : []);
-      const notices = initialPrompt && backgrounds.length ? records.slice(records.indexOf(initialPrompt) + 1).filter((record) => {
-        if (record.type !== TurnPrompt.type || record['agentId'] !== input.runtime.agent.agentId) return false;
-        const parsed = TurnPrompt.schema.safeParse(record).data;
-        const origin = parsed?.origin;
-        return origin?.kind === 'task' && backgrounds.includes(origin.taskId) && parsed?.promptId === taskNotificationId(origin.taskId, origin.status);
-      }) : [];
-      const prompt = notices.at(-1) ?? initialPrompt;
-      const ownedTurns = new Set([initialPrompt, ...notices].map((entry) => String(entry?.['turnId'])));
-      const turnId = prompt?.['turnId'];
-      const afterPrompt = prompt ? records.slice(records.indexOf(prompt) + 1) : [];
-      const endIndex = afterPrompt.findIndex((record) =>
-        record.type === TurnEnded.type && record['agentId'] === input.runtime.agent.agentId && record['turnId'] === turnId);
-      const ended = TurnEnded.schema.safeParse(afterPrompt[endIndex]).data;
-      const turnRecords = afterPrompt.slice(0, endIndex < 0 ? 0 : endIndex).filter((record) => record['agentId'] === input.runtime.agent.agentId);
-      if (typeof turnId === 'number') {
-        await input.runtime.dispatch(new CronExecutionObserved({ executionId: execution.executionId, state: 'running', turnIds: [String(turnId)] }));
-      }
-      if (prompt || execution.state !== 'handing_off') {
-        await input.runtime.get(IEventDispatcher).flush();
-        await commitScheduledOccurrence(input.runtime, execution, execution.handedOffAt ?? execution.requestedAt);
-      }
-      const competingInput = turnRecords.some((record) => {
-        if (record.type === 'turn.steer') return record['turnId'] === turnId;
-        if (record.type !== ContextAppendMessage.type) return false;
-        const message = ContextAppendMessage.schema.safeParse(record).data?.message;
-        return message?.role === 'user' && message.origin?.kind !== 'injection' && message.id !== undefined && message.id !== prompt?.['promptId'];
-      });
-      const unique = typeof turnId === 'number' && !competingInput && ended?.stopReason !== 'prompt_only' &&
-        execution.turnIds.every((id) => ownedTurns.has(id));
-      const finalAnswer = unique && hasJournalFinalAnswer(turnRecords, turnId);
-      let state = unique ? cronTurnOutcome(ended?.reason, ended?.continuation, Boolean(ended?.modelSteps?.length), finalAnswer) : 'needs_review' as const;
-      if (unique) {
-        const { toolCallIds, resultRefs, incomplete } = journalToolEvidence(turnRecords, turnId, input.runtime.get(ISessionContext).workspaceId);
-        if (finalAnswer) resultRefs.push({ kind: 'session', turnId: String(turnId) });
-        if (toolCallIds.length || resultRefs.length) await input.runtime.dispatch(new CronExecutionObserved({
-          executionId: execution.executionId, state: 'running', toolCallIds, resultRefs,
-        }));
-        if (ended?.reason === 'completed' && ended.continuation === 'background' && ended.modelSteps?.length && execution.resultRefs.some((ref) => ref.kind === 'background')) state = 'finished';
-        if (incomplete && state === 'finished') state = 'needs_review';
-      }
-      await observer.settle(execution.executionId, { state, ...(state === 'failed' && { failureKind: classifyCronFailure(ended?.error) }) });
+      execution.state === 'handing_off' || execution.state === 'running' || execution.state === 'waiting_approval' ||
+      (execution.state === 'waiting_result' && execution.resultRefs.some((ref) => ref.kind === 'background')));
+    if (ambiguous.length) {
+      const { journal, restorable } = await input.runtime.get(IWireService).readRestoreChains();
+      const records = journal.filter((record) => record['agentId'] === input.runtime.agent.agentId);
+      const delivered = restoredWaitDeliveries(restorable, input.runtime.agent.agentId);
+      for (const execution of ambiguous) await recoverExecution(input.runtime, observer, execution, records, delivered);
     }
     await checkWaitingResults();
     trackResults();

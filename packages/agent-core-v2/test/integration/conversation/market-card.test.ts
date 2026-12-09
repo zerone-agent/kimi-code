@@ -494,5 +494,23 @@ test('records a rejected scheduled approval without trusting the subsequent mode
   await vi.waitFor(() => expect(cron.getExecutionState().executions.get(run.executionId)).toMatchObject({
     state: 'failed', failureKind: 'permission',
   }));
+  const journal = (await agent.get(IWireService).readRestoreChains()).journal.filter((record) =>
+    record.type !== 'cron.execution_finished' && (record.type !== 'cron.execution_observed' || record['state'] === 'waiting_approval'));
+  for (const invalid of ['none', 'request', 'tool']) {
+    const records = journal.map((record) => {
+      if (invalid === 'request' && record.type === 'interaction.resolved') return { ...record, id: 'different-request' };
+      if (invalid === 'tool' && record.type === 'permission.record_approval_result') return { ...record, toolCallId: 'different-tool' };
+      return record;
+    });
+    const restored = createTestAgent({ persistence: new InMemoryWireRecordPersistence(records) }, sessionService(ISessionContext, agent.get(ISessionContext)));
+    try {
+      await restored.restorePersisted();
+      expect(restored.get(IAgentCronService).getExecutionState().executions.get(run.executionId)).toMatchObject(
+        invalid === 'none' ? { state: 'failed', failureKind: 'permission' } : { state: 'needs_review' },
+      );
+    } finally {
+      await restored.dispose();
+    }
+  }
   expect(await agent.get(IMarketCardService).list(agent.get(ISessionContext).workspaceId)).toHaveLength(0);
 });
