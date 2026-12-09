@@ -1,7 +1,7 @@
 import { FILE_PREVIEW_MAX_BYTES, type FileData } from '@moonshot-ai/app-core/client';
 import { computed, onScopeDispose, ref, shallowRef, watch, type Ref } from 'vue';
 import { v4 as uuid } from 'uuid';
-import type { AppMarketArtifactKind, AppWorkspaceTaskResultRef, AppWorkspaceTask, AppWorkspaceTaskPage, AppWorkspaceTaskRef, AppWorkspaceTaskRun, AppWorkspaceTaskRunRef } from '@moonshot-ai/app-core/api';
+import { isFileTooLargeError, type ListSessionsInput, type AppMarketArtifactKind, type AppWorkspaceTaskResultRef, type AppWorkspaceTask, type AppWorkspaceTaskPage, type AppWorkspaceTaskRef, type AppWorkspaceTaskRun, type AppWorkspaceTaskRunRef } from '@moonshot-ai/app-core/api';
 import type { TaskCenterTarget } from '@moonshot-ai/app-core/lib';
 import { getClientApi, getDeviceApi } from '../client/api';
 
@@ -196,7 +196,7 @@ export function useTaskResultPreview(
     let objectUrl: string | undefined;
     cleanup(() => { controller.abort(); if (objectUrl) URL.revokeObjectURL(objectUrl); });
     try {
-      const data = await getDeviceApi(context.value.hostId).getSessionMediaBlob(context.value.target.sessionId, value.artifactId, { signal: controller.signal, prefixBytes: FILE_PREVIEW_MAX_BYTES + 1 });
+      const data = await getDeviceApi(context.value.hostId).getSessionMediaBlob(context.value.target.sessionId, value.artifactId, { signal: controller.signal, maxBytes: FILE_PREVIEW_MAX_BYTES });
       controller.signal.throwIfAborted();
       if (data.size > FILE_PREVIEW_MAX_BYTES) throw new Error(sizeError());
       const mime = data.type.split(';')[0] || 'application/octet-stream';
@@ -208,7 +208,7 @@ export function useTaskResultPreview(
       url.value = objectUrl;
       file.value = { path: value.artifactId, mime, size: data.size, isBinary: !text, encoding: text ? 'utf-8' : 'base64', content };
     } catch (cause) {
-      if (!controller.signal.aborted) fileError.value = cause instanceof Error ? cause.message : String(cause);
+      if (!controller.signal.aborted) fileError.value = isFileTooLargeError(cause) ? sizeError() : cause instanceof Error ? cause.message : String(cause);
     }
   }, { flush: 'sync' });
   const market = computed(() => {
@@ -220,6 +220,21 @@ export function useTaskResultPreview(
       readArtifact: (card: string, id: string, kind: AppMarketArtifactKind, signal?: AbortSignal) => api.readMarketCardArtifact(value.workspaceId, card, id, kind, { signal }) };
   });
   return { blob, file, url, fileError, market };
+}
+
+export async function* taskSessionPages(hostId: string | undefined, input: ListSessionsInput, signal: AbortSignal) {
+  const api = getDeviceApi(hostId);
+  const seen = new Set<string>();
+  let pageToken: string | undefined;
+  do {
+    const page = await api.listSessions({ ...input, pageToken }, { signal });
+    signal.throwIfAborted();
+    if (page.unavailableHosts?.length) throw new Error('Session list is incomplete');
+    yield page.items;
+    pageToken = page.nextPageToken ?? undefined;
+    if (pageToken && seen.has(pageToken)) throw new Error('Session pagination did not advance');
+    if (pageToken) seen.add(pageToken);
+  } while (pageToken);
 }
 
 export function useTaskSessionNames(
@@ -243,18 +258,12 @@ export function useTaskSessionNames(
     const controller = new AbortController();
     cleanup(() => controller.abort());
     const resolved = new Map(stored.value);
-    let pageToken: string | undefined;
-    const seen = new Set<string>();
     try {
-      const api = getDeviceApi(hostId);
-      do {
-        const page = await api.listSessions({ workspaceId: target.workspaceId, archived: 'all', pageToken }, { signal: controller.signal });
-        if (controller.signal.aborted) return;
-        for (const session of page.items) if (ids.delete(session.id)) resolved.set(session.id, session.title);
-        pageToken = page.nextPageToken ?? undefined;
-        if (pageToken && seen.has(pageToken)) throw new Error('Session pagination did not advance');
-        if (pageToken) seen.add(pageToken);
-      } while (pageToken && ids.size);
+      for await (const items of taskSessionPages(hostId, { workspaceId: target.workspaceId, archived: 'all' }, controller.signal)) {
+        for (const session of items) if (ids.delete(session.id)) resolved.set(session.id, session.title);
+        if (!ids.size) break;
+      }
+      controller.signal.throwIfAborted();
       stored.value = resolved;
     } catch (cause) {
       if (!controller.signal.aborted) error.value = cause instanceof Error ? cause.message : String(cause);

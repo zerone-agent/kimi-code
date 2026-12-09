@@ -1677,7 +1677,7 @@ export interface KimiWebApi {
   getFileUrl(fileId: string): string;
   getFileBlob(fileId: string, options?: MediaBlobOptions): Promise<Blob>;
   getSessionMediaUrl(sessionId: string, fileId: string): string;
-  getSessionMediaBlob(sessionId: string, fileId: string, options?: MediaBlobOptions): Promise<Blob>;
+  getSessionMediaBlob(sessionId: string, fileId: string, options?: FileDownloadOptions): Promise<Blob>;
 
   readHostFileContent(path: string): Promise<{ path: string; content: string; encoding: 'utf-8' | 'base64'; mime: string; isBinary: boolean; size: number }>;
   createHostFileMediaSource(path: string): Promise<FileMediaSource>;

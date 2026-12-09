@@ -2416,7 +2416,7 @@ export class DaemonKimiWebApi implements KimiWebApi {
     );
   }
 
-  async getSessionMediaBlob(sessionId: string, fileId: string, options?: MediaBlobOptions): Promise<Blob> {
+  async getSessionMediaBlob(sessionId: string, fileId: string, options?: FileDownloadOptions): Promise<Blob> {
     return this.http.getBlob(
       `/sessions/${encodeURIComponent(sessionId)}/media/${encodeURIComponent(fileId)}`,
       undefined,

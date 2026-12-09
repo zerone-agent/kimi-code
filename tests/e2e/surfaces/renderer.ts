@@ -815,6 +815,23 @@ export class RendererSurface implements DriverActionsOn<'desktop' | 'web'> {
     }
   }
 
+  async openTaskCenter(expected: 'empty' | { instruction: string; sourceSession: string }): Promise<void> {
+    await this.press('openTaskCenter()', 'Task Center', this.sidebar().getByRole('button', { name: 'Task Center', exact: true }));
+    const main = this.page.getByRole('main').filter({ has: this.page.getByRole('heading', { name: 'Task Center', exact: true }) });
+    const rows = main.getByRole('listitem');
+    const empty = main.getByText('No scheduled tasks', { exact: true });
+    const state = await this.wait('the task list or empty state', async () =>
+      await empty.isVisible() ? 'empty' : await rows.first().isVisible() ? 'populated' : undefined);
+    if (expected === 'empty' && state === 'empty') return;
+    if (expected !== 'empty' && state === 'populated') {
+      const match = rows.filter({ has: this.page.getByRole('button', { name: expected.instruction, exact: true }) })
+        .filter({ has: this.page.getByRole('button', { name: expected.sourceSession, exact: true }) });
+      await this.wait(`a task row with instruction and source ${JSON.stringify(expected)}`, async () => (await match.first().isVisible()) || undefined);
+      return;
+    }
+    throw new Error(`openTaskCenter() expected ${JSON.stringify(expected)}, found ${state}.`);
+  }
+
   async openDashboard(expected?: 'empty' | 'populated'): Promise<void> {
     const entry = this.sidebar().getByRole('button', { name: 'Dashboard', exact: true });
     await this.press('openDashboard()', 'the dashboard', entry);
@@ -1436,7 +1453,15 @@ export class RendererSurface implements DriverActionsOn<'desktop' | 'web'> {
     }
     const target = others[0]!.id;
     const prompt = firstPromptOf(title);
-    await this.press('openSession()', `the session ${JSON.stringify(title)} in the sidebar`, this.sessionRow(target).locator(SESSION_TITLE));
+    const taskCenter = this.page.getByRole('main').filter({ has: this.page.getByRole('heading', { name: 'Task Center', exact: true }) });
+    const sourceButton = taskCenter.getByRole('listitem').getByRole('button', { name: title, exact: true });
+    if (await sourceButton.count() === 1 && await sourceButton.isVisible()) {
+      await sourceButton.focus();
+      await this.wait('the task source button to receive keyboard focus', async () => (await sourceButton.and(this.page.locator(':focus')).isVisible()) || undefined);
+      await this.page.keyboard.press('Enter');
+    } else {
+      await this.press('openSession()', `the session ${JSON.stringify(title)} in the sidebar`, this.sessionRow(target).locator(SESSION_TITLE));
+    }
     let cutOff = false;
     const outcome = await this.wait(`the conversation of the session ${JSON.stringify(title)} to show its first prompt`, async () => {
       if (this.openSessionId() !== target || !((await this.idle()) || (await this.approvalShown()))) return undefined;

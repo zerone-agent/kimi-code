@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, provide, ref, shallowRef, watch } from 'vue';
-import type { AppWorkspaceTaskResultRef } from '@moonshot-ai/app-core/api';
+import type { AppSession, AppWorkspaceTaskResultRef } from '@moonshot-ai/app-core/api';
 import { ResolveImageKey } from '@moonshot-ai/app-core/contracts';
 import { useKimiWebClient } from '@moonshot-ai/app-client/client';
 import { OpenWithDefaultAppKey } from '@moonshot-ai/app-client/contracts';
-import { canRunWorkspaceTask, useTaskHostCapability, useTaskResultPreview, useTaskSessionNames, useWorkspaceTasks } from '@moonshot-ai/app-client/composables';
+import { taskSessionPages, canRunWorkspaceTask, useTaskHostCapability, useTaskResultPreview, useTaskSessionNames, useWorkspaceTasks } from '@moonshot-ai/app-client/composables';
 import { connectionStore, hostsStore, sessionsStore, workspacesStore } from '@moonshot-ai/app-client/stores';
 import { FilePreview, MarketCardEvidence, SearchSessionsDialog, TaskRunDetail, WorkspaceTaskCenter } from '@moonshot-ai/app-components';
 import { useKimiI18n } from '@moonshot-ai/app-i18n';
@@ -34,17 +34,36 @@ const candidates = computed(() => {
   return client.sessionsForView.value.filter(s => ids.has(s.id));
 });
 const picker = ref(false);
+const pickerIds = shallowRef(new Set<string>());
+const pickerRows = computed(() => candidates.value.filter(row => pickerIds.value.has(row.id)));
+const pickerError = ref('');
+let pickerRequest: AbortController | undefined;
+onUnmounted(() => pickerRequest?.abort());
 const noSession = ref(false);
 const result = shallowRef<AppWorkspaceTaskResultRef>();
-watch(context, () => { result.value = undefined; picker.value = false; noSession.value = false; }, { flush: 'sync' });
+watch(context, () => { pickerRequest?.abort(); pickerError.value = ''; result.value = undefined; picker.value = false; noSession.value = false; }, { flush: 'sync' });
 async function createInChat() {
   const active = candidates.value.find(s => s.id === client.activeSessionId.value);
   if (active) { emit('conversation', active.id, { compose: true }); return; }
-  const start = context.value;
-  await client.loadAllSessions();
-  if (context.value !== start) return;
-  picker.value = candidates.value.length > 0;
-  noSession.value = !picker.value;
+  if (!target.value || !available.value) return;
+  pickerRequest?.abort();
+  const request = new AbortController();
+  pickerRequest = request;
+  pickerError.value = '';
+  noSession.value = false;
+  const items: AppSession[] = [];
+  try {
+    for await (const page of taskSessionPages(hostId.value, { workspaceId: target.value.workspaceId, archived: false }, request.signal)) items.push(...page);
+    request.signal.throwIfAborted();
+    const store = sessionsStore();
+    const known = new Set(store.sessions.map(row => row.id));
+    for (const item of items) if (!known.has(item.id)) store.upsertSessionSorted({ ...item, hostId: hostId.value });
+    pickerIds.value = new Set(items.map(item => item.id));
+    picker.value = pickerRows.value.length > 0;
+    noSession.value = !picker.value;
+  } catch (cause) {
+    if (!request.signal.aborted) pickerError.value = cause instanceof Error ? cause.message : String(cause);
+  }
 }
 function locate(anchor: { turnNumber?: number; toolId?: string }) {
   if (target.value?.sessionId) emit('conversation', target.value.sessionId, anchor);
@@ -78,10 +97,11 @@ provide(ResolveImageKey, async src => result.value?.kind === 'file' && (src === 
           <span v-if="updatedAt !== undefined">{{ t('workspace.taskCenter.cache', { time: new Date(updatedAt).toLocaleString(locale) }) }}</span>
         </p>
         <p v-else-if="supported === false">{{ t('workspace.taskCenter.unsupported') }}</p>
-        <p v-if="error || probeError" role="alert">{{ error || probeError }} <button @click="probeError ? retryProbe() : reload()">{{ t('workspace.taskCenter.reload') }}</button></p>
+        <p v-if="probeError || (available && error)" role="alert">{{ probeError || error }} <button @click="probeError ? retryProbe() : reload()">{{ t('workspace.taskCenter.reload') }}</button></p>
         <template v-if="supported !== false">
           <p v-if="connected && !updatedAt && !error && !probeError && (loading || supported === undefined)" role="status">{{ t('workspace.taskCenter.loading') }}</p>
           <button :disabled="!available" @click="createInChat">{{ t('workspace.taskCenter.create') }}</button>
+          <p v-if="pickerError" role="alert">{{ pickerError }} <button @click="createInChat">{{ t('workspace.taskCenter.reload') }}</button></p>
           <p v-if="noSession">{{ t('workspace.taskCenter.noSession') }}</p>
           <button v-if="target.taskId" @click="client.openTaskCenter(target.executionId ? { workspaceId: target.workspaceId, sessionId: target.sessionId, taskId: target.taskId } : { workspaceId: target.workspaceId })">{{ t('workspace.taskCenter.back') }}</button>
           <p v-if="sessionNamesError" role="alert">{{ sessionNamesError }} <button @click="retryNames">{{ t('workspace.taskCenter.reload') }}</button></p>
@@ -94,7 +114,7 @@ provide(ResolveImageKey, async src => result.value?.kind === 'file' && (src === 
           <p v-if="!target.taskId && updatedAt !== undefined && !tasks.length && !incomplete.length && !error">{{ t('workspace.taskCenter.empty') }}</p>
         </template>
       </template>
-      <SearchSessionsDialog v-if="picker" :sessions="candidates" :workspaces="[]" :active-id="client.activeSessionId.value ?? ''" @close="picker = false" @select="emit('conversation', $event, { compose: true })" />
+      <SearchSessionsDialog v-if="picker" :sessions="pickerRows" :workspaces="[]" :active-id="client.activeSessionId.value ?? ''" @close="picker = false" @select="emit('conversation', $event, { compose: true })" />
       <MarketCardEvidence v-if="market" :key="JSON.stringify([hostId, market.workspaceId, market.cardId, market.runId])" v-bind="market" mode="evidence" @close="result = undefined" />
       <p v-else-if="result?.kind === 'market'" role="alert">{{ t('workspace.taskCenter.missing') }}</p>
       <FilePreview v-if="result?.kind === 'file'" :file="file ?? null" :loading="!file && !fileError" :error="fileError" :media-url="url" :document-blob="blob" :external-actions="false" closable @close="result = undefined" />
@@ -102,8 +122,9 @@ provide(ResolveImageKey, async src => result.value?.kind === 'file' && (src === 
   </main>
 </template>
 
+<style scoped src="./chat/conversation-layout.css"></style>
 <style scoped>
-.task-center-main { min-height: 0; overflow: hidden; }
+.task-center-main { min-height: 0; overflow: hidden; color: var(--color-text); box-sizing: border-box; }
 .task-scroll { overflow: auto; padding: var(--space-6); }
 h1 { font-size: 1.5rem; margin-block: var(--space-4); }
 select, .task-scroll > button, :deep(.tasks button), .task-scroll > p > button { font: inherit; color: inherit; background: var(--color-bg); border: 1px solid var(--color-line); border-radius: 6px; padding: var(--space-2) var(--space-3); }

@@ -66,4 +66,3 @@ export class CronExecutionFinished extends Event2<z.infer<typeof finished>> {
   static override readonly durable = true;
   static override readonly schema = finished;
 }
-

@@ -90,7 +90,7 @@ it('opens source-session media and the referenced market run only after an expli
     click('source-file');
     await vi.advanceTimersByTimeAsync(0);
     expect(device).toHaveBeenLastCalledWith('remote');
-    expect(api.getSessionMediaBlob).toHaveBeenCalledWith('s', 'source-file', { prefixBytes: expect.any(Number), signal: expect.any(AbortSignal) });
+    expect(api.getSessionMediaBlob).toHaveBeenCalledWith('s', 'source-file', { maxBytes: expect.any(Number), signal: expect.any(AbortSignal) });
     expect(host.textContent).toContain('Source text');
     click('prior-run');
     await vi.advanceTimersByTimeAsync(0);
@@ -168,4 +168,53 @@ it('shows a readable older run and its source even when the latest execution cor
     expect(host.textContent).toContain('Execution unreadable');
     expect(host.textContent).not.toContain('Requested');
   } finally { app.unmount(); }
+});
+
+it('retries a failed candidate read and reports an empty workspace only after a successful read', async () => {
+  vi.useFakeTimers();
+  client.activeSessionId.value = 'other';
+  api.getMeta.mockResolvedValue({ capabilities: { workspace_task_center: true } });
+  api.listWorkspaceTasks.mockResolvedValue({ items: [], incompleteSessionIds: [] });
+  api.listSessions.mockResolvedValueOnce({ items: [], nextPageToken: 'next' })
+    .mockRejectedValueOnce(new Error('Candidates unavailable')).mockResolvedValueOnce({ items: [], unavailableHosts: ['remote'], nextPageToken: null })
+    .mockResolvedValueOnce({ items: [], nextPageToken: null });
+  const { host, app } = await mount();
+  try {
+    const click = (label: string) => [...host.querySelectorAll('button')].find(b => b.textContent === label)!.click();
+    click('Create in conversation');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(host.textContent).toContain('Candidates unavailable');
+    expect(host.textContent).not.toContain('No existing conversation');
+    click('Reload');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(host.textContent).toContain('Session list is incomplete');
+    expect(host.textContent).not.toContain('No existing conversation');
+    click('Reload');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(host.textContent).toContain('No existing conversation');
+    expect(host.textContent).not.toContain('Candidates unavailable');
+    expect(api.listSessions).toHaveBeenCalledWith({ workspaceId: 'w', archived: false, pageToken: 'next' }, { signal: expect.any(AbortSignal) });
+    expect(device).toHaveBeenLastCalledWith('remote');
+  } finally { app.unmount(); }
+});
+
+it('suppresses stale resource retries offline and on an older host while allowing a failed probe to retry', async () => {
+  vi.useFakeTimers();
+  api.getMeta.mockResolvedValueOnce({ capabilities: { workspace_task_center: true } })
+    .mockRejectedValueOnce(new Error('Probe unavailable')).mockResolvedValueOnce({ capabilities: {} });
+  api.listWorkspaceTasks.mockRejectedValue(new Error('List unavailable'));
+  const { host, app } = await mount();
+  try {
+    expect(host.textContent).toContain('List unavailable');
+    connection.value = 'disconnected';
+    await nextTick();
+    expect(host.textContent).not.toContain('Reload');
+    connection.value = 'connected';
+    await vi.advanceTimersByTimeAsync(0);
+    expect(host.textContent).toContain('Probe unavailable');
+    [...host.querySelectorAll('button')].find(b => b.textContent === 'Reload')!.click();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(host.textContent).toContain('This host does not support Task Center');
+    expect(host.textContent).not.toContain('Reload');
+  } finally { app.unmount(); connection.value = 'connected'; }
 });
