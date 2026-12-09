@@ -23,7 +23,13 @@ export type CronExecution = CronExecutionIntent & {
 };
 
 export interface CronExecutionModel {
-  tasks: Map<string, { task: CronTask; planState: CronPlanState; endedAt?: number }>;
+  tasks: Map<string, {
+    task: CronTask;
+    planState: CronPlanState;
+    endedAt?: number;
+    lastRecordedOccurrence?: number;
+    historyIncomplete?: true;
+  }>;
   executions: Map<string, CronExecution>;
   idempotencyKeys: Map<string, string>;
 }

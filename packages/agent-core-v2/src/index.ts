@@ -452,6 +452,8 @@ export * from '#/agent/task/taskOutput';
 export * from '#/agent/task/taskService';
 import '#/features/cron/configSection';
 export * from '#/features/cron/cronTask';
+export * from '#/features/cron/cronReadModel';
+import '#/features/cron/cronReadModelService';
 export * from '#/features/cron/cronExecution';
 export * from '#/features/cron/cronExecutionFold';
 export * from '#/features/cron/cronExecutionOps';

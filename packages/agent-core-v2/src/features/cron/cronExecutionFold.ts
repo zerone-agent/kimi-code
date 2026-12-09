@@ -18,13 +18,17 @@ export function foldCronExecution(state: CronExecutionModel, record: WireRecord)
     switch (record.type) {
       case CronAdd.type: {
         const { task } = CronAdd.schema.parse(record);
-        model.tasks.set(task.id, { task, planState: 'active' });
+        model.tasks.set(task.id, { task, planState: 'active', ...(task.lastFiredAt === undefined ? {} : { historyIncomplete: true }) });
         break;
       }
       case CronCursor.type: {
         const { id, lastFiredAt } = CronCursor.schema.parse(record);
         const retained = model.tasks.get(id);
-        if (retained?.planState === 'active') retained.task.lastFiredAt = lastFiredAt;
+        if (retained?.planState === 'active') {
+          retained.task.lastFiredAt = lastFiredAt;
+          if (retained.lastRecordedOccurrence !== lastFiredAt) retained.historyIncomplete = true;
+          delete retained.lastRecordedOccurrence;
+        }
         break;
       }
       case CronDelete.type: {
@@ -33,6 +37,7 @@ export function foldCronExecution(state: CronExecutionModel, record: WireRecord)
           const retained = model.tasks.get(id);
           if (retained?.planState !== 'active') continue;
           retained.planState = reason ?? 'legacy_ended';
+          if ((reason === 'expired' || reason === 'one_shot_fired') && retained.lastRecordedOccurrence === undefined) retained.historyIncomplete = true;
           if (endedAt !== undefined) retained.endedAt = endedAt;
           if (reason !== 'cancelled') continue;
           for (const execution of model.executions.values()) {
@@ -48,6 +53,8 @@ export function foldCronExecution(state: CronExecutionModel, record: WireRecord)
         const intent = CronExecutionQueued.schema.parse(record);
         const key = JSON.stringify([intent.taskId, intent.trigger, intent.idempotencyKey]);
         if (model.idempotencyKeys.has(key) || model.executions.has(intent.executionId)) break;
+        const retained = model.tasks.get(intent.taskId);
+        if (intent.trigger === 'scheduled' && retained) retained.lastRecordedOccurrence = intent.occurrenceEnd;
         model.idempotencyKeys.set(key, intent.executionId);
         model.executions.set(intent.executionId, { ...intent, state: 'queued', turnIds: [], toolCallIds: [], resultRefs: [] });
         break;

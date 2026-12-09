@@ -18,7 +18,7 @@ import { type CronConfig, CRON_SECTION, DEFAULT_CRON_CONFIG } from '#/features/c
 import { computeNextCronRun, parseCronExpression, type ParsedCronExpression } from '#/features/cron/internal/cron-expr';
 import type { CronTask, CronTaskInit } from '#/features/cron/cronTask';
 import { renderCronFireXml } from '#/features/cron/internal/format';
-import { jitteredNextCronRunMs, oneShotJitteredNextCronRunMs } from '#/features/cron/internal/jitter';
+import { computeJitteredNext, nextCronTaskFire, jitteredNextCronRunMs, oneShotJitteredNextCronRunMs } from '#/features/cron/internal/jitter';
 import type { CronDeletedEvent, CronScheduledEvent } from '#/app/telemetry/events';
 import { ITelemetryService } from '#/app/telemetry/telemetry';
 import { BugIndicatingError } from '#/errors';
@@ -137,21 +137,6 @@ function isStaleAt(
   return Number.isFinite(age) && age >= STALE_THRESHOLD_MS;
 }
 
-function computeJitteredNext(
-  runtime: AgentActorContext<CronModelState>,
-  task: CronTask,
-  parsed: ParsedCronExpression,
-  baseMs: number,
-): number | null {
-  const ideal = computeNextCronRun(parsed, baseMs);
-  if (ideal === null) return null;
-  const noJitter = cronConfigOf(runtime).noJitter;
-  if (task.recurring === false) {
-    return oneShotJitteredNextCronRunMs(task, ideal, undefined, noJitter);
-  }
-  return jitteredNextCronRunMs(task, parsed, ideal, undefined, noJitter);
-}
-
 function parsedCron(state: CronEffectState, expression: string): ParsedCronExpression {
   const cached = state.parsedCache.get(expression);
   if (cached !== undefined) return cached;
@@ -247,7 +232,7 @@ async function processDue(
   }
   const cursor = task.lastFiredAt !== undefined && task.lastFiredAt <= now ? task.lastFiredAt : task.createdAt;
   const baseFromMs = Math.max(task.createdAt, cursor, state.lastSeenAt.get(task.id) ?? task.createdAt);
-  const nextFireAt = computeJitteredNext(runtime, task, parsed, baseFromMs);
+  const nextFireAt = computeJitteredNext(task, parsed, baseFromMs, cronConfigOf(runtime).noJitter);
   if (nextFireAt === null || now < nextFireAt) return;
   const ideal = computeNextCronRun(parsed, baseFromMs);
   let coalescedCount = 1;
@@ -647,19 +632,7 @@ function nextFireFor(
   task: CronTask,
 ): number | null {
   try {
-    const clocks = clocksOf(runtime);
-    const parsed = parseCronExpression(task.cron);
-    const persistedCursor =
-      task.lastFiredAt !== undefined &&
-      Number.isFinite(task.lastFiredAt) &&
-      task.lastFiredAt <= clocks.wallNow()
-        ? task.lastFiredAt
-        : undefined;
-    const baseFromMs =
-      persistedCursor !== undefined && persistedCursor > task.createdAt
-        ? persistedCursor
-        : task.createdAt;
-    return computeJitteredNext(runtime, task, parsed, baseFromMs);
+    return nextCronTaskFire(task, clocksOf(runtime).wallNow(), cronConfigOf(runtime).noJitter);
   } catch (error) {
     debugLog(runtime, `nextFireFor skipping task ${task.id}: ${error instanceof Error ? error.message : String(error)}`);
     return null;
