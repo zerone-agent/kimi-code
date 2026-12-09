@@ -40,11 +40,11 @@ import { CoreLoopEvent } from '#/agent/loop/coreLoopEvent';
 import { IFlagService } from '#/app/flag/flag';
 import { WORKSPACE_TASK_CENTER_FLAG } from './flag';
 
-import { classifyCronFailure, CronExecutionObserver, cronTurnOutcome, type CronTurnOutcome, journalToolEvidence } from './cronExecutionObserver';
+import { CronExecutionObserver, cronTurnOutcome, type CronTurnOutcome, journalToolEvidence } from './cronExecutionObserver';
 import { CronAdd, CronCursor, CronDelete, CronFired, type CronModelState } from './cronOps';
 
 import { createCronExecutionState, foldCronExecution } from './cronExecutionFold';
-import type { CronExecution, CronExecutionModel } from './cronExecution';
+import type { CronExecution, CronExecutionModel, CronFailureKind } from './cronExecution';
 import { CronExecutionQueued, CronExecutionHandingOff, CronExecutionObserved, CronExecutionFinished } from './cronExecutionOps';
 
 const executionEvents = [CronExecutionQueued, CronExecutionHandingOff, CronExecutionObserved, CronExecutionFinished];
@@ -447,8 +447,7 @@ async function recoverExecution(
   const handled = new Set<string>();
   const turns = new Set<string>();
   let state: CronTurnOutcome = 'needs_review';
-  let error: unknown;
-  let denied = false;
+  let failureKind: CronFailureKind | undefined;
   let approvalConfirmed = execution.state !== 'waiting_approval';
   for (let index = first; index >= 0 && index < records.length; index++) {
     const record = records[index]!;
@@ -489,26 +488,25 @@ async function recoverExecution(
     const finalAnswer = hasJournalFinalAnswer(slice, turnId);
     const evidence = await journalToolEvidence(slice, turnId, runtime);
     if (waiting.turnId === String(turnId) && waiting.calls.size > 0) {
-      approvalConfirmed = [...waiting.calls].every((id) => evidence.verifiedApprovalCalls.has(id));
+      approvalConfirmed = [...waiting.calls].every((id) => evidence.approval.verified.has(id));
     }
     for (const ref of evidence.resultRefs) if (ref.kind === 'background') backgrounds.add(ref.taskId);
     if (finalAnswer) evidence.resultRefs.push({ kind: 'session', turnId: String(turnId) });
     if (evidence.toolCallIds.length || evidence.resultRefs.length) await runtime.dispatch(new CronExecutionObserved({
       executionId, state: 'running', toolCallIds: evidence.toolCallIds, resultRefs: evidence.resultRefs,
     }));
-    state = cronTurnOutcome(ended.reason, ended.continuation, Boolean(ended.modelSteps?.length), finalAnswer);
-    if (ended.reason === 'completed' && ended.continuation === 'background' && ended.modelSteps?.length && backgrounds.size) state = 'finished';
-    if (state === 'finished' && evidence.incomplete) state = 'needs_review';
-    else if (state === 'finished' && evidence.denied) {
-      state = 'failed';
-      denied = true;
-    }
-    error = ended.error;
+    const outcome = cronTurnOutcome({
+      reason: ended.reason, continuation: ended.continuation, modelStep: Boolean(ended.modelSteps?.length),
+      finalAnswer, background: backgrounds.size > 0, error: ended.error,
+      approval: evidence.approval.decision, incompleteResults: evidence.incompleteResults,
+    });
+    state = outcome.state;
+    failureKind = outcome.failureKind;
     if (state !== 'finished') break;
     if (origin?.kind === 'task') handled.add(origin.notificationId);
     for (const id of consumed) handled.add(id);
   }
-  if ((!approvalConfirmed && (state === 'finished' || denied)) || !execution.turnIds.every((id) => turns.has(id))) state = 'needs_review';
+  if (!approvalConfirmed || !execution.turnIds.every((id) => turns.has(id))) state = 'needs_review';
   if (state === 'finished' && backgrounds.size) {
     for (const taskId of backgrounds) {
       const task = runtime.get(IAgentTaskService).getTask(taskId);
@@ -524,7 +522,7 @@ async function recoverExecution(
     if (unattributed) state = 'needs_review';
     observer.markNoticesHandled(executionId, handled);
   }
-  await observer.settle(executionId, { state, ...(state === 'failed' && { failureKind: denied ? 'permission' : classifyCronFailure(error) }) });
+  await observer.settle(executionId, { state, ...(state === 'failed' && { failureKind }) });
 }
 
 const cronEffects = fromCallback(({

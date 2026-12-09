@@ -1,7 +1,7 @@
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { createTestHome, deferred, ONE_PIXEL_PNG_BASE64 } from '@moonshot-ai/testkit/fixtures';
+import { createTestHome, deferred, ONE_PIXEL_PNG_BASE64, solidPng } from '@moonshot-ai/testkit/fixtures';
 import { call, held, httpError, say } from '@moonshot-ai/testkit/model';
 import { expect, test as base, vi } from 'vitest';
 
@@ -654,21 +654,21 @@ test.for(['approved', 'rejected'] as const)('recovers the %s decision on the bac
   }
 });
 
-test('isolates a damaged attachment from verified evidence and other executions during replay', async ({ agent, model }) => {
+test.for(['answered', 'rejected'])('isolates a damaged attachment from verified evidence and other executions during replay (%s)', async (decision, { agent, model }) => {
   vi.stubEnv('KIMI_CODE_EXPERIMENTAL_WORKSPACE_TASK_CENTER', '1');
   const store = agent.get(ISessionMediaStore);
-  const published = await mcpResultToExecutableOutput({ isError: false, content: [{ type: 'image', mimeType: 'image/png', data: ONE_PIXEL_PNG_BASE64 }] }, 'mcp__example__image', { attachmentStore: store });
+  const published = await mcpResultToExecutableOutput({ isError: false, content: [
+    { type: 'image', mimeType: 'image/png', data: solidPng(2, 1).toString('base64') },
+    { type: 'image', mimeType: 'image/png', data: ONE_PIXEL_PNG_BASE64 },
+  ] }, 'mcp__example__images', { attachmentStore: store });
   if (!Array.isArray(published.output)) throw new Error('Missing MCP output');
-  const image = published.output.find((part) => part.type === 'image_url');
-  if (!image) throw new Error('Missing image reference');
-  const damaged = await store.put({ bytes: Buffer.from(ONE_PIXEL_PNG_BASE64, 'base64'), mimeType: 'image/png', filename: 'damaged.png' });
-  const tool = shapeTool('MediaEvidence', { result: {
-    output: [{ type: 'image_url', imageUrl: { url: damaged } }, ...published.output],
-  } });
+  const [damaged, image] = published.output.filter((part) => part.type === 'image_url');
+  if (!damaged || !image) throw new Error('Missing image references');
+  const tool = shapeTool('MediaEvidence', { result: published });
   const open = store.open.bind(store);
   const resolver = vi.spyOn(agent.get(IAgentMediaResolverService), 'resolve').mockImplementation(async (messages) => messages);
   const metadata = vi.spyOn(store, 'open').mockImplementation((id) => {
-    if (damaged === `kimi-file://${id}`) throw new StorageError(StorageErrors.codes.STORAGE_DECODE_FAILED, 'private-metadata-path');
+    if (damaged.imageUrl.url === `kimi-file://${id}`) throw new StorageError(StorageErrors.codes.STORAGE_DECODE_FAILED, 'private-metadata-path');
     return open(id);
   });
   agent.get(IAgentToolRegistryService).register(tool);
@@ -677,18 +677,37 @@ test('isolates a damaged attachment from verified evidence and other executions 
   const cron = agent.get(IAgentCronService);
   const first = cron.addTask({ cron: '0 0 * * *', prompt: 'Read attachments' });
   const second = cron.addTask({ cron: '0 0 * * *', prompt: 'Answer separately' });
-  model.script(call(tool.name, { shape: 'result' }), say('Read.'), say('Other answer.'));
+  model.script(call(tool.name, { shape: 'result' }),
+    ...(decision === 'rejected' ? [held('report', call('Bash', { command: 'example-report', description: 'Generate a report' }, { id: 'report' }))] : []),
+    say('Read.'), say('Other answer.'));
   const media = await cron.requestRun(first.id, { idempotencyKey: 'media' });
+  if (decision === 'rejected') {
+    await model.hold('report').reached();
+    await agent.rpc.setPermission({ mode: 'manual' });
+    model.hold('report').release();
+    await agent.untilApproval(false);
+  }
   const other = await cron.requestRun(second.id, { idempotencyKey: 'other' });
   await vi.waitFor(() => expect(cron.getExecutionState().executions.get(other.executionId)?.state).toBe('finished'));
   const check = (service: IAgentCronService) => {
     const run = service.getExecutionState().executions.get(media.executionId);
-    return { state: run?.state, files: run?.resultRefs.filter((ref) => ref.kind === 'file'),
+    return { state: run?.state, failureKind: run?.failureKind, files: run?.resultRefs.filter((ref) => ref.kind === 'file'),
       privateDetails: JSON.stringify(run).includes('private-metadata-path'), other: service.getExecutionState().executions.get(other.executionId)?.state };
   };
-  const expected = { state: 'needs_review', files: [{ kind: 'file', artifactId: image.imageUrl.url.slice('kimi-file://'.length) }], privateDetails: false, other: 'finished' };
+  const expected = {
+    state: decision === 'rejected' ? 'failed' : 'needs_review',
+    failureKind: decision === 'rejected' ? 'permission' : undefined,
+    files: [{ kind: 'file', artifactId: image.imageUrl.url.slice('kimi-file://'.length) }],
+    privateDetails: false, other: 'finished',
+  };
   const journal = (await agent.get(IWireService).readRestoreChains()).journal;
-  const records = journal.filter((entry) => entry.type !== 'cron.execution_finished' && entry.type !== 'cron.execution_observed');
+  const turns = cron.getExecutionState().executions.get(media.executionId)?.turnIds;
+  expect(turns).toHaveLength(1);
+  const rejection = expect.objectContaining({ turnId: Number(turns?.[0]), result: expect.objectContaining({ decision: 'rejected' }) });
+  const decisions = journal.filter((entry) => entry.type === 'permission.record_approval_result' && entry['toolCallId'] === 'report');
+  expect(decisions).toEqual(decision === 'rejected' ? [rejection] : []);
+  const records = journal.filter((entry) => entry.type !== 'cron.execution_finished' &&
+    (entry.type !== 'cron.execution_observed' || entry['state'] === 'waiting_approval'));
   const restored = createTestAgent({ persistence: new InMemoryWireRecordPersistence(records) }, sessionService(ISessionMediaStore, store));
   try {
     expect.soft(check(cron)).toEqual(expected);

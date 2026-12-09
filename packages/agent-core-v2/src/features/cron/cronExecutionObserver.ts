@@ -25,16 +25,24 @@ import type { CronModelState } from './cronOps';
 
 export type CronTurnOutcome = 'finished' | 'failed' | 'interrupted' | 'needs_review';
 
-export function cronTurnOutcome(
-  reason: TurnEnded['reason'] | undefined,
-  continuation: TurnEnded['continuation'],
-  modelStep: boolean,
-  finalAnswer: boolean,
-): CronTurnOutcome {
-  if (reason === 'failed') return 'failed';
-  if (reason === 'cancelled') return 'interrupted';
-  if (reason === 'completed' && modelStep && (continuation === 'none' || continuation === undefined || finalAnswer)) return 'finished';
-  return 'needs_review';
+export function cronTurnOutcome(turn: {
+  reason: TurnEnded['reason'] | undefined;
+  continuation: TurnEnded['continuation'];
+  modelStep: boolean;
+  finalAnswer: boolean;
+  background: boolean;
+  approval: 'denied' | 'unverified' | undefined;
+  incompleteResults: boolean;
+  error: unknown;
+}): { state: CronTurnOutcome; failureKind?: CronFailureKind } {
+  if (turn.approval === 'unverified') return { state: 'needs_review' };
+  if (turn.reason === 'failed') return { state: 'failed', failureKind: classifyCronFailure(turn.error) };
+  if (turn.reason === 'cancelled') return { state: 'interrupted' };
+  const completed = turn.continuation === 'none' || turn.continuation === undefined || turn.finalAnswer ||
+    (turn.continuation === 'background' && turn.background);
+  if (turn.reason !== 'completed' || !turn.modelStep || !completed) return { state: 'needs_review' };
+  if (turn.approval === 'denied') return { state: 'failed', failureKind: 'permission' };
+  return { state: turn.incompleteResults ? 'needs_review' : 'finished' };
 }
 
 export function classifyCronFailure(error: unknown): CronFailureKind {
@@ -118,7 +126,8 @@ function journalApprovals(records: readonly WireRecord[], turnId: number, calls:
     const identity = approvalIdentity.safeParse(request['request']).data;
     return identity?.turnId === turnId && identity.toolCallId === decision['toolCallId'];
   }).length !== 1)) incomplete = true;
-  return { denied, incomplete, verified };
+  const decision = incomplete ? 'unverified' : denied ? 'denied' : undefined;
+  return { decision, verified } as const;
 }
 
 export async function journalToolEvidence(records: readonly WireRecord[], turnId: number, runtime: AgentActorContext<CronModelState>) {
@@ -148,7 +157,7 @@ export async function journalToolEvidence(records: readonly WireRecord[], turnId
     else incomplete = true;
   }
   const approval = journalApprovals(records, turnId, calls, runtime.get(ISessionContext).sessionId);
-  return { toolCallIds: [...calls.keys()], resultRefs, incomplete: incomplete || approval.incomplete, denied: approval.denied, verifiedApprovalCalls: approval.verified };
+  return { toolCallIds: [...calls.keys()], resultRefs, incompleteResults: incomplete, approval };
 }
 
 type Observation = Omit<ConstructorParameters<typeof CronExecutionObserved>[0], 'executionId'>;
@@ -269,14 +278,13 @@ export class CronExecutionObserver {
       if (event.type === 'turn.ended') {
         this.markNoticesHandled(executionId, consumed);
         consumed.clear();
-        const reason = turnOutcomeReason(event.outcome);
-        const state = cronTurnOutcome(reason, event.continuation, modelStep, finalAnswer);
+        const turn = {
+          reason: turnOutcomeReason(event.outcome), continuation: event.continuation, modelStep, finalAnswer,
+          background: backgrounds.size > 0, error: event.outcome.type === 'failed' ? event.outcome.error : undefined,
+          approval: denial ? 'denied' : undefined,
+        } as const;
         if (finalAnswer) record({ state: 'running', resultRefs: [{ kind: 'session', turnId: String(event.turnId) }] });
-        const failureKind = event.outcome.type === 'failed' ? classifyCronFailure(event.outcome.error) : denial;
-        let terminal: Terminal = { state };
-        if (reason === 'completed' && modelStep && event.continuation === 'background' && backgrounds.size) terminal = { state: 'finished' };
-        if (state === 'failed' || (denial && terminal.state === 'finished')) terminal = { state: 'failed', failureKind };
-        const outcome = (): Terminal => incomplete && terminal.state === 'finished' ? { state: 'needs_review' } : terminal;
+        const outcome = () => cronTurnOutcome({ ...turn, incompleteResults: incomplete });
         if (event.turnId === continuationTurn) {
           runtime.send({ type: 'cron.tick', command: () => {
             this.continuing.delete(executionId);
