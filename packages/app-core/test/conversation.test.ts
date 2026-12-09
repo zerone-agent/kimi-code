@@ -1001,3 +1001,13 @@ describe('conversationToTurns', () => {
     });
   });
 });
+
+it('retains source turn identifiers for a display row spanning multiple KAP turns', () => {
+  const rows = project([
+    turn(9, [tool('tool-a')]),
+    turn(10, [tool('tool-b'), answer('reply', 'Ready')]),
+  ]);
+  expect(rows).toHaveLength(1);
+  expect(rows[0]?.conversationTurnIds).toEqual(['t9', 't10']);
+  expect(rows[0]?.tools?.map(item => item.id)).toEqual(['tool-a', 'tool-b']);
+});

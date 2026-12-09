@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 const resultRef = z.discriminatedUnion('kind', [
-  z.object({ kind: z.literal('session'), turn_id: z.string() }),
+  z.object({ kind: z.literal('session'), turn_number: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER) }),
   z.object({ kind: z.literal('file'), artifact_id: z.string() }),
   z.object({ kind: z.literal('background'), task_id: z.string() }),
   z.object({ kind: z.literal('market'), workspace_id: z.string(), card_id: z.string(), run_id: z.string() }),
@@ -19,7 +19,7 @@ const run = z.object({
   failure_kind: z.enum(['permission', 'quota', 'rate_limit', 'other']).optional(),
   error: z.string().optional(),
   state: z.enum(['queued', 'handing_off', 'running', 'waiting_approval', 'waiting_result', 'finished', 'failed', 'interrupted', 'cancelled', 'needs_review']),
-  turn_ids: z.array(z.string()),
+  turn_numbers: z.array(z.number().int().min(0).max(Number.MAX_SAFE_INTEGER)),
   tool_call_ids: z.array(z.string()),
   result_refs: z.array(resultRef),
 });

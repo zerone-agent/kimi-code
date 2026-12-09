@@ -132,6 +132,7 @@ export function createWorkspaceRig(rawState: ExtendedState, deps: WorkspaceRigDe
     startSessionAndOpenSideChat: promptPipeline.startSessionAndOpenSideChat,
     getDraftPromotion,
     writeSessionUrl: sessionRoute.writeSessionUrl,
+    openTaskCenter: sessionRoute.openTaskCenter,
     openDashboard: sessionRoute.openDashboard,
     openSessionAdmin: sessionRoute.openSessionAdmin,
     closeSessionAdmin: sessionRoute.closeSessionAdmin,

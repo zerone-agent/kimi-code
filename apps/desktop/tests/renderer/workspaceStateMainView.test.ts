@@ -4,7 +4,7 @@ import { computed, createSSRApp, h, ref } from 'vue';
 import { renderToString } from 'vue/server-renderer';
 import { createKimiI18n } from '@moonshot-ai/app-i18n';
 import MobileTopBar from '../../../../packages/app-components/src/mobile/MobileTopBar.vue';
-import type { AppSession } from '@moonshot-ai/app-core/api';
+import { DaemonApiError, type AppSession } from '@moonshot-ai/app-core/api';
 import { sessionsStore, workspacesStore } from '@moonshot-ai/app-client/stores';
 import {
   getClientApi, resetKimiClientDeps,
@@ -480,4 +480,38 @@ describe('mainView ↔ URL binding (session admin page)', () => {
     expect(rawState.activeSessionId).toBe('s1');
     expect(win.entries).toEqual(['/sessions/s1']);
   });
+});
+
+it('restores task details on boot and preserves relay prefix on navigation and popstate', async () => {
+  const prefix = '/devices/device-a';
+  const initialPath = prefix + '/workspaces/ws/tasks/s/t?rc=1';
+  const { rawState, win, ws } = createState({ initialPath, sessions: [pooledSession('old')] });
+  await ws.load();
+  expect(rawState.mainView).toBe('taskCenter');
+  expect(rawState.activeSessionId).toBeUndefined();
+  ws.openTaskCenter({ workspaceId: 'ws', sessionId: 's', taskId: 't', executionId: 'run' });
+  expect(win.path()).toBe(prefix + '/workspaces/ws/tasks/s/t/run?rc=1');
+  win.land(initialPath);
+  ws.onSessionRoutePopState();
+  expect(rawState).toHaveProperty('taskCenterTarget', { workspaceId: 'ws', sessionId: 's', taskId: 't' });
+  win.land(prefix + '/workspaces/ws/tasks/s');
+  ws.onSessionRoutePopState();
+  expect(rawState.mainView).toBe('taskCenter');
+  expect(rawState).toHaveProperty('taskCenterTarget', null);
+});
+
+it('keeps a task deep link when boot discovers the previous chat has been deleted', async () => {
+  const path = '/workspaces/other/tasks';
+  const { rawState, win, ws } = createState({ initialPath: path, sessions: [pooledSession('available')], activeSessionId: 'gone' });
+  vi.spyOn(getClientApi(), 'getSession').mockRejectedValue(new DaemonApiError({ code: 40401, msg: 'Session not found', requestId: 'example' }));
+  await ws.load();
+  expect(rawState.mainView).toBe('taskCenter');
+  expect(rawState.activeSessionId).toBeUndefined();
+  expect(win.entries).toEqual([path]);
+  await ws.selectSession('available');
+  ws.openTaskCenter({ workspaceId: 'other' });
+  win.land('/sessions/available');
+  ws.onSessionRoutePopState();
+  expect(rawState.mainView).toBe('chat');
+  expect(rawState.activeSessionId).toBe('available');
 });

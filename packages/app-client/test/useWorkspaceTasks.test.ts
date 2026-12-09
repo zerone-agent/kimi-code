@@ -1,0 +1,54 @@
+import { effectScope, ref } from 'vue';
+import { expect, it, vi } from 'vitest';
+import { useWorkspaceTasks } from '../src/composables/useWorkspaceTasks';
+import { createFakeKimiWebApi } from '../src/testing';
+
+it('discovers new tasks on a visible page and discards superseded responses', async () => {
+  vi.useFakeTimers();
+  const late = Promise.withResolvers<never>();
+  const page = (workspaceId: string) => ({ items: [{ workspaceId }], incompleteSessionIds: [] });
+  const list = vi.fn().mockReturnValueOnce(late.promise)
+    .mockResolvedValueOnce({ items: [], incompleteSessionIds: [] }).mockResolvedValue(page('B'));
+  const api = createFakeKimiWebApi({ listWorkspaceTasks: list });
+  const scope = effectScope();
+  const context = ref({ target: { workspaceId: 'A' }, enabled: true });
+  try {
+    const data = scope.run(() => useWorkspaceTasks(context, api))!;
+    context.value = { target: { workspaceId: 'B' }, enabled: true };
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(data.tasks.value).toEqual(page('B').items);
+    late.reject(new Error('old workspace'));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(data.error.value).toBe('');
+    expect(list.mock.calls[0]?.[2].signal.aborted).toBe(true);
+    context.value = { ...context.value, enabled: false };
+    await vi.advanceTimersByTimeAsync(6000);
+    expect(list).toHaveBeenCalledTimes(3);
+    expect(data.tasks.value).toEqual(page('B').items);
+    expect(data.updatedAt.value).toBeDefined();
+  } finally {
+    scope.stop();
+    vi.useRealTimers();
+  }
+});
+
+it('rejects a late response after returning to the same workspace and reads every page of the new snapshot', async () => {
+  const old = Promise.withResolvers<never>();
+  const page = (ids: string[], before?: string) => ({ items: ids.map(id => ({ taskId: id })), nextCursor: before, incompleteSessionIds: ['missing'] });
+  const list = vi.fn().mockReturnValueOnce(old.promise).mockResolvedValueOnce(page(['B']))
+    .mockResolvedValueOnce(page(['first'], 'next')).mockResolvedValueOnce(page(['second']));
+  const context = ref({ target: { workspaceId: 'A' }, enabled: true });
+  const scope = effectScope();
+  vi.useFakeTimers();
+  try {
+    const data = scope.run(() => useWorkspaceTasks(context, createFakeKimiWebApi({ listWorkspaceTasks: list })))!;
+    context.value = { target: { workspaceId: 'B' }, enabled: true };
+    context.value = { target: { workspaceId: 'A' }, enabled: true };
+    await vi.advanceTimersByTimeAsync(0);
+    old.reject(new Error('obsolete'));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(data.tasks.value.map(t => t.taskId)).toEqual(['first', 'second']);
+    expect(data.incomplete.value).toEqual(['missing']);
+    expect(data.error.value).toBe('');
+  } finally { scope.stop(); vi.useRealTimers(); }
+});

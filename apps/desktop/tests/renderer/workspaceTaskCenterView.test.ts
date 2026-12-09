@@ -1,0 +1,137 @@
+// @vitest-environment jsdom
+import { createApp, h, nextTick, ref } from 'vue';
+import { afterEach, expect, it, vi } from 'vitest';
+import { createKimiI18n } from '@moonshot-ai/app-i18n';
+import type { TaskCenterTarget } from '@moonshot-ai/app-core/lib';
+
+const api = vi.hoisted(() => ({ getMeta: vi.fn(), listSessions: vi.fn(), listWorkspaceTasks: vi.fn(), getWorkspaceTask: vi.fn(),
+  runWorkspaceTask: vi.fn(), cancelWorkspaceTask: vi.fn(), getWorkspaceTaskRun: vi.fn(), listWorkspaceTaskRuns: vi.fn(), getMarketCardRun: vi.fn(), getSessionMediaBlob: vi.fn() }));
+const device = vi.hoisted(() => vi.fn(() => api));
+const connection = ref('connected');
+const session = { id: 's', workspaceId: 'w', hostId: 'remote', title: 'Source' };
+const target = ref<TaskCenterTarget>({ workspaceId: 'w' });
+const client = { taskCenterTarget: target, sessionsForView: ref([session]), activeSessionId: ref('s'), loadAllSessions: vi.fn(),
+  experimentalFlags: ref({ workspace_task_center: true }) };
+vi.mock('../../../../packages/app-client/src/client/api', () => ({ getClientApi: () => api, getDeviceApi: device }));
+vi.mock('@moonshot-ai/app-client/client', () => ({ useKimiWebClient: () => client, getClientApi: () => api, getDeviceApi: device }));
+vi.mock('@moonshot-ai/app-client/stores', () => ({ connectionStore: () => ({ get connection() { return connection.value; } }),
+  sessionsStore: () => ({ sessions: [session] }),
+  hostsStore: () => ({ displayState: () => 'ready' }),
+  workspacesStore: () => ({ workspaceById: new Map([['w', { id: 'w', hostId: 'remote' }]]), workspacesView: [], sessionBelongsToWorkspace: () => true }) }));
+vi.mock('@moonshot-ai/app-components', async () => ({
+  WorkspaceTaskCenter: (await import('../../../../packages/app-components/src/task-center/WorkspaceTaskCenter.vue')).default,
+  TaskRunDetail: (await import('../../../../packages/app-components/src/task-center/TaskRunDetail.vue')).default,
+  MarketCardEvidence: (await import('../../../../packages/app-components/src/market-cards/MarketCardEvidence.vue')).default,
+  SearchSessionsDialog: {}, FilePreview: { props: ['file', 'documentBlob'], setup: (props: { file?: { content: string } }) => () => h('div', props.file?.content) },
+}));
+vi.mock('../../../../packages/app-components/src/FilePreview.vue', () => ({ default: {} }));
+import View from '../../src/renderer/components/WorkspaceTaskCenterView.vue';
+
+afterEach(() => { target.value = { workspaceId: 'w' }; client.activeSessionId.value = 's'; vi.useRealTimers(); vi.clearAllMocks(); });
+async function mount() {
+  const host = document.createElement('div');
+  const conversation = vi.fn();
+  const app = createApp(View, { onConversation: conversation }).use(createKimiI18n({ locale: 'en' }));
+  app.mount(host);
+  await vi.advanceTimersByTimeAsync(0);
+  return { host, conversation, app };
+}
+it('checks the owner capability and does not poll an older remote host', async () => {
+  vi.useFakeTimers();
+  api.getMeta.mockResolvedValue({ capabilities: {} });
+  const { host, app } = await mount();
+  try {
+    expect(device).toHaveBeenCalledWith('remote');
+    expect(host.textContent).toContain('This host does not support Task Center');
+    await vi.advanceTimersByTimeAsync(6000);
+    expect(api.listWorkspaceTasks).not.toHaveBeenCalled();
+  } finally { app.unmount(); }
+});
+
+it('returns to the existing conversation and shows a timestamp for its disconnected snapshot', async () => {
+  vi.useFakeTimers();
+  api.getMeta.mockResolvedValue({ capabilities: { workspace_task_center: true } });
+  api.listWorkspaceTasks.mockResolvedValue({ items: [], incompleteSessionIds: [] });
+  const { host, app, conversation } = await mount();
+  try {
+    expect(host.querySelector('main h1')?.textContent).toBe('Task Center');
+    expect(host.textContent).toContain('No scheduled tasks');
+    const button = [...host.querySelectorAll('button')].find(b => b.textContent === 'Create in conversation')!;
+    button.click();
+    expect(conversation).toHaveBeenCalledWith('s', { compose: true });
+    connection.value = 'disconnected';
+    await nextTick();
+    expect(host.textContent).toContain('Last updated');
+    expect(button.disabled).toBe(true);
+    await vi.advanceTimersByTimeAsync(6000);
+    expect(api.listWorkspaceTasks).toHaveBeenCalledTimes(1);
+  } finally { app.unmount(); connection.value = 'connected'; }
+});
+
+it('opens source-session media and the referenced market run only after an explicit click', async () => {
+  vi.useFakeTimers();
+  target.value = { workspaceId: 'w', sessionId: 's', taskId: 'task', executionId: 'execution' };
+  client.activeSessionId.value = 'unrelated';
+  api.getMeta.mockResolvedValue({ capabilities: { workspace_task_center: true } });
+  api.listWorkspaceTasks.mockResolvedValue({ items: [], incompleteSessionIds: [] });
+  api.getWorkspaceTask.mockResolvedValue({ sessionId: 's', task: { prompt: 'Example report' } });
+  api.listWorkspaceTaskRuns.mockResolvedValue({ items: [], incompleteSessionIds: [] });
+  api.getWorkspaceTaskRun.mockResolvedValue({ executionId: 'execution', state: 'needs_review', trigger: 'manual', turnNumbers: [4], toolCallIds: [], requestedAt: 1,
+    resultRefs: [{ kind: 'file', artifactId: 'source-file' }, { kind: 'market', workspaceId: 'w', cardId: 'card', runId: 'prior-run' }] });
+  api.getSessionMediaBlob.mockResolvedValue({ size: 6, type: 'text/plain', text: async () => 'Source text' });
+  const create = vi.fn(() => 'blob:source-file');
+  const revoke = vi.fn();
+  vi.stubGlobal('URL', class extends URL { static override createObjectURL = create; static override revokeObjectURL = revoke; });
+  const { host, app } = await mount();
+  try {
+    expect(api.getSessionMediaBlob).not.toHaveBeenCalled();
+    expect(api.getMarketCardRun).not.toHaveBeenCalled();
+    const click = (label: string) => [...host.querySelectorAll('button')].find(b => b.textContent?.includes(label))!.click();
+    click('source-file');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(device).toHaveBeenLastCalledWith('remote');
+    expect(api.getSessionMediaBlob).toHaveBeenCalledWith('s', 'source-file', { prefixBytes: expect.any(Number), signal: expect.any(AbortSignal) });
+    expect(host.textContent).toContain('Source text');
+    click('prior-run');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(api.getMarketCardRun).toHaveBeenCalledWith('w', 'card', 'prior-run', { signal: expect.any(AbortSignal) });
+    expect(revoke).toHaveBeenCalledWith('blob:source-file');
+  } finally { app.unmount(); vi.unstubAllGlobals(); }
+});
+
+it('names unloaded sources from owner summaries and refreshes after actions and visibility changes', async () => {
+  vi.useFakeTimers();
+  api.getMeta.mockResolvedValue({ capabilities: { workspace_task_center: true } });
+  const task = { workspaceId: 'w', sessionId: 'archived-source', taskId: 't', task: { prompt: 'Review notes', cron: '* * * * *' },
+    planState: 'active', nextFireAt: null, runCondition: 'busy', timeZone: 'UTC' };
+  api.listWorkspaceTasks.mockResolvedValue({ items: [task], incompleteSessionIds: [] });
+  api.listSessions.mockResolvedValueOnce({ items: [], nextPageToken: 'next' })
+    .mockResolvedValueOnce({ items: [{ id: 'archived-source', title: 'Older conversation' }], nextPageToken: null });
+  api.runWorkspaceTask.mockResolvedValue({ executionId: 'r' });
+  api.cancelWorkspaceTask.mockResolvedValue(undefined);
+  const { host, app } = await mount();
+  const hidden = vi.spyOn(document, 'hidden', 'get');
+  try {
+    const row = host.querySelector('li')!;
+    expect(row.textContent).toContain('Older conversation');
+    expect(api.listSessions).toHaveBeenLastCalledWith({ workspaceId: 'w', archived: 'all', pageToken: 'next' }, { signal: expect.any(AbortSignal) });
+    const click = (label: string) => [...row.querySelectorAll('button')].find(b => b.textContent === label)!.click();
+    click('Run now');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(api.runWorkspaceTask).toHaveBeenCalledTimes(1);
+    expect(host.textContent).toContain('Execution request accepted');
+    click('Cancel future schedule');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(api.cancelWorkspaceTask).toHaveBeenCalledTimes(1);
+    expect(host.textContent).toContain('Work already handed off and manual requests continue');
+    expect(api.listWorkspaceTasks).toHaveBeenCalledTimes(3);
+    hidden.mockReturnValue(true);
+    document.dispatchEvent(new Event('visibilitychange'));
+    await vi.advanceTimersByTimeAsync(9000);
+    expect(api.listWorkspaceTasks).toHaveBeenCalledTimes(3);
+    hidden.mockReturnValue(false);
+    document.dispatchEvent(new Event('visibilitychange'));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(api.listWorkspaceTasks).toHaveBeenCalledTimes(4);
+  } finally { app.unmount(); hidden.mockRestore(); }
+});

@@ -1,7 +1,7 @@
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import {
-  CronAdd, CronExecutionQueued, CronExecutionHandingOff, ensureMainAgent, IAgentLifecycleService, IEventDispatcher, IProjectAliases, IProjectService,
+  CronAdd, CronExecutionQueued, CronExecutionObserved, CronExecutionHandingOff, ensureMainAgent, IAgentLifecycleService, IEventDispatcher, IProjectAliases, IProjectService,
   ISessionManager, MAIN_AGENT_ID,
 } from '@moonshot-ai/agent-core-v2';
 import { createTestHome } from '@moonshot-ai/testkit/fixtures';
@@ -87,6 +87,22 @@ it('manages only the visible source session, retains accepted manual runs and re
     expect(await request(b + ':cancel', {})).toMatchObject({ code: 0 });
     expect((await request(b + '/runs/handed')).data.state).toBe('handing_off');
     expect((await request(b + '/runs/queued')).data.state).toBe('cancelled');
+    for (const [index, invalid] of ['', 't_not_a_number', '9007199254740992'].entries()) {
+      const executionId = 'invalid-' + index;
+      await dispatcher.dispatch(new CronExecutionQueued({ executionId, taskId, trigger: 'manual', idempotencyKey: executionId,
+        promptId: executionId, requestedAt: due + index + 1 }));
+      await dispatcher.dispatch(new CronExecutionHandingOff({ executionId, handedOffAt: due }));
+      await dispatcher.dispatch(new CronExecutionObserved({ executionId, state: 'running',
+        ...(index === 0 ? { resultRefs: [{ kind: 'session', turnId: invalid }] } : { turnIds: [invalid] }) }));
+    }
+    await dispatcher.flush();
+    expect(await request(b)).toMatchObject({ code: 50001, msg: 'Session task history is incomplete' });
+    expect(await request(list(project.id))).toMatchObject({ data: { incomplete_session_ids: ['session-b'], items: [{ session_id: 'session-a' }] } });
+    for (let index = 0; index < 3; index++) {
+      expect(await request(b + '/runs/invalid-' + index)).toMatchObject({ code: 50001, msg: 'Session task history is incomplete' });
+    }
+    expect(await request(b + '/runs?limit=1')).toMatchObject({ code: 0, data: { items: [], next_cursor: expect.any(String), incomplete_session_ids: ['session-b'] } });
+    expect(await request(b + '/runs')).toMatchObject({ code: 0, data: { items: expect.arrayContaining([expect.objectContaining({ execution_id: 'handed' })]), incomplete_session_ids: ['session-b'] } });
     await manager.close('session-b');
     expect(await request(b + ':run', { idempotency_key: 'cold' })).toMatchObject({ code: 40945, details: { reason: 'source_session_unavailable' } });
     expect(manager.get('session-b')).toBeUndefined();
@@ -128,11 +144,17 @@ kapTest('accepts a manual run during a foreground turn and returns the completed
     await model.hold('manual').reached();
     model.hold('manual').release();
     await kap.waitIdle(session.id);
+    const history = await kap.turns(session.id);
+    const source = history.find(turn => turn.items.some(item => item.type === 'assistant_message' && item['text'] === 'report ready'));
+    expect(source?.turn_id).toMatch(/^t_/);
+    const turnNumber = source?.['turn_number'];
+    expect(Number.isSafeInteger(turnNumber)).toBe(true);
+    const ref = { kind: 'session', turn_number: turnNumber };
     await vi.waitFor(async () => {
-      expect(await kap.rest.get(execution)).toMatchObject({
-        state: 'finished', result_refs: [expect.objectContaining({ kind: 'session', turn_id: expect.any(String) })],
-      });
+      expect(await kap.rest.get(execution)).toMatchObject({ state: 'finished', turn_numbers: [turnNumber], result_refs: [ref] });
     });
+    expect(await kap.rest.get(task)).toMatchObject({ latest_execution: { turn_numbers: [turnNumber], result_refs: [ref] } });
+    expect(await kap.rest.get(task + '/runs')).toMatchObject({ items: [{ turn_numbers: [turnNumber], result_refs: [ref] }] });
   } finally {
     model.hold('foreground').release();
     model.hold('manual').release();

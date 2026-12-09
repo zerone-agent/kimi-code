@@ -1803,7 +1803,7 @@ it('maps scheduled task resources and refuses unsupported target daemons before 
   const options = { signal: new AbortController().signal };
   const meta = () => envelope({ capabilities: { workspace_task_center: true } });
   const run = { execution_id: 'execution', task_id: 'task', state: 'finished', trigger: 'manual',
-    result_refs: [{ kind: 'session', turn_id: 'turn' }, { kind: 'file', artifact_id: 'artifact' }] };
+    turn_numbers: [4], result_refs: [{ kind: 'session', turn_number: 4 }, { kind: 'file', artifact_id: 'artifact' }] };
   const task = { workspace_id: 'ws/a', session_id: 'a/b', task_id: 'task', task: { id: 'task', created_at: 1 },
     run_condition: 'busy', latest_execution: run };
   const request = vi.fn()
@@ -1816,11 +1816,11 @@ it('maps scheduled task resources and refuses unsupported target daemons before 
     .mockResolvedValueOnce(envelope({ capabilities: { tasks: true } }));
   vi.stubGlobal('fetch', request);
   expect(await api.listWorkspaceTasks(ref.workspaceId, { limit: 2 }, options)).toMatchObject({
-    items: [{ ...ref, runCondition: 'busy', latestExecution: { executionId: 'execution' } }], incompleteSessionIds: ['cold'], nextCursor: 'cursor',
+    items: [{ ...ref, runCondition: 'busy', latestExecution: { executionId: 'execution', turnNumbers: [4] } }], incompleteSessionIds: ['cold'], nextCursor: 'cursor',
   });
   expect(await api.getWorkspaceTask(ref, options)).toMatchObject({ task: { createdAt: 1 } });
   expect(await api.listWorkspaceTaskRuns(ref, { before: 'cursor' }, options)).toMatchObject({ items: [{ state: 'finished' }] });
-  expect(await api.getWorkspaceTaskRun(runRef, options)).toMatchObject({ resultRefs: [{ kind: 'session', turnId: 'turn' }, { kind: 'file', artifactId: 'artifact' }] });
+  expect(await api.getWorkspaceTaskRun(runRef, options)).toMatchObject({ turnNumbers: [4], resultRefs: [{ kind: 'session', turnNumber: 4 }, { kind: 'file', artifactId: 'artifact' }] });
   expect(await api.runWorkspaceTask(ref, { idempotencyKey: 'key' }, options)).toEqual({ executionId: 'execution' });
   expect(String(request.mock.calls[9]![0])).toContain('/workspaces/ws%2Fa/scheduled-tasks/sessions/a%2Fb/tasks/task:run');
   expect(JSON.parse(request.mock.calls[9]![1].body)).toEqual({ idempotency_key: 'key' });

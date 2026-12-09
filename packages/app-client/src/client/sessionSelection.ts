@@ -165,7 +165,7 @@ export function createSessionSelection(deps: SessionSelectionDeps) {
     }
   }
 
-  async function openSessionLink(sessionId: string, source: SessionCreatedSource): Promise<void> {
+  async function openSessionLink(sessionId: string, source: SessionCreatedSource): Promise<number | undefined> {
     if (!sessionsStore().sessions.some((s) => s.id === sessionId)) {
       const attempt = ++navigationAttempt;
       const outcome = await fetchSessionIntoList(sessionId);
@@ -178,10 +178,14 @@ export function createSessionSelection(deps: SessionSelectionDeps) {
         return;
       }
     }
-    await selectSession(sessionId, { source });
+    const selected = selectSession(sessionId, { source });
+    const generation = navigationAttempt;
+    await selected;
+    return generation === navigationAttempt ? generation : undefined;
   }
 
   return {
+    navigationGeneration: () => navigationAttempt,
     invalidateNavigation: () => { navigationAttempt++; },
     refreshSessionSidecars,
     fetchSessionIntoList,

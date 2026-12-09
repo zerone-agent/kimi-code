@@ -1,0 +1,30 @@
+import { createSSRApp, h } from 'vue';
+import { renderToString } from 'vue/server-renderer';
+import { expect, it } from 'vitest';
+import { createKimiI18n } from '@moonshot-ai/app-i18n';
+import { canRunWorkspaceTask } from '@moonshot-ai/app-client/composables';
+import type { AppWorkspaceTask, AppWorkspaceTaskRun } from '@moonshot-ai/app-core/api';
+import WorkspaceTaskCenter from '../src/task-center/WorkspaceTaskCenter.vue';
+import TaskRunDetail from '../src/task-center/TaskRunDetail.vue';
+
+const run: AppWorkspaceTaskRun = { trigger: 'manual', executionId: 'r', taskId: 't', idempotencyKey: 'k', promptId: 'p', state: 'needs_review', turnNumbers: [7], toolCallIds: [], requestedAt: 1, resultRefs: [] };
+const task: AppWorkspaceTask = { workspaceId: 'w', sessionId: 's', taskId: 't', task: { id: 't', cron: '* * * * *', prompt: 'Summarize expenses', createdAt: 1 }, timeZone: 'UTC', planState: 'active', nextFireAt: 2, runCondition: 'busy', historyIncomplete: false };
+
+it('shows the source and instruction together and distinguishes busy from unresolved work', async () => {
+  expect(canRunWorkspaceTask(task)).toBe(true);
+  const app = createSSRApp(() => h(WorkspaceTaskCenter, { tasks: [{ ...task, latestExecution: run }], runs: [], names: new Map([['s', 'Source session']]), pending: false, available: true, canRun: canRunWorkspaceTask }));
+  app.use(createKimiI18n({ locale: 'zh' }));
+  const html = await renderToString(app);
+  expect(html).toMatch(/<li[^>]*>(?:(?!<\/li>).)*Summarize expenses(?:(?!<\/li>).)*Source session(?:(?!<\/li>).)*<\/li>/s);
+  expect(html).toMatch(/<button disabled[^>]*>立即运行/);
+  expect(html).toContain('取消后续定时');
+});
+
+it('displays an unresolved execution and absence of evidence', async () => {
+  const app = createSSRApp(() => h(TaskRunDetail, { run, available: false }));
+  app.use(createKimiI18n({ locale: 'zh' }));
+  const html = await renderToString(app);
+  expect(html).toContain('待核对');
+  expect(html).toContain('暂无结果引用');
+  expect(html).not.toContain('刷新成功');
+});

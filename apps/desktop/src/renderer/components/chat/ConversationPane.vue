@@ -800,6 +800,7 @@ async function selectAllRegion(target: EventTarget | null): Promise<void> {
 }
 
 function onKeyDown(event: KeyboardEvent): void {
+  if (props.mainView === 'taskCenter') return;
   if (event.target instanceof Element && event.target.closest('.terminal-host') !== null) {
     return;
   }
@@ -851,6 +852,19 @@ onUnmounted(() => {
   }
 });
 
+async function locateTaskRecord(sessionId: string, target: { turnNumber?: number; toolId?: string }, current: () => boolean): Promise<boolean> {
+  const turnId = await client.findTaskTurn(sessionId, target, current);
+  await nextTick();
+  if (!turnId || !current()) return false;
+  const row = turns.value.findLast(turn => turn.conversationTurnIds?.includes(turnId)
+    && (!target.toolId || turn.tools?.some(tool => tool.id === target.toolId)));
+  if (!row) return false;
+  const element = await chatPaneRef.value?.revealRecord(row.id, target.toolId);
+  if (!element?.isConnected || !current()) return false;
+  element.scrollIntoView({ block: 'center' });
+  return true;
+}
+
 function focusComposer(): void {
   if (previewChatActive.value) {
     previewChatRef.value?.reveal();
@@ -881,7 +895,7 @@ const showEmptyToggles = computed(
   () => !props.mobile && turns.value.length === 0 && !sessionLoading.value,
 );
 
-defineExpose({ loadComposerForEdit, insertComposerQuote, insertComposerPathMention, insertScreenshotAnnotation, addComposerFiles, hasInsertableComposer, isComposerEmpty, clearComposerAfterDispatch, focusComposer, openModelMenu: (targetSid?: string) => (dockedComposerRef.value ?? emptyComposerRef.value)?.openModelMenu?.(targetSid), notifyUndone, selectAllRegion, focusGoal, closeDockPanel, composerPopupOpen });
+defineExpose({ loadComposerForEdit, insertComposerQuote, insertComposerPathMention, insertScreenshotAnnotation, addComposerFiles, hasInsertableComposer, isComposerEmpty, clearComposerAfterDispatch, focusComposer, locateTaskRecord, openModelMenu: (targetSid?: string) => (dockedComposerRef.value ?? emptyComposerRef.value)?.openModelMenu?.(targetSid), notifyUndone, selectAllRegion, focusGoal, closeDockPanel, composerPopupOpen });
 </script>
 
 <template>

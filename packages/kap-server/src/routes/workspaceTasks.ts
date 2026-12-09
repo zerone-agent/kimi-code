@@ -31,8 +31,18 @@ function errorResponse(error: unknown, id: string) {
   return errEnvelope(ErrorCode.INTERNAL_ERROR, 'Scheduled task operation failed', id);
 }
 
-function wirePage<T, U>(page: CronReadPage<T>, convert: (item: T) => U) {
-  return { items: page.items.map(convert), next_cursor: page.nextCursor, incomplete_session_ids: page.incompleteSessionIds };
+function wirePage<T, U>(page: CronReadPage<T>, convert: (item: T) => U, sessionId: (item: T) => string) {
+  const incomplete = new Set(page.incompleteSessionIds);
+  const items: U[] = [];
+  for (const item of page.items) {
+    try {
+      items.push(convert(item));
+    } catch (cause) {
+      if (!(cause instanceof CronHistoryIncompleteError)) throw cause;
+      incomplete.add(sessionId(item));
+    }
+  }
+  return { items, next_cursor: page.nextCursor, incomplete_session_ids: [...incomplete] };
 }
 
 const taskParams = workspaceIdParamSchema.extend({ session_id: z.string().min(1), task_id: z.string().min(1) });
@@ -89,7 +99,7 @@ export function registerWorkspaceTaskRoutes(app: GetRouteHost & PostRouteHost, c
       const workspaceId = req.params.workspace_id;
       const visibility = view(req);
       await checkWorkspace(workspaceId, visibility);
-      reply.send(okEnvelope(wirePage(await model().listTasks({ workspaceId, ...req.query }, visibility), toWireWorkspaceTask), req.id));
+      reply.send(okEnvelope(wirePage(await model().listTasks({ workspaceId, ...req.query }, visibility), toWireWorkspaceTask, task => task.sessionId), req.id));
     }),
     defineRoute({ ...common, method: 'GET', path: task, operationId: 'getWorkspaceTask', params: taskParams, success: { data: workspaceTaskSchema } },
     async (req, reply) => {
@@ -108,7 +118,7 @@ export function registerWorkspaceTaskRoutes(app: GetRouteHost & PostRouteHost, c
       await checkSession(ref, visibility);
       const page = await model().listExecutions({ ...ref, ...req.query }, visibility);
       if (!page.items.length && !page.incompleteSessionIds.length && !await model().getTask(ref, visibility)) throw notFound();
-      reply.send(okEnvelope(wirePage(page, toWireWorkspaceTaskRun), req.id));
+      reply.send(okEnvelope(wirePage(page, toWireWorkspaceTaskRun, () => ref.sessionId), req.id));
     }),
     defineRoute({ ...common, method: 'GET', path: task + '/runs/{execution_id}', operationId: 'getWorkspaceTaskRun',
       params: taskParams.extend({ execution_id: z.string().min(1) }), success: { data: workspaceTaskRunSchema } },

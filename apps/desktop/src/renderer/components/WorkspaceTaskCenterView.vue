@@ -1,0 +1,112 @@
+<script setup lang="ts">
+import { computed, onMounted, onUnmounted, provide, ref, shallowRef, watch } from 'vue';
+import type { AppWorkspaceTaskResultRef } from '@moonshot-ai/app-core/api';
+import { ResolveImageKey } from '@moonshot-ai/app-core/contracts';
+import { useKimiWebClient } from '@moonshot-ai/app-client/client';
+import { OpenWithDefaultAppKey } from '@moonshot-ai/app-client/contracts';
+import { canRunWorkspaceTask, useTaskHostCapability, useTaskResultPreview, useTaskSessionNames, useWorkspaceTasks } from '@moonshot-ai/app-client/composables';
+import { connectionStore, hostsStore, sessionsStore, workspacesStore } from '@moonshot-ai/app-client/stores';
+import { FilePreview, MarketCardEvidence, SearchSessionsDialog, TaskRunDetail, WorkspaceTaskCenter } from '@moonshot-ai/app-components';
+import { useKimiI18n } from '@moonshot-ai/app-i18n';
+
+const emit = defineEmits<{ conversation: [sessionId: string, target?: { turnNumber?: number; toolId?: string; compose?: boolean }] }>();
+const client = useKimiWebClient();
+const projects = workspacesStore();
+const { t, locale } = useKimiI18n();
+const target = client.taskCenterTarget;
+const project = computed(() => target.value && projects.workspaceById.get(target.value.workspaceId));
+const hostId = computed(() => project.value?.hostId);
+const enabled = computed(() => client.experimentalFlags.value.workspace_task_center === true);
+const connected = computed(() => connectionStore().connection === 'connected' && ['local', 'ready'].includes(hostsStore().displayState(hostId.value)));
+const visible = ref(!document.hidden);
+function visibility() { visible.value = !document.hidden; }
+onMounted(() => document.addEventListener('visibilitychange', visibility));
+onUnmounted(() => document.removeEventListener('visibilitychange', visibility));
+const readable = computed(() => connected.value && enabled.value && visible.value && !!project.value);
+const { supported, probeError, retryProbe } = useTaskHostCapability(hostId, computed(() => project.value?.id), readable);
+const available = computed(() => supported.value === true && readable.value);
+const context = computed(() => ({ target: target.value, hostId: hostId.value, enabled: available.value }));
+const { tasks, runs, run, detail, incomplete, updatedAt, loading, notice, accepted, pending, error, actionError, reload, runNow, cancelSchedule } = useWorkspaceTasks(context);
+const sourceSessions = computed(() => sessionsStore().sessions.filter(s => s.hostId === hostId.value && project.value && projects.sessionBelongsToWorkspace(s, project.value.id)));
+const { names, sessionNamesError, retryNames } = useTaskSessionNames(context, tasks, computed(() => new Map(sourceSessions.value.map(s => [s.id, s.title]))));
+const candidates = computed(() => {
+  const ids = new Set(sourceSessions.value.filter(s => !s.archived && !s.parentSessionId).map(s => s.id));
+  return client.sessionsForView.value.filter(s => ids.has(s.id));
+});
+const picker = ref(false);
+const noSession = ref(false);
+const result = shallowRef<AppWorkspaceTaskResultRef>();
+watch(context, () => { result.value = undefined; picker.value = false; noSession.value = false; }, { flush: 'sync' });
+async function createInChat() {
+  const active = candidates.value.find(s => s.id === client.activeSessionId.value);
+  if (active) { emit('conversation', active.id, { compose: true }); return; }
+  const start = context.value;
+  await client.loadAllSessions();
+  if (context.value !== start) return;
+  picker.value = candidates.value.length > 0;
+  noSession.value = !picker.value;
+}
+function locate(anchor: { turnNumber?: number; toolId?: string }) {
+  if (target.value?.sessionId) emit('conversation', target.value.sessionId, anchor);
+}
+function showResult(value: AppWorkspaceTaskResultRef) {
+  if (value.kind === 'session') locate({ turnNumber: value.turnNumber });
+  else result.value = value;
+}
+provide(OpenWithDefaultAppKey, undefined);
+const { blob, file, url, fileError, market } = useTaskResultPreview(context, result, id => {
+  const workspace = projects.workspaceById.get(id);
+  return !!workspace && workspace.hostId === hostId.value;
+}, () => t('workspace.taskCenter.tooLarge'));
+provide(ResolveImageKey, async src => result.value?.kind === 'file' && (src === url.value || src === 'kimi-file://' + result.value.artifactId) ? url.value : '');
+</script>
+
+<template>
+  <main class="task-center-main dashboard-main conversation-layout">
+    <div class="task-scroll conversation-scroll">
+      <h1>{{ t('workspace.taskCenter.title') }}</h1>
+      <label v-if="enabled && target">{{ t('workspace.taskCenter.workspace') }}
+        <select :value="target.workspaceId" @change="client.openTaskCenter({ workspaceId: ($event.target as HTMLSelectElement).value })">
+          <option v-for="ws in projects.workspacesView" :key="ws.id" :value="ws.id">{{ ws.name }}</option>
+        </select>
+      </label>
+      <p v-if="!enabled">{{ t('workspace.taskCenter.disabled') }}</p>
+      <p v-else-if="!target">{{ t('workspace.taskCenter.invalid') }}</p>
+      <p v-else-if="!project">{{ t('workspace.taskCenter.missing') }}</p>
+      <template v-else>
+        <p v-if="!connected">{{ t('workspace.taskCenter.offline') }}
+          <span v-if="updatedAt !== undefined">{{ t('workspace.taskCenter.cache', { time: new Date(updatedAt).toLocaleString(locale) }) }}</span>
+        </p>
+        <p v-else-if="supported === false">{{ t('workspace.taskCenter.unsupported') }}</p>
+        <p v-if="error || probeError" role="alert">{{ error || probeError }} <button @click="probeError ? retryProbe() : reload()">{{ t('workspace.taskCenter.reload') }}</button></p>
+        <template v-if="supported !== false">
+          <p v-if="connected && !updatedAt && !error && !probeError && (loading || supported === undefined)" role="status">{{ t('workspace.taskCenter.loading') }}</p>
+          <button :disabled="!available" @click="createInChat">{{ t('workspace.taskCenter.create') }}</button>
+          <p v-if="noSession">{{ t('workspace.taskCenter.noSession') }}</p>
+          <button v-if="target.taskId" @click="client.openTaskCenter(target.executionId ? { workspaceId: target.workspaceId, sessionId: target.sessionId, taskId: target.taskId } : { workspaceId: target.workspaceId })">{{ t('workspace.taskCenter.back') }}</button>
+          <p v-if="sessionNamesError" role="alert">{{ sessionNamesError }} <button @click="retryNames">{{ t('workspace.taskCenter.reload') }}</button></p>
+          <p v-if="incomplete.length" role="alert">{{ t('workspace.taskCenter.partial') }} · {{ incomplete.join(', ') }}</p>
+          <p v-if="actionError" role="alert">{{ actionError }}</p>
+          <p v-if="notice" role="status">{{ t('workspace.taskCenter.' + (notice === 'accepted' ? 'accepted' : 'cancelledNotice')) }} <button v-if="accepted" @click="client.openTaskCenter(accepted)">{{ accepted.executionId }}</button></p>
+          <p v-if="run && detail">{{ detail.task.prompt }} · <button :disabled="!available" @click="emit('conversation', detail.sessionId)">{{ names.get(detail.sessionId) || detail.sessionId }}</button></p>
+          <TaskRunDetail v-if="run" :run="run" :available="available" @result="showResult" @locate="locate" />
+          <WorkspaceTaskCenter v-else-if="!target.executionId && (!target.taskId || detail)" :tasks="tasks" :detail="detail" :runs="runs" :available="available" :pending="pending" :names="names" :can-run="canRunWorkspaceTask" @open="client.openTaskCenter" @session="emit('conversation', $event)" @run="runNow" @cancel="cancelSchedule" />
+          <p v-if="!target.taskId && updatedAt !== undefined && !tasks.length && !incomplete.length && !error">{{ t('workspace.taskCenter.empty') }}</p>
+        </template>
+      </template>
+      <SearchSessionsDialog v-if="picker" :sessions="candidates" :workspaces="[]" :active-id="client.activeSessionId.value ?? ''" @close="picker = false" @select="emit('conversation', $event, { compose: true })" />
+      <MarketCardEvidence v-if="market" :key="JSON.stringify([hostId, market.workspaceId, market.cardId, market.runId])" v-bind="market" mode="evidence" @close="result = undefined" />
+      <p v-else-if="result?.kind === 'market'" role="alert">{{ t('workspace.taskCenter.missing') }}</p>
+      <FilePreview v-if="result?.kind === 'file'" :file="file ?? null" :loading="!file && !fileError" :error="fileError" :media-url="url" :document-blob="blob" :external-actions="false" closable @close="result = undefined" />
+    </div>
+  </main>
+</template>
+
+<style scoped>
+.task-center-main { min-height: 0; overflow: hidden; }
+.task-scroll { overflow: auto; padding: var(--space-6); }
+h1 { font-size: 1.5rem; margin-block: var(--space-4); }
+select, .task-scroll > button, :deep(.tasks button), .task-scroll > p > button { font: inherit; color: inherit; background: var(--color-bg); border: 1px solid var(--color-line); border-radius: 6px; padding: var(--space-2) var(--space-3); }
+:deep(button:disabled) { opacity: .5; cursor: default; }
+.task-scroll > button, select { margin: var(--space-2); }
+</style>

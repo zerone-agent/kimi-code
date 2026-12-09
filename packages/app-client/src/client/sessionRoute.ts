@@ -1,5 +1,8 @@
 import {
   dashboardUrl,
+  taskCenterUrl,
+  readTaskCenterTargetFromLocation,
+  type TaskCenterTarget,
   readDashboardTargetFromLocation,
   isSessionAdminLocation,
   readSessionIdFromLocation,
@@ -34,6 +37,14 @@ export function showDashboard(rawState: ExtendedState, target: DashboardTarget |
   rawState.mainView = 'dashboard';
 }
 
+export function restoreTaskCenter(state: ExtendedState): boolean {
+  const target = typeof window === 'undefined' ? undefined : readTaskCenterTargetFromLocation(routeLocation());
+  if (target === undefined) return false;
+  state.mainView = 'taskCenter';
+  state.taskCenterTarget = target;
+  return true;
+}
+
 export interface SessionRouteDeps {
   selectSession: (
     sessionId: string,
@@ -49,6 +60,13 @@ export function createSessionRoute(rawState: ExtendedState, deps: SessionRouteDe
   function invalidateNavigation(): void {
     routeGeneration++;
     deps.invalidateNavigation();
+  }
+
+  function openTaskCenter(target: TaskCenterTarget): void {
+    invalidateNavigation();
+    rawState.mainView = 'taskCenter';
+    rawState.taskCenterTarget = target;
+    writeUrl(taskCenterUrl(target), 'push');
   }
 
   function openDashboard(...args: [] | [workspaceId: string, cardId: string]): void {
@@ -93,6 +111,7 @@ export function createSessionRoute(rawState: ExtendedState, deps: SessionRouteDe
   function onSessionRoutePopState(): void {
     invalidateNavigation();
     const generation = routeGeneration;
+    if (restoreTaskCenter(rawState)) return;
     const dashboard = readDashboardTargetFromLocation(routeLocation());
     if (dashboard !== undefined) {
       showDashboard(rawState, dashboard);
@@ -102,14 +121,14 @@ export function createSessionRoute(rawState: ExtendedState, deps: SessionRouteDe
       rawState.mainView = 'sessionAdmin';
       return;
     }
-    const returningFromDashboard = rawState.mainView === 'dashboard';
+    const returningFromWorkspaceView = rawState.mainView === 'dashboard' || rawState.mainView === 'taskCenter';
     rawState.mainView = 'chat';
     const id = readSessionIdFromLocation(routeLocation());
     if (id === undefined) {
       deps.setActiveSessionId(undefined);
       return;
     }
-    if (id === rawState.activeSessionId && !returningFromDashboard) return;
+    if (id === rawState.activeSessionId && !returningFromWorkspaceView) return;
     if (rawState.sessions.some((s) => s.id === id)) {
       void deps.selectSession(id, { urlMode: 'none', skipTrack: true });
       return;
@@ -141,6 +160,7 @@ export function createSessionRoute(rawState: ExtendedState, deps: SessionRouteDe
   return {
     writeSessionUrl,
     openDashboard,
+    openTaskCenter,
     openSessionAdmin,
     closeSessionAdmin,
     onSessionRoutePopState,

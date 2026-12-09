@@ -244,6 +244,7 @@ export interface ChatTurn {
   no: number;
   text: string;
   undoTurnId?: string;
+  conversationTurnIds?: string[];
   sourceTurnId?: string;
   sourceReplyId?: string;
   steered?: boolean;

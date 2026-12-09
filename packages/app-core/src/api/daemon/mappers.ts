@@ -1142,7 +1142,7 @@ export function toAppMarketRunAccepted(value: WireMarketRunAccepted): AppMarketR
 
 function toAppTaskResult(ref: WireWorkspaceTaskResultRef): AppWorkspaceTaskResultRef {
   switch (ref.kind) {
-    case 'session': return { kind: ref.kind, turnId: ref.turn_id };
+    case 'session': return { kind: ref.kind, turnNumber: ref.turn_number };
     case 'file': return { kind: ref.kind, artifactId: ref.artifact_id };
     case 'background': return { kind: ref.kind, taskId: ref.task_id };
     case 'market': return { kind: ref.kind, workspaceId: ref.workspace_id, cardId: ref.card_id, runId: ref.run_id };
@@ -1168,7 +1168,7 @@ export function toAppWorkspaceTaskRun(value: WireWorkspaceTaskRun): AppWorkspace
     failureKind: value.failure_kind,
     error: value.error,
     state: value.state,
-    turnIds: value.turn_ids,
+    turnNumbers: value.turn_numbers,
     toolCallIds: value.tool_call_ids,
     resultRefs: value.result_refs.map(toAppTaskResult),
   };

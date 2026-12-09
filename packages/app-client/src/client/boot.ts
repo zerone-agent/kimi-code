@@ -18,7 +18,7 @@ import { useWorkspaceLoader } from '../composables/useWorkspaceLoader';
 import type { UseModelProviderState } from './useModelProviderState';
 import type { ExtendedState } from './types';
 import type { UseSessionSelection } from './sessionSelection';
-import { routeLocation, showDashboard } from './sessionRoute';
+import { restoreTaskCenter, routeLocation, showDashboard } from './sessionRoute';
 import { resetObservationScopes } from './observationScope';
 import { followUiPreferences, loadPinnedSessions, UI_PREFERENCE_KEYS } from '@moonshot-ai/app-core/lib';
 
@@ -158,6 +158,7 @@ export function createWorkspaceBoot(rawState: ExtendedState, deps: WorkspaceBoot
   }
 
   async function load(): Promise<void> {
+    restoreTaskCenter(rawState);
     cancel();
     const run = new AbortController();
     controller = run;
@@ -249,7 +250,7 @@ export function createWorkspaceBoot(rawState: ExtendedState, deps: WorkspaceBoot
       bootStage.value = 'session';
       const dashboard = typeof window === 'undefined' ? undefined : readDashboardTargetFromLocation(routeLocation());
       if (dashboard !== undefined) showDashboard(rawState, dashboard);
-      const permitsSessionSelection = () => rawState.mainView !== 'dashboard';
+      const permitsSessionSelection = () => rawState.mainView !== 'dashboard' && rawState.mainView !== 'taskCenter';
       const mostRecent = sessionsStore().sessions[0];
       const persisted = workspacesStore().storedActiveWorkspaceId;
       const persistedStillExists =

@@ -98,7 +98,7 @@ import { useSideChat } from './useSideChat';
 import { useTaskClock } from './useTaskClock';
 import { useTaskOutputStream } from './useTaskOutputStream';
 import type { ExtendedState, ManagedMembership } from './types';
-import { createConversationPool, type ConversationEntry } from '../composables/useConversations';
+import { createConversationPool, findTaskConversationTurn, type ConversationEntry } from '../composables/useConversations';
 import { createWorkspaceBoot } from './boot';
 import { createSessionNavigation } from './sessionNavigation';
 import { sessionReadScope, workspaceReadScope } from './observationScope';
@@ -452,6 +452,7 @@ const rawState: ExtendedState = reactive({
   },
   mainView: 'chat',
   dashboardTarget: null,
+  taskCenterTarget: null,
 });
 
 function setSessions(next: AppSession[]): void {
@@ -3655,6 +3656,14 @@ export function useKimiWebClient() {
     draftEntry: computed(() => promptStore().draftEntry),
     draftEntryNonce: computed(() => promptStore().draftEntryNonce),
     dashboardTarget: computed(() => rawState.dashboardTarget),
+    taskCenterTarget: computed(() => rawState.taskCenterTarget),
+    whenMainConversationLoaded,
+    async findTaskTurn(sessionId: string, target: { turnNumber?: number; toolId?: string }, current: () => boolean) {
+      const entry = mainConversationOf(sessionId);
+      return entry && await findTaskConversationTurn(mainConversations, entry, target, current);
+    },
+    sessionNavigationGeneration: sessionSelection.navigationGeneration,
+    openTaskCenter: sessionRoute.openTaskCenter,
     openDashboard: sessionRoute.openDashboard,
     mainView: computed(() => rawState.mainView),
     pendingBySession,

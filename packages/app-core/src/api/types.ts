@@ -1326,7 +1326,7 @@ export interface AppWorkspaceTaskPage<T> {
 }
 
 export type AppWorkspaceTaskResultRef =
-  | { kind: 'session'; turnId: string }
+  | { kind: 'session'; turnNumber: number }
   | { kind: 'file'; artifactId: string }
   | { kind: 'background'; taskId: string }
   | { kind: 'market'; workspaceId: string; cardId: string; runId: string };
@@ -1343,7 +1343,7 @@ export type AppWorkspaceTaskRun = {
   failureKind?: 'permission' | 'quota' | 'rate_limit' | 'other';
   error?: string;
   state: 'queued' | 'handing_off' | 'running' | 'waiting_approval' | 'waiting_result' | 'finished' | 'failed' | 'interrupted' | 'cancelled' | 'needs_review';
-  turnIds: string[];
+  turnNumbers: number[];
   toolCallIds: string[];
   resultRefs: AppWorkspaceTaskResultRef[];
 } & (
@@ -1510,7 +1510,7 @@ export type PromptPredictionCancelReason =
 export interface KimiWebApi {
   dispose(): void;
   getHealth(): Promise<{ status: 'ok'; uptimeSec: number }>;
-  getMeta(): Promise<ServerMeta>;
+  getMeta(options?: ReadRequestOptions): Promise<ServerMeta>;
   getRemoteControlStatus(): Promise<RemoteControlStatus>;
   setRemoteControlEnabled(enabled: boolean): Promise<RemoteControlStatus>;
   listRemoteControlDevices(): Promise<RcDeviceList>;

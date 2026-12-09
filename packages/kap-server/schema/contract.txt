@@ -1564,8 +1564,8 @@ GET /api/v1/workspaces/{workspace_id}/scheduled-tasks response 200<code=0>.data.
 GET /api/v1/workspaces/{workspace_id}/scheduled-tasks response 200<code=0>.data.items[].ended_at: number optional
 GET /api/v1/workspaces/{workspace_id}/scheduled-tasks response 200<code=0>.data.items[].history_incomplete: boolean
 GET /api/v1/workspaces/{workspace_id}/scheduled-tasks response 200<code=0>.data.items[].latest_execution: oneOf optional
-GET /api/v1/workspaces/{workspace_id}/scheduled-tasks response 200<code=0>.data.items[].latest_execution<#0>: shape 78e7f5de
-GET /api/v1/workspaces/{workspace_id}/scheduled-tasks response 200<code=0>.data.items[].latest_execution<#1>: shape 929e2da9
+GET /api/v1/workspaces/{workspace_id}/scheduled-tasks response 200<code=0>.data.items[].latest_execution<#0>: shape cfbc1a4f
+GET /api/v1/workspaces/{workspace_id}/scheduled-tasks response 200<code=0>.data.items[].latest_execution<#1>: shape 3811a024
 GET /api/v1/workspaces/{workspace_id}/scheduled-tasks response 200<code=0>.data.items[].next_fire_at: number nullable
 GET /api/v1/workspaces/{workspace_id}/scheduled-tasks response 200<code=0>.data.items[].plan_state: enum "active"|"cancelled"|"expired"|"legacy_ended"|"one_shot_fired"
 GET /api/v1/workspaces/{workspace_id}/scheduled-tasks response 200<code=0>.data.items[].run_condition: enum "busy"|"disabled"|"idle"|"unloaded"
@@ -1603,8 +1603,8 @@ GET /api/v1/workspaces/{workspace_id}/scheduled-tasks/sessions/{session_id}/task
 GET /api/v1/workspaces/{workspace_id}/scheduled-tasks/sessions/{session_id}/tasks/{task_id} response 200<code=0>.data.ended_at: number optional
 GET /api/v1/workspaces/{workspace_id}/scheduled-tasks/sessions/{session_id}/tasks/{task_id} response 200<code=0>.data.history_incomplete: boolean
 GET /api/v1/workspaces/{workspace_id}/scheduled-tasks/sessions/{session_id}/tasks/{task_id} response 200<code=0>.data.latest_execution: oneOf optional
-GET /api/v1/workspaces/{workspace_id}/scheduled-tasks/sessions/{session_id}/tasks/{task_id} response 200<code=0>.data.latest_execution<#0>: shape 78e7f5de
-GET /api/v1/workspaces/{workspace_id}/scheduled-tasks/sessions/{session_id}/tasks/{task_id} response 200<code=0>.data.latest_execution<#1>: shape 929e2da9
+GET /api/v1/workspaces/{workspace_id}/scheduled-tasks/sessions/{session_id}/tasks/{task_id} response 200<code=0>.data.latest_execution<#0>: shape cfbc1a4f
+GET /api/v1/workspaces/{workspace_id}/scheduled-tasks/sessions/{session_id}/tasks/{task_id} response 200<code=0>.data.latest_execution<#1>: shape 3811a024
 GET /api/v1/workspaces/{workspace_id}/scheduled-tasks/sessions/{session_id}/tasks/{task_id} response 200<code=0>.data.next_fire_at: number nullable
 GET /api/v1/workspaces/{workspace_id}/scheduled-tasks/sessions/{session_id}/tasks/{task_id} response 200<code=0>.data.plan_state: enum "active"|"cancelled"|"expired"|"legacy_ended"|"one_shot_fired"
 GET /api/v1/workspaces/{workspace_id}/scheduled-tasks/sessions/{session_id}/tasks/{task_id} response 200<code=0>.data.run_condition: enum "busy"|"disabled"|"idle"|"unloaded"
@@ -1643,8 +1643,8 @@ GET /api/v1/workspaces/{workspace_id}/scheduled-tasks/sessions/{session_id}/task
 GET /api/v1/workspaces/{workspace_id}/scheduled-tasks/sessions/{session_id}/tasks/{task_id}/runs response 200<code=0>.data.incomplete_session_ids[]: string
 GET /api/v1/workspaces/{workspace_id}/scheduled-tasks/sessions/{session_id}/tasks/{task_id}/runs response 200<code=0>.data.items: array
 GET /api/v1/workspaces/{workspace_id}/scheduled-tasks/sessions/{session_id}/tasks/{task_id}/runs response 200<code=0>.data.items[]: oneOf
-GET /api/v1/workspaces/{workspace_id}/scheduled-tasks/sessions/{session_id}/tasks/{task_id}/runs response 200<code=0>.data.items[]<#0>: shape 78e7f5de
-GET /api/v1/workspaces/{workspace_id}/scheduled-tasks/sessions/{session_id}/tasks/{task_id}/runs response 200<code=0>.data.items[]<#1>: shape 929e2da9
+GET /api/v1/workspaces/{workspace_id}/scheduled-tasks/sessions/{session_id}/tasks/{task_id}/runs response 200<code=0>.data.items[]<#0>: shape cfbc1a4f
+GET /api/v1/workspaces/{workspace_id}/scheduled-tasks/sessions/{session_id}/tasks/{task_id}/runs response 200<code=0>.data.items[]<#1>: shape 3811a024
 GET /api/v1/workspaces/{workspace_id}/scheduled-tasks/sessions/{session_id}/tasks/{task_id}/runs response 200<code=0>.data.next_cursor: string optional
 GET /api/v1/workspaces/{workspace_id}/scheduled-tasks/sessions/{session_id}/tasks/{task_id}/runs response 200<code=0>.data: object closed
 GET /api/v1/workspaces/{workspace_id}/scheduled-tasks/sessions/{session_id}/tasks/{task_id}/runs response 200<code=0>.details: any optional
@@ -1664,8 +1664,8 @@ GET /api/v1/workspaces/{workspace_id}/scheduled-tasks/sessions/{session_id}/task
 GET /api/v1/workspaces/{workspace_id}/scheduled-tasks/sessions/{session_id}/tasks/{task_id}/runs/{execution_id} response 200: oneOf
 GET /api/v1/workspaces/{workspace_id}/scheduled-tasks/sessions/{session_id}/tasks/{task_id}/runs/{execution_id} response 200<code=0>.code: enum 0
 GET /api/v1/workspaces/{workspace_id}/scheduled-tasks/sessions/{session_id}/tasks/{task_id}/runs/{execution_id} response 200<code=0>.data: oneOf
-GET /api/v1/workspaces/{workspace_id}/scheduled-tasks/sessions/{session_id}/tasks/{task_id}/runs/{execution_id} response 200<code=0>.data<#0>: shape 78e7f5de
-GET /api/v1/workspaces/{workspace_id}/scheduled-tasks/sessions/{session_id}/tasks/{task_id}/runs/{execution_id} response 200<code=0>.data<#1>: shape 929e2da9
+GET /api/v1/workspaces/{workspace_id}/scheduled-tasks/sessions/{session_id}/tasks/{task_id}/runs/{execution_id} response 200<code=0>.data<#0>: shape cfbc1a4f
+GET /api/v1/workspaces/{workspace_id}/scheduled-tasks/sessions/{session_id}/tasks/{task_id}/runs/{execution_id} response 200<code=0>.data<#1>: shape 3811a024
 GET /api/v1/workspaces/{workspace_id}/scheduled-tasks/sessions/{session_id}/tasks/{task_id}/runs/{execution_id} response 200<code=0>.details: any optional
 GET /api/v1/workspaces/{workspace_id}/scheduled-tasks/sessions/{session_id}/tasks/{task_id}/runs/{execution_id} response 200<code=0>.msg: string
 GET /api/v1/workspaces/{workspace_id}/scheduled-tasks/sessions/{session_id}/tasks/{task_id}/runs/{execution_id} response 200<code=0>.request_id: string
@@ -5499,6 +5499,37 @@ shape 334778dd.metadata{*}: any optional
 shape 334778dd.prompt_id: string minLength=1
 shape 334778dd.status: enum "blocked"|"failed"|"queued"|"running"
 shape 334778dd.user_message_id: string minLength=1
+shape 3811a024.coalesced_count: integer maximum=9007199254740991 exclusiveMinimum=true
+shape 3811a024.error: string optional
+shape 3811a024.execution_id: string
+shape 3811a024.failure_kind: enum "other"|"permission"|"quota"|"rate_limit" optional
+shape 3811a024.finished_at: number optional
+shape 3811a024.handed_off_at: number optional
+shape 3811a024.idempotency_key: string
+shape 3811a024.occurrence_end: number
+shape 3811a024.prompt_id: string
+shape 3811a024.requested_at: number
+shape 3811a024.result_refs: array
+shape 3811a024.result_refs[]: oneOf
+shape 3811a024.result_refs[]<#0>.kind: enum "session"
+shape 3811a024.result_refs[]<#0>.turn_number: integer minimum=0 maximum=9007199254740991
+shape 3811a024.result_refs[]<#0>: object closed
+shape 3811a024.result_refs[]<#1>.artifact_id: string
+shape 3811a024.result_refs[]<#1>.kind: enum "file"
+shape 3811a024.result_refs[]<#1>: object closed
+shape 3811a024.result_refs[]<#2>.kind: enum "background"
+shape 3811a024.result_refs[]<#2>.task_id: string
+shape 3811a024.result_refs[]<#2>: object closed
+shape 3811a024.result_refs[]<#3>: shape ac6eefab
+shape 3811a024.scheduled_at: number
+shape 3811a024.started_at: number optional
+shape 3811a024.state: enum "cancelled"|"failed"|"finished"|"handing_off"|"interrupted"|"needs_review"|"queued"|"running"|"waiting_approval"|"waiting_result"
+shape 3811a024.task_id: string
+shape 3811a024.tool_call_ids: array
+shape 3811a024.tool_call_ids[]: string
+shape 3811a024.trigger: enum "scheduled"
+shape 3811a024.turn_numbers: array
+shape 3811a024.turn_numbers[]: integer minimum=0 maximum=9007199254740991
 shape 3941565c.ended_at: string optional
 shape 3941565c.finish_reason: string optional
 shape 3941565c.index: integer maximum=9007199254740991 exclusiveMinimum=0
@@ -5624,34 +5655,6 @@ shape 77edd9d5.data: enum null nullable
 shape 77edd9d5.details: any optional
 shape 77edd9d5.msg: string
 shape 77edd9d5.request_id: string
-shape 78e7f5de.error: string optional
-shape 78e7f5de.execution_id: string
-shape 78e7f5de.failure_kind: enum "other"|"permission"|"quota"|"rate_limit" optional
-shape 78e7f5de.finished_at: number optional
-shape 78e7f5de.handed_off_at: number optional
-shape 78e7f5de.idempotency_key: string
-shape 78e7f5de.prompt_id: string
-shape 78e7f5de.requested_at: number
-shape 78e7f5de.result_refs: array
-shape 78e7f5de.result_refs[]: oneOf
-shape 78e7f5de.result_refs[]<#0>.kind: enum "session"
-shape 78e7f5de.result_refs[]<#0>.turn_id: string
-shape 78e7f5de.result_refs[]<#0>: object closed
-shape 78e7f5de.result_refs[]<#1>.artifact_id: string
-shape 78e7f5de.result_refs[]<#1>.kind: enum "file"
-shape 78e7f5de.result_refs[]<#1>: object closed
-shape 78e7f5de.result_refs[]<#2>.kind: enum "background"
-shape 78e7f5de.result_refs[]<#2>.task_id: string
-shape 78e7f5de.result_refs[]<#2>: object closed
-shape 78e7f5de.result_refs[]<#3>: shape ac6eefab
-shape 78e7f5de.started_at: number optional
-shape 78e7f5de.state: enum "cancelled"|"failed"|"finished"|"handing_off"|"interrupted"|"needs_review"|"queued"|"running"|"waiting_approval"|"waiting_result"
-shape 78e7f5de.task_id: string
-shape 78e7f5de.tool_call_ids: array
-shape 78e7f5de.tool_call_ids[]: string
-shape 78e7f5de.trigger: enum "manual"
-shape 78e7f5de.turn_ids: array
-shape 78e7f5de.turn_ids[]: string
 shape 7d120d0e.code: enum 40003
 shape 7d120d0e.data: enum null nullable
 shape 7d120d0e.details: any optional
@@ -5743,37 +5746,6 @@ shape 9284928a.data: enum null nullable
 shape 9284928a.details: any optional
 shape 9284928a.msg: string
 shape 9284928a.request_id: string
-shape 929e2da9.coalesced_count: integer maximum=9007199254740991 exclusiveMinimum=true
-shape 929e2da9.error: string optional
-shape 929e2da9.execution_id: string
-shape 929e2da9.failure_kind: enum "other"|"permission"|"quota"|"rate_limit" optional
-shape 929e2da9.finished_at: number optional
-shape 929e2da9.handed_off_at: number optional
-shape 929e2da9.idempotency_key: string
-shape 929e2da9.occurrence_end: number
-shape 929e2da9.prompt_id: string
-shape 929e2da9.requested_at: number
-shape 929e2da9.result_refs: array
-shape 929e2da9.result_refs[]: oneOf
-shape 929e2da9.result_refs[]<#0>.kind: enum "session"
-shape 929e2da9.result_refs[]<#0>.turn_id: string
-shape 929e2da9.result_refs[]<#0>: object closed
-shape 929e2da9.result_refs[]<#1>.artifact_id: string
-shape 929e2da9.result_refs[]<#1>.kind: enum "file"
-shape 929e2da9.result_refs[]<#1>: object closed
-shape 929e2da9.result_refs[]<#2>.kind: enum "background"
-shape 929e2da9.result_refs[]<#2>.task_id: string
-shape 929e2da9.result_refs[]<#2>: object closed
-shape 929e2da9.result_refs[]<#3>: shape ac6eefab
-shape 929e2da9.scheduled_at: number
-shape 929e2da9.started_at: number optional
-shape 929e2da9.state: enum "cancelled"|"failed"|"finished"|"handing_off"|"interrupted"|"needs_review"|"queued"|"running"|"waiting_approval"|"waiting_result"
-shape 929e2da9.task_id: string
-shape 929e2da9.tool_call_ids: array
-shape 929e2da9.tool_call_ids[]: string
-shape 929e2da9.trigger: enum "scheduled"
-shape 929e2da9.turn_ids: array
-shape 929e2da9.turn_ids[]: string
 shape 9526339b.code: enum 0
 shape 9526339b.data.ok: enum true
 shape 9526339b.data: object closed
@@ -6002,6 +5974,34 @@ shape c8fef53e.request_id: string
 shape cae788de.args: string optional
 shape cae788de.name: string minLength=1
 shape cae788de.path: string optional
+shape cfbc1a4f.error: string optional
+shape cfbc1a4f.execution_id: string
+shape cfbc1a4f.failure_kind: enum "other"|"permission"|"quota"|"rate_limit" optional
+shape cfbc1a4f.finished_at: number optional
+shape cfbc1a4f.handed_off_at: number optional
+shape cfbc1a4f.idempotency_key: string
+shape cfbc1a4f.prompt_id: string
+shape cfbc1a4f.requested_at: number
+shape cfbc1a4f.result_refs: array
+shape cfbc1a4f.result_refs[]: oneOf
+shape cfbc1a4f.result_refs[]<#0>.kind: enum "session"
+shape cfbc1a4f.result_refs[]<#0>.turn_number: integer minimum=0 maximum=9007199254740991
+shape cfbc1a4f.result_refs[]<#0>: object closed
+shape cfbc1a4f.result_refs[]<#1>.artifact_id: string
+shape cfbc1a4f.result_refs[]<#1>.kind: enum "file"
+shape cfbc1a4f.result_refs[]<#1>: object closed
+shape cfbc1a4f.result_refs[]<#2>.kind: enum "background"
+shape cfbc1a4f.result_refs[]<#2>.task_id: string
+shape cfbc1a4f.result_refs[]<#2>: object closed
+shape cfbc1a4f.result_refs[]<#3>: shape ac6eefab
+shape cfbc1a4f.started_at: number optional
+shape cfbc1a4f.state: enum "cancelled"|"failed"|"finished"|"handing_off"|"interrupted"|"needs_review"|"queued"|"running"|"waiting_approval"|"waiting_result"
+shape cfbc1a4f.task_id: string
+shape cfbc1a4f.tool_call_ids: array
+shape cfbc1a4f.tool_call_ids[]: string
+shape cfbc1a4f.trigger: enum "manual"
+shape cfbc1a4f.turn_numbers: array
+shape cfbc1a4f.turn_numbers[]: integer minimum=0 maximum=9007199254740991
 shape d08e456a.input_cache_creation: number minimum=0
 shape d08e456a.input_cache_read: number minimum=0
 shape d08e456a.input_other: number minimum=0

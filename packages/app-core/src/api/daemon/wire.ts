@@ -1094,7 +1094,7 @@ export interface WireMarketRunAccepted {
 }
 
 export type WireWorkspaceTaskResultRef =
-  | { kind: 'session'; turn_id: string }
+  | { kind: 'session'; turn_number: number }
   | { kind: 'file'; artifact_id: string }
   | { kind: 'background'; task_id: string }
   | { kind: 'market'; workspace_id: string; card_id: string; run_id: string };
@@ -1111,7 +1111,7 @@ export type WireWorkspaceTaskRun = {
   failure_kind?: 'permission' | 'quota' | 'rate_limit' | 'other';
   error?: string;
   state: 'queued' | 'handing_off' | 'running' | 'waiting_approval' | 'waiting_result' | 'finished' | 'failed' | 'interrupted' | 'cancelled' | 'needs_review';
-  turn_ids: string[];
+  turn_numbers: number[];
   tool_call_ids: string[];
   result_refs: WireWorkspaceTaskResultRef[];
 } & (

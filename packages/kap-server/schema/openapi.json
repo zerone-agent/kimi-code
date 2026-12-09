@@ -4540,9 +4540,11 @@
                 ],
                 "type": "string"
               },
-              "turn_ids": {
+              "turn_numbers": {
                 "items": {
-                  "type": "string"
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer"
                 },
                 "type": "array"
               }
@@ -4554,7 +4556,7 @@
               "prompt_id",
               "requested_at",
               "state",
-              "turn_ids",
+              "turn_numbers",
               "tool_call_ids",
               "result_refs",
               "trigger"
@@ -4629,9 +4631,11 @@
                 ],
                 "type": "string"
               },
-              "turn_ids": {
+              "turn_numbers": {
                 "items": {
-                  "type": "string"
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer"
                 },
                 "type": "array"
               }
@@ -4643,7 +4647,7 @@
               "prompt_id",
               "requested_at",
               "state",
-              "turn_ids",
+              "turn_numbers",
               "tool_call_ids",
               "result_refs",
               "trigger",
@@ -4667,13 +4671,15 @@
                   ],
                   "type": "string"
                 },
-                "turn_id": {
-                  "type": "string"
+                "turn_number": {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer"
                 }
               },
               "required": [
                 "kind",
-                "turn_id"
+                "turn_number"
               ],
               "type": "object"
             },
