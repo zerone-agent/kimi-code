@@ -114,12 +114,19 @@ class CronReadModelService extends Disposable implements ICronReadModel {
       const records: WireRecord[] = [];
       let first = true;
       for await (const record of this.logs.read<unknown>(scope, AGENT_WIRE_RECORD_KEY, {
+        persistedOnly: true,
         onTruncate: () => { throw new CronHistoryIncompleteError(); },
       })) {
         if (!isWireRecord(record)) throw new CronHistoryIncompleteError();
         if (first) {
           assertWireRecordsReaderVersion([record]);
           first = false;
+        }
+        if (record.type === Forked.type) {
+          const agentId = record['agentId'] === undefined ? MAIN_AGENT_ID : record['agentId'];
+          if (agentId !== MAIN_AGENT_ID || !Forked.schema.safeParse({ ...record, agentId }).success) {
+            throw new CronHistoryIncompleteError();
+          }
         }
         if (record.type.startsWith('cron.') || record.type === Forked.type) {
           hash.update(JSON.stringify(record)).update('\n');

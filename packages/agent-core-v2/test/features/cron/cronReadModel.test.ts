@@ -14,7 +14,12 @@ import { IProjectAliases } from '#/app/projectAliases/projectAliases';
 import { ISessionIndex } from '#/app/sessionIndex/sessionIndex';
 import { IAgentLifecycleService, MAIN_AGENT_ID } from '#/session/agentLifecycle/agentLifecycle';
 import { ISessionManager } from '#/app/sessionManager/sessionManager';
-import { ICronReadModel } from '#/features/cron/cronReadModel';
+import { CronHistoryIncompleteError, ICronReadModel } from '#/features/cron/cronReadModel';
+import { IAgentCronService } from '#/features/cron/cronService';
+import { ISessionRunGate } from '#/session/sessionActivity/sessionRunGate';
+import { SessionErrors } from '#/session/errors';
+import { IWireService } from '#/wire/wire';
+import { createTestAgent } from '../../harness';
 import { IAppendLogStore } from '#/persistence/interface/appendLogStore';
 import { AGENT_WIRE_RECORD_KEY, type WireRecord } from '#/wire/record';
 import { stubClientIdentity } from '../../app/bootstrap/stubs';
@@ -43,8 +48,9 @@ async function fixture(home: TestHome) {
       await sessions.close(sessionId);
       return { workspaceId: project.id, sessionId, taskId: 'task' };
     },
-    append(id: string, record: WireRecord) {
+    async append(id: string, record: WireRecord) {
       logs.append(scope(id), AGENT_WIRE_RECORD_KEY, record);
+      await logs.flushLog(scope(id), AGENT_WIRE_RECORD_KEY);
     },
     async dispose() {
       app.dispose();
@@ -78,8 +84,8 @@ test('lists dormant sessions without materializing main agents', async ({ host }
   const ref = await host.seed('a');
   await host.seed('b');
   await host.sessions.archive('b');
-  host.append('a', add());
-  host.append('b', add());
+  await host.append('a', add());
+  await host.append('b', add());
   const listRecent = host.index.listRecent.bind(host.index);
   vi.spyOn(host.index, 'listRecent').mockImplementation(query => listRecent({ ...query, limit: 1 }));
   const resume = vi.spyOn(host.sessions, 'resume');
@@ -99,19 +105,19 @@ test('lists dormant sessions without materializing main agents', async ({ host }
 
 test('retains non-undoable cron state after undo and clears inherited history on fork', async ({ host }) => {
   const ref = await host.seed('a');
-  host.append('a', add());
-  host.append('a', { type: 'agent.switched', reason: 'undo', branch: 'undo', base: { branch: 'main', line: 0 } });
+  await host.append('a', add());
+  await host.append('a', { type: 'agent.switched', reason: 'undo', branch: 'undo', base: { branch: 'main', line: 0 } });
   expect(await host.reader.getTask(ref)).toMatchObject({ taskId: 'task' });
-  host.append('a', { type: 'forked', agentId: 'main' });
-  host.append('a', add('child'));
+  await host.append('a', { type: 'forked', agentId: 'main' });
+  await host.append('a', add('child'));
   expect((await host.reader.listTasks(host.query)).items.map(item => item.taskId)).toEqual(['child']);
 });
 
 test('invalidates a cache after a wire append and an equal-length external rewrite', async ({ host }) => {
   const ref = await host.seed('a');
-  host.append('a', add());
+  await host.append('a', add());
   expect(await host.reader.getTask(ref)).toMatchObject({ planState: 'active' });
-  host.append('a', { type: 'cron.delete', ids: ['task'] });
+  await host.append('a', { type: 'cron.delete', ids: ['task'] });
   expect(await host.reader.getTask(ref)).toMatchObject({ planState: 'legacy_ended', historyIncomplete: true });
   const wire = await readFile(host.file('a'), 'utf8');
   await writeFile(host.file('a'), wire.replace('report', 'review'));
@@ -121,8 +127,8 @@ test('invalidates a cache after a wire append and an equal-length external rewri
 test('reports an unreadable session without hiding other tasks or leaking hidden sessions', async ({ host }) => {
   const ref = await host.seed('bad', 'cli');
   await host.seed('good', 'desktop');
-  host.append('bad', add());
-  host.append('good', add());
+  await host.append('bad', add());
+  await host.append('good', add());
   await host.reader.getTask(ref);
   await appendFile(host.file('bad'), '{"truncated"');
   const partial = await host.reader.listTasks(host.query, 'desktop');
@@ -141,9 +147,9 @@ test('reports an unreadable session without hiding other tasks or leaking hidden
 
 test('scopes execution details and keyset pagination to their task and workspace', async ({ host }) => {
   const ref = await host.seed('a');
-  host.append('a', add());
+  await host.append('a', add());
   for (const executionId of ['a', 'b', 'c']) {
-    host.append('a', { type: 'cron.execution_queued', taskId: 'task', trigger: 'manual', executionId,
+    await host.append('a', { type: 'cron.execution_queued', taskId: 'task', trigger: 'manual', executionId,
       idempotencyKey: executionId, promptId: executionId, requestedAt: executionId === 'c' ? 2 : 1 });
   }
   const first = await host.reader.listExecutions({ ...ref, limit: 2 });
@@ -156,7 +162,7 @@ test('scopes execution details and keyset pagination to their task and workspace
 
 test('requires registered alias membership on every page and detail read', async ({ host }) => {
   const ref = await host.seed('a');
-  host.append('a', add());
+  await host.append('a', add());
   const alias = { ...ref, workspaceId: 'old-alias' };
   vi.spyOn(host.aliases, 'resolveAliasIds').mockResolvedValue([host.project.id, alias.workspaceId]);
   expect(await host.reader.getTask(alias)).toMatchObject(alias);
@@ -168,9 +174,9 @@ test('requires registered alias membership on every page and detail read', async
 
 test('preserves a known gap in execution history after a later recorded run', async ({ host }) => {
   const ref = await host.seed('a');
-  host.append('a', add());
-  host.append('a', { type: 'cron.cursor', id: 'task', lastFiredAt: 500 });
-  host.append('a', { type: 'cron.execution_queued', taskId: 'task', trigger: 'manual',
+  await host.append('a', add());
+  await host.append('a', { type: 'cron.cursor', id: 'task', lastFiredAt: 500 });
+  await host.append('a', { type: 'cron.execution_queued', taskId: 'task', trigger: 'manual',
     executionId: 'new', idempotencyKey: 'new', promptId: 'new', requestedAt: 501 });
   expect(await host.reader.getTask(ref)).toMatchObject({ historyIncomplete: true, latestExecution: { executionId: 'new' } });
 });
@@ -182,7 +188,7 @@ test('pages tasks with bounded sizes without creating a main agent in a loaded s
   const mainCreated = vi.fn();
   const listener = lifecycle.onDidCreateScope(mainCreated);
   try {
-    for (let i = 0; i < 101; i++) host.append(sessionId, add(String(i), i));
+    for (let i = 0; i < 101; i++) await host.append(sessionId, add(String(i), i));
     const first = await host.reader.listTasks(host.query);
     expect(first.items).toHaveLength(50);
     expect(first.items[0]).toMatchObject({ taskId: '100', runCondition: 'unloaded' });
@@ -196,3 +202,48 @@ test('pages tasks with bounded sizes without creating a main agent in a loaded s
     listener.dispose();
   }
 });
+
+for (const corrupt of [false, true]) {
+  test(`keeps the active session write gate stale after inspecting an external append (corrupt=${corrupt})`, async ({ host }) => {
+    const sessionId = 'active';
+    const session = await host.sessions.create({ ...host.query, workDir: host.workDir, sessionId, ensureMainAgent: true });
+    const agent = session.accessor.get(IAgentLifecycleService).handleOf(MAIN_AGENT_ID)!;
+    const wire = agent.accessor.get(IWireService);
+    const gate = session.accessor.get(ISessionRunGate);
+    await wire.flush();
+    await wire.readRestoreChains();
+    expect(wire.externallyModified()).toBe(false);
+    await appendFile(host.file(sessionId), corrupt ? '{truncated' : JSON.stringify(add()) + '\n');
+    expect(wire.externallyModified()).toBe(true);
+    const page = await host.reader.listTasks(host.query);
+    expect(page.incompleteSessionIds).toEqual(corrupt ? [sessionId] : []);
+    expect(wire.externallyModified()).toBe(true);
+    expect(() => gate.acquire()).toThrow(expect.objectContaining({ code: SessionErrors.codes.SESSION_STALE }));
+  });
+}
+
+for (const [label, fork, accepted] of [
+  ['legacy', { type: 'forked' }, true],
+  ['main', { type: 'forked', agentId: MAIN_AGENT_ID }, true],
+  ['another agent', { type: 'forked', agentId: 'other' }, false],
+  ['malformed', { type: 'forked', agentId: null }, false],
+] as const) {
+  test(`checks ${label} fork scope before clearing the main journal`, async ({ host }) => {
+    const ref = await host.seed('main-session');
+    const records = [add(), fork];
+    for (const record of records) await host.append(ref.sessionId, record);
+    const agent = createTestAgent();
+    try {
+      const cron = agent.get(IAgentCronService);
+      await agent.restore(records);
+      expect(cron.list().map(task => task.id)).toEqual(accepted ? [] : ['task']);
+      const page = await host.reader.listTasks(host.query);
+      expect(page.incompleteSessionIds).toEqual(accepted ? [] : [ref.sessionId]);
+      const [detail] = await Promise.allSettled([host.reader.getTask(ref)]);
+      const incomplete = { status: 'rejected', reason: expect.any(CronHistoryIncompleteError) };
+      expect(detail).toEqual(accepted ? { status: 'fulfilled', value: undefined } : incomplete);
+    } finally {
+      await agent.dispose();
+    }
+  });
+}
