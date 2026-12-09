@@ -347,7 +347,6 @@ it.each(['failed', 'cancelled'])('keeps a competing %s turn uncertain after rest
 });
 
 it.each([
-  ['completed', 'finished'],
   ['tool_calls', 'needs_review'],
   ['prompt_only', 'needs_review'],
 ])('recovers a continuing turn with stop reason %s as %s', async (stopReason, state) => {

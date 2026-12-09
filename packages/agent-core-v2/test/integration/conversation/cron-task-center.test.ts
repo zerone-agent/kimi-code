@@ -2,14 +2,14 @@ import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { createTestHome, deferred } from '@moonshot-ai/testkit/fixtures';
-import { call, held, say } from '@moonshot-ai/testkit/model';
+import { call, held, httpError, say } from '@moonshot-ai/testkit/model';
 import { expect, test as base, vi } from 'vitest';
 
 import { IAgentLoopService } from '#/agent/loop/loop';
 import { IWireService } from '#/wire/wire';
 import { CoreLoopEvent } from '#/agent/loop/coreLoopEvent';
 import { IEventBus } from '#/app/event/eventBus';
-import { CronExecutionFinished } from '#/features/cron/cronExecutionOps';
+import { CronExecutionFinished, CronExecutionHandingOff } from '#/features/cron/cronExecutionOps';
 import { IAgentCronService } from '#/features/cron/cronService';
 import { createTestAgent, InMemoryWireRecordPersistence, testkitAgentFixtures, type TestkitAgentFixtures } from '../../harness';
 
@@ -130,7 +130,7 @@ test('honors cancellation submitted while the first due intent is being recorded
   expect(model.requests()).toHaveLength(2);
 });
 
-test('does not claim a competing notification response as a completed cron run', async ({ agent, model, clockFile }) => {
+test('attributes the cron answer before later user and notification inputs are consumed', async ({ agent, model, clockFile }) => {
   model.script(call('CronCreate', { cron: '* * * * *', prompt: 'run report', recurring: false }), say('scheduled'), say('interleaved input handled'), held('last competing request', say('final response')));
   await agent.rpc.prompt({ input: [{ type: 'text', text: 'schedule one run' }] });
   await agent.untilTurnEnd();
@@ -154,7 +154,13 @@ test('does not claim a competing notification response as a completed cron run',
     model.hold('last competing request').release();
     await finished.promise;
     await loop.settled();
-    expect([...cron.getExecutionState().executions.values()]).toMatchObject([{ state: 'needs_review' }]);
+    const [execution] = [...cron.getExecutionState().executions.values()];
+    expect(execution?.state).toBe('finished');
+    const history = (await agent.get(IWireService).readRestoreChains()).journal;
+    const prompt = history.find((record) => record.type === 'turn.prompt' && record['promptId'] === execution?.promptId);
+    expect(execution?.turnIds).toEqual([String(prompt?.['turnId'])]);
+    expect(model.requests()[2]?.texts('user')).toEqual(['schedule one run', expect.stringContaining('run report')]);
+    expect(model.requests()[3]?.texts('user').slice(-2)).toEqual(['ordinary user question', 'other notification']);
   } finally {
     subscription.dispose();
     terminal.dispose();
@@ -306,5 +312,131 @@ test.for(['scheduled', 'manual'] as const)('drains a retained %s execution and r
   } finally {
     await ctx.dispose();
     await home.remove();
+  }
+});
+
+test.for(['failed', 'finished', 'interrupted'] as const)(
+  'recovers an attributable %s execution while a user prompt queues',
+  async (wanted, { agent, model, clockFile }) => {
+    model.script(
+      call('CronCreate', { cron: '* * * * *', prompt: 'report' }),
+      say('scheduled'),
+      held('report', wanted === 'failed' ? httpError(400) : say('fully done')),
+      say('user reply'),
+    );
+    await agent.rpc.prompt({ input: [{ type: 'text', text: 'schedule' }] });
+    await agent.untilTurnEnd();
+    const cron = agent.get(IAgentCronService);
+    const done = deferred();
+    agent.dispatcher.onDidDispatch(CronExecutionFinished, () => done.resolve());
+    writeFileSync(clockFile, '1800000060000');
+    await cron.tick();
+    await model.hold('report').reached();
+    agent
+      .get(IAgentLoopService)
+      .submit({ role: 'user', content: [{ type: 'text', text: 'unrelated next question' }] });
+    if (wanted === 'interrupted')
+      agent
+        .get(IAgentLoopService)
+        .cancel({ promptId: [...cron.getExecutionState().executions.values()][0]!.promptId }, undefined, {
+          continue: true,
+        });
+    model.hold('report').release();
+    await done.promise;
+    await agent.get(IAgentLoopService).settled();
+    const journal = (await agent.get(IWireService).readRestoreChains()).journal;
+    const cut = journal.findIndex((record) => record.type === CronExecutionFinished.type);
+    expect(cut).toBeGreaterThan(0);
+    const restored = createTestAgent({ persistence: new InMemoryWireRecordPersistence(journal.slice(0, cut)) });
+    try {
+      restored.kimiConfig = { ...restored.kimiConfig, cron: { manualTick: true, noJitter: true } };
+      const recovered = restored.get(IAgentCronService);
+      await restored.restorePersisted();
+      expect({
+        live: [...cron.getExecutionState().executions.values()][0]?.state,
+        restored: [...recovered.getExecutionState().executions.values()][0]?.state,
+      }).toEqual({ live: wanted, restored: wanted });
+    } finally {
+      await restored.dispose();
+    }
+  },
+);
+
+test('keeps ownership when a later notification queues before the cron model request', async ({ agent, model, clockFile }) => {
+  model.script(call('CronCreate', { cron: '* * * * *', prompt: 'produce original report', recurring: false }),
+    say('scheduled'), say('report done'), held('other', say('other done')));
+  await agent.rpc.prompt({ input: [{ type: 'text', text: 'schedule' }] });
+  await agent.untilTurnEnd();
+  const loop = agent.get(IAgentLoopService);
+  const cron = agent.get(IAgentCronService);
+  const done = deferred();
+  agent.dispatcher.onDidDispatch(CronExecutionFinished, () => done.resolve());
+  const subscription = agent.get(IEventBus).subscribe(CoreLoopEvent, ({ event }) => {
+    if (event.type === 'turn.started' && event.message?.attributes?.origin?.kind === 'cron_job') {
+      loop.notify({ role: 'user', content: [{ type: 'text', text: 'next unrelated notification' }] });
+    }
+  });
+  try {
+    writeFileSync(clockFile, '1800000060000');
+    await cron.tick();
+    await model.hold('other').reached();
+    expect(model.requests()[2]?.texts('user').at(-1)).toContain('produce original report');
+    expect(model.requests()[3]?.texts('user').at(-1)).toBe('next unrelated notification');
+    model.hold('other').release();
+    await done.promise;
+    expect([...cron.getExecutionState().executions.values()][0]?.state).toBe('finished');
+  } finally {
+    subscription.dispose();
+  }
+});
+
+test('keeps a prompt-only cron turn uncertain when the next notification consumes its history', async ({ agent, model, clockFile }) => {
+  model.script(call('CronCreate', { cron: '* * * * *', prompt: 'queued cron report', recurring: false }),
+    say('scheduled'), held('intervening', say('user answer')), held('other owner', say('notification answer')));
+  await agent.rpc.prompt({ input: [{ type: 'text', text: 'schedule' }] });
+  await agent.untilTurnEnd();
+  const cron = agent.get(IAgentCronService);
+  const loop = agent.get(IAgentLoopService);
+  const done = deferred();
+  agent.dispatcher.onDidDispatch(CronExecutionFinished, () => done.resolve());
+  agent.dispatcher.onDidCommit(CronExecutionHandingOff, () => {
+    loop.submit({ role: 'user', content: [{ type: 'text', text: 'ordinary user opening' }] });
+  });
+  let promptOnlyTurn: number | undefined;
+  const subscription = agent.get(IEventBus).subscribe(CoreLoopEvent, ({ event }) => {
+    if (event.type === 'prompt.notified' && event.message.attributes?.origin?.kind === 'cron_job') {
+      loop.notify({ role: 'user', content: [{ type: 'text', text: 'other notification' }] });
+    }
+    if (event.type === 'turn.started' && event.promptOnly && event.message?.attributes?.origin?.kind === 'cron_job') {
+      promptOnlyTurn = event.turnId;
+    }
+  });
+  try {
+    writeFileSync(clockFile, '1800000060000');
+    await cron.tick();
+    await model.hold('intervening').reached();
+    model.hold('intervening').release();
+    await model.hold('other owner').reached();
+    model.hold('other owner').release();
+    await done.promise;
+    await loop.settled();
+    expect(promptOnlyTurn).toBeDefined();
+    expect(model.requests()[3]?.texts('user').slice(-2)).toEqual([expect.stringContaining('queued cron report'), 'other notification']);
+    const [execution] = [...cron.getExecutionState().executions.values()];
+    expect(execution).toMatchObject({ state: 'needs_review', turnIds: [String(promptOnlyTurn)] });
+    const journal = (await agent.get(IWireService).readRestoreChains()).journal;
+    const cut = journal.findIndex((record) => record.type === CronExecutionFinished.type);
+    expect(cut).toBeGreaterThan(0);
+    const restored = createTestAgent({ persistence: new InMemoryWireRecordPersistence(journal.slice(0, cut)) });
+    try {
+      restored.kimiConfig = { ...restored.kimiConfig, cron: { manualTick: true } };
+      const restoredCron = restored.get(IAgentCronService);
+      await restored.restorePersisted();
+      expect(restoredCron.getExecutionState().executions.get(execution!.executionId)?.state).toBe('needs_review');
+    } finally {
+      await restored.dispose();
+    }
+  } finally {
+    subscription.dispose();
   }
 });

@@ -23,16 +23,17 @@ import type { CronDeletedEvent, CronScheduledEvent } from '#/app/telemetry/event
 import { ITelemetryService } from '#/app/telemetry/telemetry';
 import { BugIndicatingError } from '#/errors';
 import type { ContentPart } from '@moonshot-ai/core/llm/message';
-import { ContextAppendMessage } from '#/agent/contextMemory/contextEvents';
+import { ContextAppendLoopEvent, ContextAppendMessage } from '#/agent/contextMemory/contextEvents';
 import { IAgentReminderService } from '#/features/reminder/reminderService';
 import { MAIN_AGENT_ID } from '#/session/agentLifecycle/agentLifecycle';
 import { Forked } from '#/session/agentLifecycle/forked';
 import { IEventDispatcher } from '#/state/eventDispatcher';
 
 import { IEventBus } from '#/app/event/eventBus';
-import { TurnPrompt } from '#/agent/loop/turnOps';
+import { TurnEnded, TurnPrompt } from '#/agent/loop/turnOps';
+import type { WireRecord } from '#/wire/record';
 import { IWireService } from '#/wire/wire';
-import { CoreLoopEvent } from '#/agent/loop/coreLoopEvent';
+import { CoreLoopEvent, turnOutcomeReason } from '#/agent/loop/coreLoopEvent';
 import { IFlagService } from '#/app/flag/flag';
 import { WORKSPACE_TASK_CENTER_FLAG } from './flag';
 
@@ -305,6 +306,44 @@ async function commitScheduledOccurrence(runtime: AgentActorContext<CronModelSta
   await runtime.get(IEventDispatcher).flush();
 }
 
+type CronTurnOutcome = 'finished' | 'failed' | 'interrupted' | 'needs_review';
+
+function cronTurnOutcome(
+  reason: TurnEnded['reason'] | undefined,
+  continuation: TurnEnded['continuation'],
+  modelStep: boolean,
+  finalAnswer: boolean,
+): CronTurnOutcome {
+  if (reason === 'failed') return 'failed';
+  if (reason === 'cancelled') return 'interrupted';
+  if (reason === 'completed' && modelStep && continuation !== 'background' && (continuation !== 'turn' || finalAnswer)) return 'finished';
+  return 'needs_review';
+}
+
+function hasJournalFinalAnswer(records: readonly WireRecord[], turnId: number): boolean {
+  let stepId: string | undefined;
+  let hasText = false;
+  let hasToolCall = false;
+  let finalAnswer = false;
+  for (const record of records) {
+    if (record.type !== ContextAppendLoopEvent.type) continue;
+    const event = ContextAppendLoopEvent.schema.safeParse(record).data?.event;
+    if (!event || typeof event !== 'object' || !('turnId' in event) || event.turnId !== String(turnId)) continue;
+    if (event.type === 'step.begin') {
+      stepId = event.uuid;
+      hasText = false;
+      hasToolCall = false;
+      finalAnswer = false;
+    }
+    if (event.type === 'content.part' && event.stepUuid === stepId && event.part?.type === 'text' && event.part.text.length > 0) hasText = true;
+    if (event.type === 'tool.call' && event.stepUuid === stepId) hasToolCall = true;
+    if (event.type === 'step.end' && event.uuid === stepId) {
+      finalAnswer = hasText && !hasToolCall && event.finishReason === 'end_turn' && event.providerFinishReason === 'completed';
+    }
+  }
+  return finalAnswer;
+}
+
 async function handOffNext(runtime: AgentActorContext<CronModelState>): Promise<void> {
   const loop = runtime.get(IAgentLoopService);
   const ledger = runtime.getState().ledger;
@@ -328,13 +367,11 @@ async function handOffNext(runtime: AgentActorContext<CronModelState>): Promise<
   let turnId: number | undefined;
   let materializedTurn: number | undefined;
   let modelStep = false;
-  let competingNotification = false;
   let finalAnswer = false;
-  let outcome: 'finished' | 'failed' | 'interrupted' | 'needs_review' = 'needs_review';
+  let outcome: CronTurnOutcome = 'needs_review';
   const subscription = runtime.get(IEventBus).subscribe(CoreLoopEvent, (envelope) => {
     if (envelope.agentId !== runtime.agent.agentId) return;
     const event = envelope.event;
-    if (event.type === 'prompt.notified' && event.message.attributes?.promptId !== execution.promptId && !modelStep) competingNotification = true;
     if (event.type === 'turn.started' && !event.promptOnly &&
       event.message?.attributes?.promptId === execution.promptId) turnId = event.turnId;
     if (event.type === 'message.appended' && event.message.role === 'user' &&
@@ -344,9 +381,12 @@ async function handOffNext(runtime: AgentActorContext<CronModelState>): Promise<
     }
     if (event.type === 'message.appended' && event.source !== 'remind' && event.message.role === 'user' && event.turnId === turnId &&
       event.message.attributes?.promptId !== execution.promptId) turnId = undefined;
-    if (event.type === 'llm.requested' && event.turnId === turnId) modelStep = true;
-    if (event.type === 'turn.ended' && event.turnId === turnId && modelStep && !competingNotification && (event.continuation !== 'turn' || finalAnswer) && event.continuation !== 'background') {
-      outcome = event.outcome.type === 'done' ? 'finished' : event.outcome.type === 'failed' ? 'failed' : 'interrupted';
+    if (event.type === 'llm.requested' && event.turnId === turnId) {
+      modelStep = true;
+      finalAnswer = false;
+    }
+    if (event.type === 'turn.ended' && event.turnId === turnId) {
+      outcome = cronTurnOutcome(turnOutcomeReason(event.outcome), event.continuation, modelStep, finalAnswer);
     }
   });
   try {
@@ -456,8 +496,11 @@ const cronEffects = fromCallback(({
         return origin?.kind === 'cron_job' && origin.executionId === execution.executionId && origin.jobId === execution.taskId;
       });
       const turnId = prompt?.['turnId'];
-      const ended = typeof turnId === 'number' ? records.find((record) =>
-        record.type === 'turn.ended' && record['agentId'] === input.runtime.agent.agentId && record['turnId'] === turnId) : undefined;
+      const afterPrompt = prompt ? records.slice(records.indexOf(prompt) + 1) : [];
+      const endIndex = afterPrompt.findIndex((record) =>
+        record.type === TurnEnded.type && record['agentId'] === input.runtime.agent.agentId && record['turnId'] === turnId);
+      const ended = TurnEnded.schema.safeParse(afterPrompt[endIndex]).data;
+      const turnRecords = afterPrompt.slice(0, endIndex < 0 ? 0 : endIndex).filter((record) => record['agentId'] === input.runtime.agent.agentId);
       if (typeof turnId === 'number') {
         await input.runtime.dispatch(new CronExecutionObserved({ executionId: execution.executionId, state: 'running', turnIds: [String(turnId)] }));
       }
@@ -465,15 +508,14 @@ const cronEffects = fromCallback(({
         await input.runtime.get(IEventDispatcher).flush();
         await commitScheduledOccurrence(input.runtime, execution, execution.handedOffAt ?? execution.requestedAt);
       }
-      const reason = ended?.['reason'];
-      const competingInput = records.some((record) => record.type === 'turn.steer' &&
-        record['agentId'] === input.runtime.agent.agentId && record['turnId'] === turnId);
-      const steps = ended?.['modelSteps'];
-      const continuedWithoutAnswer = ended?.['continuation'] === 'turn' && ended?.['stopReason'] !== 'completed';
-      const attributable = !competingInput && !continuedWithoutAnswer && ended?.['continuation'] !== 'background';
-      const state = !attributable ? 'needs_review'
-        : reason === 'completed' && Array.isArray(steps) && steps.length > 0 ? 'finished'
-        : reason === 'failed' ? 'failed' : reason === 'cancelled' ? 'interrupted' : 'needs_review';
+      const competingInput = turnRecords.some((record) => {
+        if (record.type === 'turn.steer') return record['turnId'] === turnId;
+        if (record.type !== ContextAppendMessage.type) return false;
+        const message = ContextAppendMessage.schema.safeParse(record).data?.message;
+        return message?.role === 'user' && message.origin?.kind !== 'injection' && message.id !== undefined && message.id !== execution.promptId;
+      });
+      const state = typeof turnId !== 'number' || competingInput || ended?.stopReason === 'prompt_only' ? 'needs_review'
+        : cronTurnOutcome(ended?.reason, ended?.continuation, Boolean(ended?.modelSteps?.length), hasJournalFinalAnswer(turnRecords, turnId));
       await input.runtime.dispatch(new CronExecutionFinished({
         executionId: execution.executionId, state, finishedAt: clocksOf(input.runtime).wallNow(),
       }));
