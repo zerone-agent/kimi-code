@@ -331,6 +331,7 @@ describe('HostRouter', () => {
     const pending = api.listWorkspaces();
     await entered.promise;
     localEvents.onEvent({ type: 'hostsChanged', hosts: [] }, { sessionId: '' });
+    local.api.listHosts.mockResolvedValue([]);
     snapshot.resolve([tagged]);
     expect(await pending).toEqual([]);
     await expect(api.listMarketCards(shared.id)).rejects.toThrow('Unknown workspace');
@@ -907,6 +908,7 @@ it.each(['event-first', 'list-first'])('refuses ambiguous market mutations acros
   local.api.listWorkspaces.mockResolvedValue([shared]);
   localEvents.onEvent({ type: 'workspaceCreated', workspace: shared }, { sessionId: '' });
   remoteEvents.onEvent({ type: 'workspaceUpdated', workspace: shared }, { sessionId: '' });
+  local.api.listHosts.mockResolvedValue([]);
   localEvents.onEvent({ type: 'hostsChanged', hosts: [] }, { sessionId: '' });
   await create();
   expect(localCreate).toHaveBeenCalledTimes(1);
@@ -986,4 +988,85 @@ it('requires complete discovery even with cached ownership and a superseding bes
   await expect(api.runWorkspaceTask(ref, input)).rejects.toThrow('incomplete');
   expect(run).toHaveBeenCalledTimes(1);
   expect(wrongHost).not.toHaveBeenCalled();
+});
+
+it('refuses a cached local owner when a newly configured host is missing from the aggregate workspace list', async () => {
+  const { api, local, remote } = await setup([], []);
+  const localRun = vi.fn();
+  const remoteRun = vi.fn();
+  Object.assign(local.api, { runWorkspaceTask: localRun });
+  Object.assign(remote.api, { runWorkspaceTask: remoteRun });
+  await api.listWorkspaces();
+  local.api.listHosts.mockResolvedValue([host('new', 'disconnected')]);
+  remote.api.listWorkspaces.mockRejectedValue(new Error('offline'));
+  const run = () => api.runWorkspaceTask({ workspaceId: 'local-ws', sessionId: 'session', taskId: 'task' }, { idempotencyKey: 'key' });
+  await expect(run()).rejects.toThrow('incomplete');
+  expect(remote.api.listWorkspaces).toHaveBeenCalledTimes(1);
+  local.api.listHosts.mockRejectedValue(new Error('host configuration unavailable'));
+  await expect(run()).rejects.toThrow('host configuration unavailable');
+  expect(localRun).not.toHaveBeenCalled();
+  expect(remoteRun).not.toHaveBeenCalled();
+});
+
+it('uses the latest host configuration when an earlier host list returns during strict workspace discovery', async () => {
+  const { api, local, remote } = await setup([], []);
+  await api.listWorkspaces();
+  const entered = Promise.withResolvers<void>();
+  const stale = Promise.withResolvers<AppHost[]>();
+  local.api.listHosts.mockImplementationOnce(() => {
+    entered.resolve();
+    return stale.promise;
+  }).mockResolvedValue([host('new')]);
+  const older = api.listHosts();
+  await entered.promise;
+  const inventory = Promise.withResolvers<AppWorkspace[]>();
+  const scanning = Promise.withResolvers<void>();
+  remote.api.listWorkspaces.mockImplementationOnce(() => {
+    scanning.resolve();
+    return inventory.promise;
+  });
+  const localRun = vi.fn();
+  const remoteRun = vi.fn();
+  Object.assign(local.api, { runWorkspaceTask: localRun });
+  Object.assign(remote.api, { runWorkspaceTask: remoteRun });
+  const run = api.runWorkspaceTask({ workspaceId: 'local-ws', sessionId: 'session', taskId: 'task' }, { idempotencyKey: 'key' });
+  try {
+    await Promise.race([scanning.promise, run.then(() => { throw new Error('Dispatched before checking the new host'); })]);
+    stale.resolve([]);
+    expect(await older).toEqual([host('new')]);
+    inventory.resolve([workspace('local-ws')]);
+    await expect(run).rejects.toThrow(/ambiguous/i);
+    expect(localRun).not.toHaveBeenCalled();
+    expect(remoteRun).not.toHaveBeenCalled();
+  } finally {
+    stale.resolve([]);
+    inventory.resolve([]);
+    await Promise.allSettled([older, run]);
+  }
+});
+
+it('verifies the host configuration after a delayed event arrives during a strict host read', async () => {
+  const { api, local, remote } = await setup([], []);
+  await api.listWorkspaces();
+  const events = api.connectEvents({ onEvent: vi.fn(), onError: vi.fn(), onConnectionChange: vi.fn() });
+  const localEvents = (local.api.connectEvents.mock.calls as unknown as [KimiEventHandlers][])[0]![0];
+  const gate = Promise.withResolvers<AppHost[]>();
+  const records = [host('new', 'disconnected')];
+  local.api.listHosts.mockImplementationOnce(() => gate.promise).mockResolvedValue(records);
+  remote.api.listWorkspaces.mockRejectedValue(new Error('offline'));
+  const localRun = vi.fn();
+  const remoteRun = vi.fn();
+  Object.assign(local.api, { runWorkspaceTask: localRun });
+  Object.assign(remote.api, { runWorkspaceTask: remoteRun });
+  const pending = api.runWorkspaceTask({ workspaceId: 'local-ws', sessionId: 'session', taskId: 'task' }, { idempotencyKey: 'key' });
+  localEvents.onEvent({ type: 'hostsChanged', hosts: [] }, { sessionId: '' });
+  gate.resolve(records);
+  try {
+    await expect(pending).rejects.toThrow('incomplete');
+    expect(remote.api.listWorkspaces).toHaveBeenCalledTimes(1);
+    expect(localRun).not.toHaveBeenCalled();
+    expect(remoteRun).not.toHaveBeenCalled();
+  } finally {
+    events.close();
+  }
 });

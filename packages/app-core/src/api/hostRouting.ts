@@ -247,6 +247,7 @@ export class HostRouter implements HostRoutingControls {
   private readonly hostListeners = new Set<(hosts: AppHost[]) => void>();
   private reportedHosts: string | undefined;
   private ready: Promise<void> | undefined;
+  private hostDiscovery: Promise<void> | undefined;
 
   constructor(
     private readonly local: DaemonKimiWebApi,
@@ -283,8 +284,13 @@ export class HostRouter implements HostRoutingControls {
     return this.ready;
   }
 
-  private async refreshHosts(): Promise<void> {
-    this.applyHostRecords(await this.local.listHosts());
+  private refreshHosts(): Promise<void> {
+    const discovery: Promise<void> = this.local.listHosts().then(records => {
+      if (this.hostDiscovery !== discovery) return this.hostDiscovery;
+      this.applyHostRecords(records);
+    });
+    this.hostDiscovery = discovery;
+    return discovery;
   }
 
   private applyHostRecords(records: readonly AppHost[]): void {
@@ -372,14 +378,17 @@ export class HostRouter implements HostRoutingControls {
   private async dispatchStrictWorkspace(method: string, args: unknown[]): Promise<unknown> {
     const { signal } = (args.at(-1) ?? {}) as ReadRequestOptions;
     signal?.throwIfAborted();
-    await waitForDiscovery(this.whenReady(), signal);
+    await waitForDiscovery(this.ready ? this.refreshHosts() : this.whenReady(), signal);
     signal?.throwIfAborted();
     const target = args[0] as string | { workspaceId: string };
     const workspaceId = typeof target === 'string' ? target : target.workspaceId;
     for (;;) {
+      const topology = this.hostDiscovery ?? this.refreshHosts();
+      await waitForDiscovery(topology, signal);
+      signal?.throwIfAborted();
       const inventory = await waitForDiscovery(this.discoverWorkspaces({ signal }), signal);
       if (!inventory.complete) throw new Error('Workspace discovery is incomplete');
-      if (inventory.epoch === this.workspaceEpoch) break;
+      if (topology === this.hostDiscovery && inventory.epoch === this.workspaceEpoch) break;
     }
     signal?.throwIfAborted();
     const owners = this.workspaceOwners.get(workspaceId);
@@ -631,8 +640,10 @@ export class HostRouter implements HostRoutingControls {
     const connection = this.fanOut({
       ...handlers,
       onEvent: (event, meta) => {
-        if (event.type === 'hostsChanged') this.applyHostRecords(event.hosts);
-        else handlers.onEvent(event, meta);
+        if (event.type === 'hostsChanged') {
+          this.hostDiscovery = undefined;
+          this.applyHostRecords(event.hosts);
+        } else handlers.onEvent(event, meta);
       },
       onConnectionChange: (connected, hostId) => {
         if (connected) void this.refreshHosts().catch(() => undefined);
