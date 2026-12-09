@@ -312,7 +312,12 @@ function projectTurns(
           no: no++,
           text: item.text,
           createdAt: item.created_at,
-          cron: { jobId: origin.job_id, cron: origin.schedule, recurring: origin.recurring, coalescedCount: origin.coalesced_count, stale: origin.stale },
+          cron: {
+            jobId: origin.job_id, cron: origin.schedule, recurring: origin.recurring,
+            coalescedCount: origin.coalesced_count, stale: origin.stale,
+            ...(origin.execution_id === undefined ? {} : { executionId: origin.execution_id }),
+            ...(origin.trigger === undefined ? {} : { trigger: origin.trigger }),
+          },
         });
         return;
       case 'goal':

@@ -187,6 +187,8 @@ export interface FilePreviewRequest {
 }
 
 export interface CronTurnData {
+  executionId?: string;
+  trigger?: 'scheduled' | 'manual';
   jobId?: string;
   cron?: string;
   recurring?: boolean;

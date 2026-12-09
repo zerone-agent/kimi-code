@@ -510,7 +510,7 @@ describe('conversationToTurns', () => {
       turn(1, [opener('p1', 'expanded command', { origin: { kind: 'plugin_command', plugin_id: 'gh', command: 'pr', args: '42' } })]),
       turn(2, [opener('p2', 'run the nightly report', {
         prompt_ids: [],
-        origin: { kind: 'cron', job_id: 'job-1', schedule: '0 9 * * *', recurring: true, coalesced_count: 2, stale: false },
+        origin: { kind: 'cron', job_id: 'job-1', schedule: '0 9 * * *', execution_id: 'execution-1', trigger: 'scheduled', recurring: true, coalesced_count: 2, stale: false },
       })]),
       turn(3, [opener('p3', '', { prompt_ids: [], origin: { kind: 'goal' } }), answer('a3', 'continuing the goal')]),
     ]);
@@ -520,7 +520,7 @@ describe('conversationToTurns', () => {
     expect(turns[1]).toMatchObject({ pluginCommand: { pluginId: 'gh', commandName: 'pr', args: '42' } });
     expect(turns[2]).toMatchObject({
       text: 'run the nightly report',
-      cron: { jobId: 'job-1', cron: '0 9 * * *', recurring: true, coalescedCount: 2, stale: false },
+      cron: { jobId: 'job-1', cron: '0 9 * * *', executionId: 'execution-1', trigger: 'scheduled', recurring: true, coalescedCount: 2, stale: false },
     });
     expect(turns[4]).toMatchObject({ text: 'continuing the goal', goalContinuation: true });
   });

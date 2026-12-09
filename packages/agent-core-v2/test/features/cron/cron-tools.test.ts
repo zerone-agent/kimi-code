@@ -91,6 +91,8 @@ function createToolHarness(options: {
   const cron: IAgentCronService = {
     _serviceBrand: undefined,
     getExecutionState: createCronExecutionState,
+    requestRun: () => Promise.reject(new Error('Unexpected manual run')),
+    cancelSchedule: async (id) => { tasks.delete(id); },
     isDisabled: () => disabled,
     now: () => now,
     list: () => store.list(),
