@@ -491,7 +491,7 @@ watch(
           :key="tab.id"
           :tab="tab"
           :panel="panel"
-          :active="contentVisible && tab.id === panel.activeTabId.value"
+          :active="client.mainView.value !== 'dashboard' && contentVisible && tab.id === panel.activeTabId.value"
           :open-file="adapterCtx.openFile"
           @file-change="previewFiles[tab.id] = $event"
         />

@@ -58,6 +58,15 @@ function client(workspaces: AppWorkspace[], overrides: Record<string, unknown> =
       switchManagedWorkspace: vi.fn(async () => ({ kind: 'ok', provider: 'kimi-code', target: { kind: 'personal' } })),
       getUsage: vi.fn(async () => ({})),
       deleteWorkspace: vi.fn(async () => undefined),
+      updateWorkspace: vi.fn(async (id: string) => workspace(id)),
+      setWorkspacePrimary: vi.fn(async (id: string) => workspace(id)),
+      listSkillsForWorkspace: vi.fn(async () => []),
+      listWorkspaceDirectory: vi.fn(async () => ({ items: [], truncated: false })),
+      searchFiles: vi.fn(async () => ({ items: [], truncated: false })),
+      suggestFiles: vi.fn(async () => ({ items: [], truncated: false })),
+      getWorkspaceTrust: vi.fn(async () => ({ trusted: false })),
+      trustWorkspace: vi.fn(async () => ({ trusted: true })),
+      getWorkspaceGitBranches: vi.fn(async () => ({ branches: [] })),
       openInApp: vi.fn(async () => undefined),
       getConfig: vi.fn(async () => ({ providers: {}, defaultModel: 'local-model' })),
       setConfig: vi.fn(async () => ({ providers: {} })),
@@ -91,6 +100,65 @@ async function setup(records: AppHost[] = [host('dev')], remoteWorkspaces = [wor
 }
 
 describe('HostRouter', () => {
+  describe.each(['local-last', 'remote-last'] as const)('workspace ownership (%s)', (order) => {
+    it.each([
+      { method: 'createSession', call: (api, id) => api.createSession({ workspaceId: id }) },
+      { method: 'listSessions', call: (api, id) => api.listSessions({ workspaceId: id }) },
+      { method: 'updateWorkspace', call: (api, id) => api.updateWorkspace(id, { name: 'Updated' }) },
+      { method: 'deleteWorkspace', call: (api, id) => api.deleteWorkspace(id) },
+      { method: 'setWorkspacePrimary', call: (api, id) => api.setWorkspacePrimary(id, '/primary') },
+      { method: 'listSkillsForWorkspace', call: (api, id) => api.listSkillsForWorkspace(id) },
+      { method: 'listWorkspaceDirectory', call: (api, id) => api.listWorkspaceDirectory(id, {}) },
+      { method: 'searchFiles', call: (api, id) => api.searchFiles(id, { query: 'file' }) },
+      { method: 'suggestFiles', call: (api, id) => api.suggestFiles(id, { query: 'file' }) },
+      { method: 'getWorkspaceTrust', call: (api, id) => api.getWorkspaceTrust(id) },
+      { method: 'trustWorkspace', call: (api, id) => api.trustWorkspace(id) },
+      { method: 'getWorkspaceGitBranches', call: (api, id) => api.getWorkspaceGitBranches(id) },
+    ] satisfies { method: keyof KimiWebApi; call: (api: KimiWebApi, id: string) => Promise<unknown> }[])(
+      'refuses $method for shared workspace IDs without calling either host',
+      async ({ method, call }) => {
+        const shared = { ...workspace('implicit-same-path'), kind: 'implicit' } as AppWorkspace;
+        const { api, local, remote } = await setup([host('dev')], [shared]);
+        await api.listWorkspaces();
+        await call(api, shared.id);
+        expect(remote.api[method]).toHaveBeenCalledTimes(1);
+        expect(local.api[method]).not.toHaveBeenCalled();
+        remote.api[method].mockClear();
+
+        const events = api.connectEvents({ onEvent: vi.fn(), onError: vi.fn(), onConnectionChange: vi.fn() });
+        try {
+          const remoteEvents = (remote.api.connectEvents.mock.calls as unknown as [KimiEventHandlers][])[0]![0];
+          const localEvents = (local.api.connectEvents.mock.calls as unknown as [KimiEventHandlers][])[0]![0];
+          const observeRemote = () => remoteEvents.onEvent({ type: 'workspaceUpdated', workspace: shared }, { sessionId: '' });
+          if (order === 'local-last') observeRemote();
+          localEvents.onEvent({ type: 'workspaceUpdated', workspace: shared }, { sessionId: '' });
+          if (order === 'remote-last') observeRemote();
+
+          await expect(call(api, shared.id)).rejects.toThrow(/ambiguous workspace/i);
+          expect(local.api[method]).not.toHaveBeenCalled();
+          expect(remote.api[method]).not.toHaveBeenCalled();
+
+          await call(api.deviceApi('dev'), shared.id);
+          await call(api.deviceApi(undefined), shared.id);
+          expect(remote.api[method]).toHaveBeenCalledTimes(1);
+          expect(local.api[method]).toHaveBeenCalledTimes(1);
+          remote.api[method].mockClear();
+          local.api[method].mockClear();
+
+          const removedEvents = order === 'local-last' ? localEvents : remoteEvents;
+          const remainingApi = order === 'local-last' ? remote.api : local.api;
+          const removedApi = order === 'local-last' ? local.api : remote.api;
+          removedEvents.onEvent({ type: 'workspaceDeleted', workspaceId: shared.id, root: shared.root }, { sessionId: '' });
+          await call(api, shared.id);
+          expect(remainingApi[method]).toHaveBeenCalledTimes(1);
+          expect(removedApi[method]).not.toHaveBeenCalled();
+        } finally {
+          events.close();
+        }
+      },
+    );
+  });
+
   it('sends reply feedback and session archives to the owning host while keeping desktop media local', async () => {
     const { api, local, remote } = await setup();
     local.api.findSession.mockResolvedValue({ id: 'remote-session', hostId: 'dev' });

@@ -47,9 +47,10 @@ export class CreateMarketCardTool implements ICreateMarketCardTool {
             ...(title === undefined ? {} : { title }),
             sourceSessionId: sessionId,
             idempotencyKey: marketCardToolKey(sessionId, toolCallId),
-          });
+          }, signal);
           return marketCardToolResult(workspaceId, accepted);
         } catch (error) {
+          signal.throwIfAborted();
           return { isError: true, output: marketDataErrorMessage(error) ?? 'The market card could not be saved.' };
         }
       },

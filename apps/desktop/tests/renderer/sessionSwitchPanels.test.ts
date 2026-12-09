@@ -368,6 +368,36 @@ describe('session switch panel transitions', () => {
     expect(client.readFileContent).not.toHaveBeenCalled();
   });
 
+  it('deactivates media previews on the global dashboard and retains their tab and reading position', async () => {
+    workspacesStore().workspaces = [{ id: 'ws-1', root: '/repo', name: 'repo', kind: 'managed', additionalDirs: [], sessionCount: 1 }];
+    workspacesStore().storedActiveWorkspaceId = 'ws-1';
+    const client = mocks.client as ReturnType<typeof createMockClient>;
+    const { panel, host } = mountShell({ withPanelTabs: true });
+    panel.openFilePreview({ path: '/repo/first.mp4' });
+    await vi.waitFor(() => expect(host.querySelector('[data-path="first.mp4"]')).not.toBeNull());
+    const preview = host.querySelector<HTMLElement>('[data-path="first.mp4"]')!;
+    const tabId = panel.activeTabId.value;
+    preview.querySelector<HTMLButtonElement>('.next-page')!.click();
+    expect(preview.dataset.active).toBe('true');
+
+    client.mainView.value = 'dashboard';
+    await nextTick();
+
+    expect(preview.dataset.active).toBe('false');
+    expect(panel.activeTabId.value).toBe(tabId);
+    expect(panel.panelTabs.value).toHaveLength(1);
+    const source = await client.createWorkspaceFileMediaSource.mock.results[0]!.value;
+    expect(source.release).not.toHaveBeenCalled();
+
+    client.mainView.value = 'chat';
+    await nextTick();
+
+    expect(host.querySelector('[data-path="first.mp4"]')).toBe(preview);
+    expect(preview.dataset.active).toBe('true');
+    expect(preview.querySelector('.next-page')?.textContent).toBe('2');
+    expect(client.createWorkspaceFileMediaSource).toHaveBeenCalledOnce();
+  });
+
   it('keeps each opened file and its reading position when switching tabs and releases the closed preview', async () => {
     workspacesStore().workspaces = [{ id: 'ws-1', root: '/repo', name: 'repo', kind: 'managed', additionalDirs: [], sessionCount: 1 }];
     workspacesStore().storedActiveWorkspaceId = 'ws-1';

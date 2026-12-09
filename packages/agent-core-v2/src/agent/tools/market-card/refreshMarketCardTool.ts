@@ -37,9 +37,10 @@ export class RefreshMarketCardTool implements IRefreshMarketCardTool {
         signal.throwIfAborted();
         const { sessionId, workspaceId } = this.session;
         try {
-          const accepted = await this.cards.refresh(workspaceId, card_id, { idempotencyKey: marketCardToolKey(sessionId, toolCallId) });
+          const accepted = await this.cards.refresh(workspaceId, card_id, { idempotencyKey: marketCardToolKey(sessionId, toolCallId) }, signal);
           return marketCardToolResult(workspaceId, accepted);
         } catch (error) {
+          signal.throwIfAborted();
           return { isError: true, output: marketDataErrorMessage(error) ?? 'The market card could not be refreshed. Check that it belongs to the current workspace.' };
         }
       },

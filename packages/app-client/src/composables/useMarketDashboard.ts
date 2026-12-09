@@ -1,5 +1,5 @@
 import { computed, effectScope, onScopeDispose, ref, shallowRef, watch, type EffectScope, type Ref } from 'vue';
-import type { AppMarketArtifactKind, AppMarketCard } from '@moonshot-ai/app-core/api';
+import type { AppMarketArtifactKind, AppMarketCard, KimiWebApi } from '@moonshot-ai/app-core/api';
 import { getClientApi } from '../client/api';
 import { useMarketCards, type MarketApi } from './useMarketCards';
 
@@ -8,6 +8,7 @@ export interface MarketDashboardProject {
   name: string;
   available: boolean;
   hostId?: string;
+  additionalDirs?: readonly string[];
 }
 
 export interface MarketDashboardProjectState extends MarketDashboardProject {
@@ -26,11 +27,15 @@ export interface MarketDashboardCard {
 
 interface ProjectSource {
   hostId: string | undefined;
+  rootsKey: string;
   scope: EffectScope;
   data: ReturnType<typeof useMarketCards>;
+  directoryErrors: Ref<string[]>;
+  directoryLoading: Ref<boolean>;
+  reload(): Promise<void>;
 }
 
-export function useMarketDashboard(projectList: Readonly<Ref<readonly MarketDashboardProject[]>>, api: MarketApi = getClientApi()) {
+export function useMarketDashboard(projectList: Readonly<Ref<readonly MarketDashboardProject[]>>, api: MarketApi & Pick<KimiWebApi, 'listWorkspaceDirectory'> = getClientApi()) {
   const sources = shallowRef(new Map<string, ProjectSource>());
   watch(projectList, projects => {
     const previous = sources.value;
@@ -38,14 +43,42 @@ export function useMarketDashboard(projectList: Readonly<Ref<readonly MarketDash
     for (const project of projects) {
       if (!project.available) continue;
       const existing = previous.get(project.id);
-      if (existing && existing.hostId === project.hostId) {
+      const rootsKey = JSON.stringify(project.additionalDirs ?? []);
+      if (existing && existing.hostId === project.hostId && existing.rootsKey === rootsKey) {
         next.set(project.id, existing);
         continue;
       }
       existing?.scope.stop();
       const scope = effectScope(true);
-      const data = scope.run(() => useMarketCards(api, ref(project.id)))!;
-      next.set(project.id, { hostId: project.hostId, scope, data });
+      const source = scope.run(() => {
+        const data = useMarketCards(api, ref(project.id));
+        const directoryErrors = ref<string[]>([]);
+        const directoryLoading = ref(false);
+        let sequence = 0;
+        onScopeDispose(() => sequence++);
+        async function checkDirectories() {
+          const version = ++sequence;
+          const roots = project.additionalDirs ?? [];
+          directoryLoading.value = roots.length > 0;
+          const errors = await Promise.all(roots.map(async path => {
+            try {
+              await api.listWorkspaceDirectory(project.id, { path, depth: 1 });
+              return '';
+            } catch (cause) {
+              return `${path}: ${cause instanceof Error ? cause.message : String(cause)}`;
+            }
+          }));
+          if (version !== sequence) return;
+          directoryErrors.value = errors.filter(Boolean);
+          directoryLoading.value = false;
+        }
+        void checkDirectories();
+        return {
+          data, directoryErrors, directoryLoading,
+          async reload() { await Promise.all([data.reload(), checkDirectories()]); },
+        };
+      })!;
+      next.set(project.id, { hostId: project.hostId, rootsKey, scope, ...source });
     }
     for (const [id, source] of previous) {
       if (!next.has(id)) source.scope.stop();
@@ -59,8 +92,12 @@ export function useMarketDashboard(projectList: Readonly<Ref<readonly MarketDash
 
   const source = (workspaceId: string) => sources.value.get(workspaceId)?.data;
   const projects = computed<MarketDashboardProjectState[]>(() => projectList.value.map(project => {
-    const data = source(project.id);
-    return { ...project, loading: data?.loading.value ?? false, error: data?.error.value ?? '' };
+    const entry = sources.value.get(project.id);
+    return {
+      ...project,
+      loading: !!(entry?.data.loading.value || entry?.directoryLoading.value),
+      error: [entry?.data.error.value, ...entry?.directoryErrors.value ?? []].filter(Boolean).join('\n'),
+    };
   }));
   const loading = computed(() => projects.value.some(project => project.loading));
   const cards = computed<MarketDashboardCard[]>(() => projectList.value.flatMap(project => {
@@ -95,7 +132,7 @@ export function useMarketDashboard(projectList: Readonly<Ref<readonly MarketDash
   return {
     projects, loading, cards, getRun, readArtifact, setCardError,
     cardError: (workspaceId: string, cardId: string) => source(workspaceId)?.cardErrors.value[cardId],
-    reload: (workspaceId: string) => source(workspaceId)?.reload(),
+    reload: (workspaceId: string) => sources.value.get(workspaceId)?.reload(),
     refresh: (workspaceId: string, cardId: string) => source(workspaceId)?.refresh(cardId),
     readCard: (workspaceId: string, cardId: string, signal?: AbortSignal) => source(workspaceId)?.readCard(cardId, signal),
   };

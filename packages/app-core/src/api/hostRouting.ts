@@ -327,6 +327,7 @@ export class HostRouter implements HostRoutingControls {
   private dispatch(method: string, route: Exclude<Route, 'custom'>, args: unknown[]): unknown {
     const key = args[0] as string;
     if (route === 'marketWorkspace') return this.dispatchMarket(method, key, args);
+    if (route === 'workspace') return this.dispatchWorkspace(method, key, args);
     if (route === 'session' || route === 'localSession') {
       const owner = this.sessionHost.get(key);
       if (owner === undefined) return this.dispatchUnknownSession(method, route, args);
@@ -338,9 +339,14 @@ export class HostRouter implements HostRoutingControls {
       const api = this.apiFor(owner ?? undefined);
       return api[method]!(...args);
     }
-    const hostId = route === 'workspace' ? this.workspaceOwners.get(key)?.at(-1) : route === 'file' ? this.fileHost.get(key) : undefined;
+    const hostId = route === 'file' ? this.fileHost.get(key) : undefined;
     const api = this.apiFor(hostId);
     return api[method]!.apply(api, args);
+  }
+
+  private async dispatchWorkspace(method: string, workspaceId: string, args: unknown[]): Promise<unknown> {
+    const api = this.apiFor(this.workspaceOwner(workspaceId));
+    return api[method]!(...args);
   }
 
   private async dispatchMarket(method: string, workspaceId: string, args: unknown[]): Promise<unknown> {
@@ -415,11 +421,15 @@ export class HostRouter implements HostRoutingControls {
   private rememberWorkspace(hostId: string | undefined, workspace: AppWorkspace): AppWorkspace {
     const owner = hostId ?? workspace.hostId;
     const owners = this.workspaceOwners.get(workspace.id) ?? [];
-    if (!owners.length || owners.at(-1) !== owner) {
-      this.workspaceOwners.set(workspace.id, [...owners.filter((id) => id !== owner), owner]);
-    }
+    if (!owners.includes(owner)) this.workspaceOwners.set(workspace.id, [...owners, owner]);
     if (hostId === undefined) return workspace;
     return { ...workspace, hostId };
+  }
+
+  private workspaceOwner(workspaceId: string): string | undefined {
+    const owners = this.workspaceOwners.get(workspaceId);
+    if (owners && owners.length > 1) throw new Error(`Ambiguous workspace "${workspaceId}": it exists on multiple hosts`);
+    return owners?.[0];
   }
 
   private forgetWorkspace(workspaceId: string, hostId: string | undefined): void {
@@ -629,23 +639,23 @@ export class HostRouter implements HostRoutingControls {
     id: string,
     input: Parameters<KimiWebApi['updateWorkspace']>[1],
   ): Promise<AppWorkspace> {
-    const hostId = this.workspaceOwners.get(id)?.at(-1);
+    const hostId = this.workspaceOwner(id);
     return this.rememberWorkspace(hostId, await this.deviceApi(hostId).updateWorkspace(id, input));
   }
 
   protected async route_setWorkspacePrimary(id: string, path: string): Promise<AppWorkspace> {
-    const hostId = this.workspaceOwners.get(id)?.at(-1);
+    const hostId = this.workspaceOwner(id);
     return this.rememberWorkspace(hostId, await this.deviceApi(hostId).setWorkspacePrimary(id, path));
   }
 
   protected async route_deleteWorkspace(id: string): Promise<void> {
-    const hostId = this.workspaceOwners.get(id)?.at(-1);
+    const hostId = this.workspaceOwner(id);
     await this.deviceApi(hostId).deleteWorkspace(id);
     this.forgetWorkspace(id, hostId);
   }
 
   protected async route_createSession(input: Parameters<KimiWebApi['createSession']>[0]): Promise<AppSession> {
-    const hostId = input.workspaceId === undefined ? undefined : this.workspaceOwners.get(input.workspaceId)?.at(-1);
+    const hostId = input.workspaceId === undefined ? undefined : this.workspaceOwner(input.workspaceId);
     return this.rememberSessions(hostId, [await this.deviceApi(hostId).createSession(input)])[0]!;
   }
 
@@ -696,7 +706,7 @@ export class HostRouter implements HostRoutingControls {
   }
 
   protected async route_listSessions(input?: Parameters<KimiWebApi['listSessions']>[0]): ReturnType<KimiWebApi['listSessions']> {
-    const hostId = input?.workspaceId === undefined ? undefined : this.workspaceOwners.get(input.workspaceId)?.at(-1);
+    const hostId = input?.workspaceId === undefined ? undefined : this.workspaceOwner(input.workspaceId);
     const page = await this.deviceApi(hostId).listSessions(input);
     return { ...page, items: this.rememberSessions(hostId, page.items) };
   }

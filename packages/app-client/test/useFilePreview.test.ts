@@ -497,11 +497,16 @@ describe('useFilePreview unified media previews', () => {
     expect(preview.previewMediaUrl.value).toBeNull();
   });
 
-  it('bounds unified image reads and reports oversized images without a partial preview', async () => {
+  it('bounds unified image reads and keeps full download and external open available after an oversized image is rejected', async () => {
     const size = 10 * 1024 * 1024;
     const blob = new Blob(['image'], { type: 'image/png' });
-    const client = makeClient({ readWorkspaceFileBlob: vi.fn().mockResolvedValueOnce(blob)
-      .mockRejectedValueOnce(new FileTooLargeError({ size: size + 1, limit: size })) });
+    const original = new Blob([new Uint8Array(size + 1)], { type: 'image/png' });
+    const readWorkspaceFileBlob = vi.fn()
+      .mockResolvedValueOnce(blob)
+      .mockRejectedValueOnce(new FileTooLargeError({ size: original.size, limit: size }))
+      .mockResolvedValueOnce(original);
+    const openWorkspaceFile = vi.fn(async () => true);
+    const client = makeClient({ readWorkspaceFileBlob, openWorkspaceFile });
     const preview = useFilePreview({ client, t });
 
     await preview.openFilePreview({ path: 'sample.png' });
@@ -509,7 +514,17 @@ describe('useFilePreview unified media previews', () => {
     expect(preview.previewBlob.value).toBe(blob);
     await preview.openFilePreview({ path: 'large.png' });
     expect(preview.previewBlob.value).toBeNull();
+    expect(preview.previewFile.value).toBeNull();
     expect(preview.previewError.value).toBe('filePreview.errors.tooLarge');
+    expect(readWorkspaceFileBlob).toHaveBeenNthCalledWith(2, 'large.png', { maxBytes: size, signal: expect.any(AbortSignal) });
+
+    await expect(preview.downloadPreviewFile()).resolves.toBe(original);
+    expect(readWorkspaceFileBlob).toHaveBeenCalledTimes(3);
+    expect(readWorkspaceFileBlob).toHaveBeenLastCalledWith('large.png');
+    expect(preview.previewExternalActions.value).toBe(true);
+    expect(preview.previewAbsolutePath.value).toBe('/ws/a/large.png');
+    preview.openPreviewInEditor();
+    expect(openWorkspaceFile).toHaveBeenCalledExactlyOnceWith('large.png', undefined);
   });
 });
 

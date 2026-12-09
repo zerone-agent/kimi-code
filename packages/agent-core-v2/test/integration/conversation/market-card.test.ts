@@ -1,13 +1,14 @@
 import { readFile, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import { createTestHome, type TestHome } from '@moonshot-ai/testkit/fixtures';
-import { call, reply, say } from '@moonshot-ai/testkit/model';
+import { createTestHome, deferred, type TestHome } from '@moonshot-ai/testkit/fixtures';
+import { call, held, reply, say } from '@moonshot-ai/testkit/model';
 import { expect, test as base, vi } from 'vitest';
 
 import { encodeWorkDirKey } from '#/_base/utils/workdir-slug';
 import { IAgentLoopService } from '#/agent/loop/loop';
 import { DEFAULT_AGENT_PROFILE_NAME } from '#/app/agentProfileCatalog/agentProfileCatalog';
+import { FileMarketCardStore } from '#/app/marketCards/fileMarketCardStore';
 import type { MarketSecurityBinding } from '#/app/marketCards/marketCard';
 import { IMarketCardService, IMarketDataSource, type MarketDataSource } from '#/app/marketCards/marketCardService';
 import { IProjectService } from '#/app/project/project';
@@ -86,6 +87,121 @@ const test = base.extend<TestkitAgentFixtures & { home: TestHome }>({
 const toolName = 'CreateMarketCard';
 const toolCallId = 'call_market_card';
 const prompt = { input: [{ type: 'text' as const, text: 'Save my market card.' }] };
+
+test('does not save a card when its conversation is cancelled during security resolution', async ({ agent, model, home }) => {
+  const service = agent.get(IMarketCardService);
+  const workspaceId = agent.get(ISessionContext).workspaceId;
+  const resolving = deferred();
+  const resolved = deferred<MarketSecurityBinding>();
+  const settled = deferred();
+  const create = service.create.bind(service);
+  const creation = vi.spyOn(service, 'create').mockImplementation((...args) => create(...args).finally(settled.resolve));
+  const security = vi.spyOn(source, 'resolveSecurity').mockImplementationOnce(async () => {
+    resolving.resolve();
+    return resolved.promise;
+  });
+  const query = vi.spyOn(source, 'query');
+  try {
+    await agent.rpc.setPermission({ mode: 'yolo' });
+    model.script(reply(call(toolName, input, { id: toolCallId })));
+    await agent.rpc.prompt(prompt);
+    await resolving.promise;
+    const ended = agent.untilTurnEnd();
+    await agent.rpc.cancel({});
+    await ended;
+    resolved.resolve(binding);
+    await settled.promise;
+
+    await expect(service.list(workspaceId)).resolves.toEqual([]);
+    await expect(stat(join(home.workspace, '.kimi', 'market-cards'))).rejects.toMatchObject({ code: 'ENOENT' });
+    expect(query).not.toHaveBeenCalled();
+  } finally {
+    resolved.resolve(binding);
+    creation.mockRestore();
+    security.mockRestore();
+    query.mockRestore();
+  }
+});
+
+test('does not start a refresh when its conversation is cancelled before admission', async ({ agent, model }) => {
+  const service = agent.get(IMarketCardService);
+  const workspaceId = agent.get(ISessionContext).workspaceId;
+  const existing = await service.create(workspaceId, {
+    securityCode: input.security_code, requestedDate: input.requested_date, adjustment: input.adjustment,
+    idempotencyKey: 'before-cancelled-refresh',
+  });
+  const { cardId } = existing.card;
+  await vi.waitFor(async () => expect((await service.get(workspaceId, cardId)).lastSuccess?.runId).toBe(existing.runId));
+  const entered = deferred();
+  const release = deferred();
+  const find = FileMarketCardStore.prototype.getRunByIdempotencyKey;
+  const lookup = vi.spyOn(FileMarketCardStore.prototype, 'getRunByIdempotencyKey').mockImplementationOnce(async function (this: FileMarketCardStore, ...args) {
+    entered.resolve();
+    await release.promise;
+    return find.apply(this, args);
+  });
+  const query = vi.spyOn(source, 'query');
+  try {
+    await agent.rpc.setPermission({ mode: 'yolo' });
+    model.script(reply(call('RefreshMarketCard', { card_id: cardId })));
+    await agent.rpc.prompt(prompt);
+    await entered.promise;
+    const ended = agent.untilTurnEnd();
+    await agent.rpc.cancel({});
+    await ended;
+    release.resolve();
+    await service.refresh(workspaceId, cardId, { idempotencyKey: 'before-cancelled-refresh' });
+
+    expect((await service.get(workspaceId, cardId)).lastAttempt?.runId).toBe(existing.runId);
+    expect(query).not.toHaveBeenCalled();
+  } finally {
+    release.resolve();
+    lookup.mockRestore();
+    query.mockRestore();
+  }
+});
+
+for (const tool of ['CreateMarketCard', 'RefreshMarketCard']) {
+  test(`keeps an accepted ${tool} query running after its conversation is cancelled`, async ({ agent, model }) => {
+    const service = agent.get(IMarketCardService);
+    const workspaceId = agent.get(ISessionContext).workspaceId;
+    let cardId: string | undefined;
+    if (tool === 'RefreshMarketCard') {
+      const existing = await service.create(workspaceId, {
+        securityCode: input.security_code, requestedDate: input.requested_date, adjustment: input.adjustment,
+        idempotencyKey: 'before-cancelled-turn',
+      });
+      cardId = existing.card.cardId;
+      await vi.waitUntil(async () => (await service.get(workspaceId, existing.card.cardId)).lastSuccess?.runId === existing.runId);
+    }
+    const release = deferred();
+    const query = source.query;
+    let querySignal: AbortSignal | undefined;
+    const reading = vi.spyOn(source, 'query').mockImplementationOnce(async (...args) => {
+      querySignal = args[4];
+      await release.promise;
+      return query(...args);
+    });
+    try {
+      await agent.rpc.setPermission({ mode: 'yolo' });
+      model.script(reply(call(tool, tool === 'CreateMarketCard' ? input : { card_id: cardId })), held('accepted-card', say('Accepted.'), 1));
+      await agent.rpc.prompt(prompt);
+      await model.hold('accepted-card').reached();
+      const [accepted] = await service.list(workspaceId);
+      expect(accepted?.lastAttempt?.state).toBe('running');
+      const ended = agent.untilTurnEnd();
+      await agent.rpc.cancel({});
+      model.hold('accepted-card').release();
+      await ended;
+      expect(querySignal?.aborted).toBe(false);
+      release.resolve();
+      await vi.waitFor(async () => expect((await service.get(workspaceId, accepted!.cardId)).lastSuccess?.runId).toBe(accepted?.lastAttempt?.runId));
+    } finally {
+      release.resolve();
+      reading.mockRestore();
+    }
+  });
+}
 
 test('refreshes the saved card through an approved conversation tool and replays its artifact reference', async ({ agent, model }) => {
   const workspaceId = agent.get(ISessionContext).workspaceId;

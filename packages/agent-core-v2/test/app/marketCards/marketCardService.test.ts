@@ -374,6 +374,99 @@ it.each(['create replay', 'refresh replay'])('rejects %s and a queued refresh on
   }
 });
 
+it('cancels pending admission and queued refresh without waiting for a blocked lookup or publishing new runs', async () => {
+  const query = vi.fn<MarketDataSource['query']>(async () => ({
+    rawCsv: new Uint8Array(), responseText: '', candidates: [], queryParameters: {},
+  }));
+  const { service, workspace, app, home } = await setup(query);
+  const first = await service.create(workspace, input);
+  const { cardId } = first.card;
+  await vi.waitFor(async () => expect((await service.getRun(workspace, cardId, first.runId)).state).toBe('empty'));
+  const entered = deferred();
+  const release = deferred();
+  const find = FileMarketCardStore.prototype.getRunByIdempotencyKey;
+  const lookup = vi.spyOn(FileMarketCardStore.prototype, 'getRunByIdempotencyKey').mockImplementationOnce(async function (this: FileMarketCardStore, ...args) {
+    entered.resolve();
+    await release.promise;
+    return find.apply(this, args);
+  });
+  const cancellation = new AbortController();
+  const outcome = (request: Promise<unknown>) => request.then(() => 'accepted', (error: unknown) => error);
+  const pending = outcome(service.refresh(workspace, cardId, { idempotencyKey: 'pending' }, cancellation.signal));
+  try {
+    await entered.promise;
+    const checking = vi.spyOn(app.accessor.get(IProjectTrustStore), 'forProject');
+    const queued = outcome(service.refresh(workspace, cardId, { idempotencyKey: 'queued' }, cancellation.signal));
+    await vi.waitFor(() => expect(checking).toHaveBeenCalled());
+    cancellation.abort(new Error('Caller cancelled'));
+    expect(await pending).toMatchObject({ message: 'Caller cancelled' });
+    expect(await queued).toMatchObject({ message: 'Caller cancelled' });
+    release.resolve();
+    await service.refresh(workspace, cardId, { idempotencyKey: input.idempotencyKey });
+    const store = new FileMarketCardStore(app.accessor.get(IProjectService), join(home.home, 'market-card-locks'));
+    expect(await store.getRunByIdempotencyKey(workspace, cardId, 'pending')).toBeUndefined();
+    expect(await store.getRunByIdempotencyKey(workspace, cardId, 'queued')).toBeUndefined();
+    expect((await service.get(workspace, cardId)).lastAttempt?.runId).toBe(first.runId);
+    expect(query).toHaveBeenCalledTimes(1);
+  } finally {
+    release.resolve();
+    lookup.mockRestore();
+  }
+});
+
+it('keeps a published identity but does not admit its first query after cancellation', async () => {
+  const query = vi.fn<MarketDataSource['query']>(async () => ({
+    rawCsv: new Uint8Array(), responseText: '', candidates: [], queryParameters: {},
+  }));
+  const { service, workspace, app, home } = await setup(query);
+  const cancellation = new AbortController();
+  const originalCreate = FileMarketCardStore.prototype.create;
+  const creation = vi.spyOn(FileMarketCardStore.prototype, 'create').mockImplementationOnce(async function (this: FileMarketCardStore, ...args) {
+    const card = await originalCreate.apply(this, args);
+    cancellation.abort(new Error('Caller cancelled'));
+    return card;
+  });
+  try {
+    await expect(service.create(workspace, input, cancellation.signal)).rejects.toThrow('Caller cancelled');
+    const store = new FileMarketCardStore(app.accessor.get(IProjectService), join(home.home, 'market-card-locks'));
+    const cards = await service.list(workspace);
+    expect(cards).toHaveLength(1);
+    const card = cards[0]!;
+    expect(card.identity).toMatchObject({ creationKey: input.idempotencyKey, binding });
+    expect(card.lastAttempt).toBeUndefined();
+    expect(await store.getRunByIdempotencyKey(workspace, card.cardId, input.idempotencyKey)).toBeUndefined();
+    expect(query).not.toHaveBeenCalled();
+  } finally {
+    creation.mockRestore();
+  }
+});
+
+it('does not publish a refresh cancelled while its admission revision is being prepared', async () => {
+  const query = vi.fn<MarketDataSource['query']>(async () => ({
+    rawCsv: new Uint8Array(), responseText: '', candidates: [], queryParameters: {},
+  }));
+  const { service, workspace, app, home } = await setup(query);
+  const first = await service.create(workspace, input);
+  const { cardId } = first.card;
+  await vi.waitFor(async () => expect((await service.getRun(workspace, cardId, first.runId)).state).toBe('empty'));
+  const cancellation = new AbortController();
+  const fs = await vi.importActual<typeof import('node:fs/promises')>('node:fs/promises');
+  vi.mocked(openFile).mockImplementation(async (path, ...options) => {
+    if (String(path).includes(join('revisions', '.tmp-'))) cancellation.abort(new Error('Caller cancelled'));
+    return fs.open(path, ...options);
+  });
+  try {
+    await expect(service.refresh(workspace, cardId, { idempotencyKey: 'cancelled' }, cancellation.signal)).rejects.toThrow('Caller cancelled');
+    await service.refresh(workspace, cardId, { idempotencyKey: input.idempotencyKey });
+    const store = new FileMarketCardStore(app.accessor.get(IProjectService), join(home.home, 'market-card-locks'));
+    expect(await store.getRunByIdempotencyKey(workspace, cardId, 'cancelled')).toBeUndefined();
+    expect((await service.get(workspace, cardId)).lastAttempt?.runId).toBe(first.runId);
+    expect(query).toHaveBeenCalledTimes(1);
+  } finally {
+    vi.mocked(openFile).mockImplementation(fs.open);
+  }
+});
+
 it('recovers a killed refresh owner on read without issuing another query', async () => {
   const query = vi.fn<MarketDataSource['query']>(async (_workspace, _binding, tradeDate) => {
     const record = { ...binding, tradeDate, close: '128.40', finalized: true };
@@ -420,9 +513,10 @@ it('recovers a killed refresh owner on read without issuing another query', asyn
   }
 }, 60_000);
 
-it.each(['trust', 'deadline'])('fences initial creation when %s changes during preparation', async (condition) => {
+it.each(['trust', 'deadline', 'cancellation'])('fences initial creation when %s changes during preparation', async (condition) => {
   const { workspace, service, trust, app, home } = await setup(async () => { throw new Error('unexpected query'); });
   const timeout = new AbortController();
+  const cancellation = new AbortController();
   const original = AbortSignal.timeout.bind(AbortSignal);
   const timer = vi.spyOn(AbortSignal, 'timeout').mockImplementation((ms) => ms === 120_000 ? timeout.signal : original(ms));
   const fs = await vi.importActual<typeof import('node:fs/promises')>('node:fs/promises');
@@ -435,12 +529,13 @@ it.each(['trust', 'deadline'])('fences initial creation when %s changes during p
   vi.mocked(openFile).mockImplementation(async (path, ...options) => {
     if (String(path).includes(join('revisions', '.tmp-'))) {
       if (condition === 'trust') await trust.untrust();
+      else if (condition === 'cancellation') cancellation.abort();
       else timeout.abort();
     }
     return fs.open(path, ...options);
   });
   try {
-    await expect(service.create(workspace, input)).rejects.toThrow();
+    await expect(service.create(workspace, input, cancellation.signal)).rejects.toThrow();
     await finished.promise;
     expect(await store.list(workspace)).toEqual([]);
   } finally {

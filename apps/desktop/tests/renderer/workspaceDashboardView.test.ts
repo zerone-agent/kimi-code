@@ -73,6 +73,46 @@ async function settled() {
   await nextTick();
 }
 
+it('resumes polling after a failed status read followed by a successful detail read', async () => {
+  vi.useFakeTimers();
+  const setIntersecting = observeCards();
+  const runningCard = { workspaceId: 'A', cardId: 'one', lastAttempt: { runId: 'run-one', state: 'running', requestedDate: '2026-12-08' } };
+  api.listMarketCards.mockImplementation(async (id: string) => id === 'A' ? [runningCard] : []);
+  api.getMarketCard.mockRejectedValueOnce(new Error('Temporary status failure'))
+    .mockResolvedValueOnce(runningCard)
+    .mockResolvedValue({ ...runningCard, lastAttempt: { ...runningCard.lastAttempt, state: 'error' } });
+  const host = document.createElement('div');
+  const app = createApp(WorkspaceDashboardView);
+  app.use(createKimiI18n({ locale: 'en' }));
+  try {
+    app.mount(host);
+    await settled();
+    const row = host.querySelector('[data-workspace-id="A"][data-card-id="one"]')!;
+    setIntersecting(row);
+    await nextTick();
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(row.textContent).toContain('Temporary status failure');
+    await vi.advanceTimersByTimeAsync(9000);
+    expect(api.getMarketCard).toHaveBeenCalledTimes(1);
+
+    row.querySelector<HTMLButtonElement>('button')!.click();
+    await settled();
+    expect(api.getMarketCard).toHaveBeenCalledTimes(2);
+    expect(host.querySelector('.detail-content')).not.toBeNull();
+    expect(host.textContent).not.toContain('Temporary status failure');
+
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(api.getMarketCard).toHaveBeenCalledTimes(3);
+    await vi.advanceTimersByTimeAsync(9000);
+    expect(api.getMarketCard).toHaveBeenCalledTimes(3);
+    expect(api.refreshMarketCard).not.toHaveBeenCalled();
+  } finally {
+    app.unmount();
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  }
+});
+
 it('labels both projects, preserves overview scroll through detail, and polls only visible running cards by project', async () => {
   vi.useFakeTimers();
   const setIntersecting = observeCards();

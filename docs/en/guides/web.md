@@ -101,13 +101,17 @@ Previews are read-only, leave the original file unchanged, and do not use a thir
 
 HTML content embedded in DOCX files is not displayed in the preview. Download the original and open it in another app to view that content.
 
-DOCX, XLSX, PPTX, and image previews have a 10 MiB limit (10,485,760 bytes). Above that limit, download the original or open it in the default app. This new limit does not apply to PDF, audio, or video. CSV files can switch between table and source views; file links with line numbers open the source at the original file line. For CSV files larger than 10 MiB, only the first 10 MiB of source is shown with a truncation notice. Downloads still contain the complete file.
+DOCX, XLSX, PPTX, and image previews have a 10 MiB limit (10,485,760 bytes). With previews enabled by default, images larger than 10 MiB that the previous viewer could display inline are now rejected. You can still download the complete original or open local files in the default app on desktop environments that support native file opening. This new limit does not apply to PDF, audio, or video.
+
+CSV files can switch between table and source views; file links with line numbers open the source at the original file line. For CSV files larger than 10 MiB, only the first 10 MiB of source is shown with a truncation notice. Downloads still contain the complete file.
 
 ## Dashboard {#workspace-dashboard}
 
 Open **Dashboard** from the sidebar to see saved market cards from all visible projects in the desktop app or browser. On a narrow screen, open it from the switcher at the top of the page. Each card shows its project and remains available after you close the original chat. Select a card to see its closing price, trade date, and source.
 
 While chatting, open **Dashboard** from the right panel launcher or its **+** menu to see only the current project's market cards. Card details, refresh actions, and price evidence open beside the chat.
+
+If an additional directory is missing or is no longer a directory, market cards in other healthy directories remain readable. The dashboard reports additional directories it cannot read. Restore the directory or correct the project's directory settings, then click **Retry** to check again.
 
 Before creating a card, install and enable the [Kimi Datasource plugin](../customization/plugins.md) and sign in within the environment you are using. Currently, cards support normally listed Nasdaq ordinary shares, with prices from `stock_finance_data`. In a project chat, specify the security code, exact date, and adjustment, and explicitly ask to save a market card. For example:
 

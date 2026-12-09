@@ -248,6 +248,48 @@ it('recognizes root aliases, directory membership changes, foreign workspaces an
   await cp(dir, join(next, '.kimi', 'market-cards', cardId), { recursive: true });
   expect((await store.get('ws', cardId)).integrityError).toMatch(/Conflicting/);
 });
+it.each(['removed', 'replaced', 'parent-replaced'])(
+  'keeps healthy cards and evidence readable when an additional directory is %s',
+  async (unavailable) => {
+    const { store, cardId, home, open, update } = await seeded();
+    const parent = join(home.workspace, 'additional');
+    const additional = unavailable === 'parent-replaced' ? join(parent, 'child') : parent;
+    await mkdir(additional, { recursive: true });
+    update({ additionalDirs: [additional] });
+    const good = await store.withLock('ws', cardId, async (tx) =>
+      tx.finish(success((await tx.start(start())).run.runId))
+    );
+    await rmdir(additional);
+    if (unavailable === 'parent-replaced') await rmdir(parent);
+    if (unavailable !== 'removed') await writeFile(parent, 'replacement');
+
+    const restored = open();
+    expect(await restored.list('ws')).toEqual([good]);
+    expect(await restored.get('ws', cardId)).toEqual(good);
+    expect(await restored.getRun('ws', cardId, good.lastAttempt!.runId)).toEqual(good.lastAttempt);
+    expect(await restored.readArtifact('ws', cardId, good.lastAttempt!.runId, 'raw')).toEqual(raw);
+  }
+);
+it('does not redirect card creation to an additional directory when the primary root is missing', async () => {
+  const { store, home, project, update } = await seeded();
+  update({ root: join(home.workspace, 'missing'), additionalDirs: [project.root] });
+  await expect(store.create('ws', { ...input, idempotencyKey: 'two' }, binding)).rejects.toMatchObject({
+    code: 'ENOENT',
+  });
+  expect(await readdir(join(project.root, '.kimi', 'market-cards'))).toHaveLength(1);
+});
+it.each(['file', 'symlink'])(
+  'still rejects unsafe market card storage in an additional directory (%s)',
+  async (unsafe) => {
+    const { store, home, project, update } = await seeded();
+    const additional = join(home.workspace, 'additional');
+    await mkdir(additional);
+    if (unsafe === 'file') await writeFile(join(additional, '.kimi'), 'invalid');
+    else await symlink(join(project.root, '.kimi'), join(additional, '.kimi'), 'junction');
+    update({ additionalDirs: [additional] });
+    await expect(store.list('ws')).rejects.toThrow(/Unsafe market card directory/);
+  }
+);
 it('rejects unsafe ids and stored symlinks', async () => {
   const { store, cardId, dir, home } = await seeded();
   await expect(store.get('ws', '../escape')).rejects.toThrow();

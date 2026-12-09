@@ -166,19 +166,23 @@ const running = computed(() => {
 function stopPolling(key: string, job: PollingJob) {
   job.controller.abort();
   clearTimeout(job.timer);
-  jobs.delete(key);
+  if (jobs.get(key) === job) jobs.delete(key);
 }
 function schedule(key: string, address: CardAddress, job: PollingJob) {
   const { workspaceId, cardId } = address;
   const count = attempts.get(key)?.count ?? 0;
   if (count >= limits.attempts) {
     data.setCardError(workspaceId, cardId, t('workspace.market.pollPaused'));
+    stopPolling(key, job);
     return;
   }
   job.timer = setTimeout(async () => {
     attempts.set(key, { address, count: count + 1 });
     await data.readCard(workspaceId, cardId, job.controller.signal);
-    if (job.controller.signal.aborted || data.cardError(workspaceId, cardId) || !running.value.has(key)) return;
+    if (job.controller.signal.aborted || data.cardError(workspaceId, cardId) || !running.value.has(key)) {
+      stopPolling(key, job);
+      return;
+    }
     schedule(key, address, job);
   }, limits.interval);
 }

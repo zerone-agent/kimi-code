@@ -30,8 +30,8 @@ export const IMarketDataSource: ServiceIdentifier<MarketDataSource> = createDeco
 export interface IMarketCardService {
   list(workspaceId: string): Promise<MarketCardView[]>;
   get(workspaceId: string, cardId: string): Promise<MarketCardView>;
-  create(workspaceId: string, input: CreateMarketCardInput): Promise<MarketRunAccepted>;
-  refresh(workspaceId: string, cardId: string, input: { idempotencyKey: string }): Promise<MarketRunAccepted>;
+  create(workspaceId: string, input: CreateMarketCardInput, signal?: AbortSignal): Promise<MarketRunAccepted>;
+  refresh(workspaceId: string, cardId: string, input: { idempotencyKey: string }, signal?: AbortSignal): Promise<MarketRunAccepted>;
   getRun(workspaceId: string, cardId: string, runId: string): Promise<MarketCardRun>;
   readArtifact(workspaceId: string, cardId: string, runId: string, kind: MarketArtifactKind): Promise<MarketArtifact>;
 }
@@ -183,10 +183,11 @@ export class MarketCardService implements IMarketCardService {
     return this.instantiation.invokeFunction((accessor) => accessor.get(IMarketDataSource));
   }
 
-  async create(workspaceId: string, request: CreateMarketCardInput) {
+  async create(workspaceId: string, request: CreateMarketCardInput, signal?: AbortSignal) {
     this.shutdown.signal.throwIfAborted();
+    signal?.throwIfAborted();
     const input = inputSchema.parse(request);
-    const deadline = AbortSignal.any([this.shutdown.signal, AbortSignal.timeout(120_000)]);
+    const deadline = AbortSignal.any([this.shutdown.signal, AbortSignal.timeout(120_000), ...(signal ? [signal] : [])]);
     return this.request(workspaceId, deadline, (guard) => this.createCard(workspaceId, input, guard));
   }
 
@@ -214,10 +215,11 @@ export class MarketCardService implements IMarketCardService {
     return this.schedule(workspaceId, created.cardId, input.idempotencyKey, guard, input.requestedDate);
   }
 
-  async refresh(workspaceId: string, cardId: string, input: { idempotencyKey: string }) {
+  async refresh(workspaceId: string, cardId: string, input: { idempotencyKey: string }, signal?: AbortSignal) {
     const key = input.idempotencyKey.trim();
     if (!key) throw new Error('Missing market refresh idempotency key');
-    return this.request(workspaceId, this.shutdown.signal, (guard) => this.schedule(workspaceId, cardId, key, guard));
+    const active = signal ? AbortSignal.any([this.shutdown.signal, signal]) : this.shutdown.signal;
+    return this.request(workspaceId, active, (guard) => this.schedule(workspaceId, cardId, key, guard));
   }
 
   private async schedule(workspaceId: string, cardId: string, key: string, guard: MarketPublicationGuard, date?: string): Promise<MarketRunAccepted> {

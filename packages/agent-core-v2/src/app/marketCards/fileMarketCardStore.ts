@@ -396,7 +396,16 @@ export class FileMarketCardStore {
   private async roots(workspaceId: string) {
     const project = await this.projects.get(workspaceId);
     if (!project || project.id !== workspaceId) throw new Error2(ErrorCodes.WORKSPACE_NOT_FOUND, 'Workspace not found');
-    return [...new Set(await Promise.all([project.root, ...project.additionalDirs].map((path) => realpath(path))))];
+    const roots = new Set([await realpath(project.root)]);
+    for (const path of project.additionalDirs) {
+      try {
+        const root = await realpath(path);
+        if ((await lstat(root)).isDirectory()) roots.add(root);
+      } catch (error) {
+        if (code(error) !== 'ENOENT' && code(error) !== 'ENOTDIR') throw error;
+      }
+    }
+    return [...roots];
   }
   private async scan(workspaceId: string) {
     const found = new Map<string, Located>();
