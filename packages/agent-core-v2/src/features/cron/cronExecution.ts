@@ -27,6 +27,10 @@ export type CronExecution = CronExecutionIntent & {
   resultRefs: CronResultRef[];
 };
 
+export function isUnresolvedCronExecution(entry: CronExecution): boolean {
+  return (entry.finishedAt === undefined || entry.state === 'needs_review') && entry.state !== 'cancelled';
+}
+
 export interface CronExecutionModel {
   tasks: Map<string, {
     task: CronTask;

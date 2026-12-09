@@ -29,23 +29,53 @@ async function allPages<T>(read: (before?: string) => Promise<AppWorkspaceTaskPa
 }
 
 export function canRunWorkspaceTask(task: AppWorkspaceTask): boolean {
-  const state = task.latestExecution?.state;
   return task.planState === 'active' && (task.runCondition === 'idle' || task.runCondition === 'busy')
-    && (!state || ['finished', 'interrupted', 'failed', 'cancelled'].includes(state));
+    && !task.hasUnresolvedExecution;
 }
 
 export function useWorkspaceTasks(context: Readonly<Ref<TaskPageContext>>, api = getClientApi()) {
-  const tasks = shallowRef<AppWorkspaceTask[]>([]);
-  const detail = shallowRef<AppWorkspaceTask>();
-  const run = shallowRef<AppWorkspaceTaskRun>();
-  const runs = shallowRef<AppWorkspaceTaskRun[]>([]);
-  const incomplete = shallowRef<string[]>([]);
-  const updatedAt = ref<number>();
+  function resource<T>(initial: T) {
+    const cached: Ref<T> = shallowRef(initial);
+    const error = ref('');
+    const updatedAt = ref<number>();
+    const data = computed(() => error.value && context.value.enabled ? initial : cached.value);
+    async function load(read: () => Promise<T>, signal: AbortSignal) {
+      try {
+        const value = await read();
+        if (signal.aborted) return;
+        cached.value = value;
+        updatedAt.value = Date.now();
+        error.value = '';
+      } catch (cause) {
+        if (!signal.aborted) error.value = cause instanceof Error ? cause.message : String(cause);
+      }
+    }
+    function reset() {
+      cached.value = initial;
+      updatedAt.value = undefined;
+      error.value = '';
+    }
+    return { load, reset, data, error, updatedAt };
+  }
+
+  const list = resource<{ items: AppWorkspaceTask[]; incomplete: Set<string> }>({ items: [], incomplete: new Set() });
+  const task = resource<AppWorkspaceTask | undefined>(undefined);
+  const history = resource<{ items: AppWorkspaceTaskRun[]; incomplete: Set<string> }>({ items: [], incomplete: new Set() });
+  const execution = resource<AppWorkspaceTaskRun | undefined>(undefined);
+  const resources = [list, task, history, execution];
+  const incomplete = computed(() => [...new Set([...list.data.value.incomplete, ...history.data.value.incomplete])]);
+  const error = computed(() => [...new Set(resources.map(item => item.error.value).filter(Boolean))].join('\n'));
+  const updatedAt = computed(() => {
+    const target = context.value.target;
+    if (target?.executionId) return execution.updatedAt.value;
+    if (!target?.taskId) return list.updatedAt.value;
+    const times = [task.updatedAt.value, history.updatedAt.value].filter(time => time !== undefined);
+    return times.length ? Math.min(...times) : undefined;
+  });
   const loading = ref(false);
   const pending = ref(false);
   const accepted = shallowRef<AppWorkspaceTaskRunRef>();
   const notice = ref<'accepted' | 'cancelled'>();
-  const error = ref('');
   const actionError = ref('');
   let timer: ReturnType<typeof setTimeout> | undefined;
   let readController: AbortController | undefined;
@@ -59,24 +89,15 @@ export function useWorkspaceTasks(context: Readonly<Ref<TaskPageContext>>, api =
     readController = new AbortController();
     const signal = AbortSignal.any([scope.signal, readController.signal]);
     const options = { signal };
+    const executionId = target.executionId;
     loading.value = true;
     try {
-      const [page, task, history, execution] = await Promise.all([
-        allPages(before => api.listWorkspaceTasks(target.workspaceId, { before }, options), signal),
-        target.taskId ? api.getWorkspaceTask(target, options) : undefined,
-        target.taskId ? allPages(before => api.listWorkspaceTaskRuns(target, { before }, options), signal) : undefined,
-        target.executionId ? api.getWorkspaceTaskRun({ ...target, executionId: target.executionId }, options) : undefined,
+      await Promise.all([
+        list.load(() => allPages(before => api.listWorkspaceTasks(target.workspaceId, { before }, options), signal), signal),
+        target.taskId && task.load(() => api.getWorkspaceTask(target, options), signal),
+        target.taskId && history.load(() => allPages(before => api.listWorkspaceTaskRuns(target, { before }, options), signal), signal),
+        executionId && execution.load(() => api.getWorkspaceTaskRun({ ...target, executionId }, options), signal),
       ]);
-      if (signal.aborted) return;
-      tasks.value = page.items;
-      detail.value = task;
-      runs.value = history?.items ?? [];
-      run.value = execution;
-      incomplete.value = [...new Set([...page.incomplete, ...(history?.incomplete ?? [])])];
-      updatedAt.value = Date.now();
-      error.value = '';
-    } catch (cause) {
-      if (!signal.aborted) error.value = cause instanceof Error ? cause.message : String(cause);
     } finally {
       if (!signal.aborted) {
         loading.value = false;
@@ -120,14 +141,8 @@ export function useWorkspaceTasks(context: Readonly<Ref<TaskPageContext>>, api =
     if (next.hostId !== previous?.hostId || next.target?.workspaceId !== previous?.target?.workspaceId ||
         next.target?.sessionId !== previous?.target?.sessionId || next.target?.taskId !== previous?.target?.taskId ||
         next.target?.executionId !== previous?.target?.executionId) {
-      tasks.value = [];
-      detail.value = undefined;
-      run.value = undefined;
-      runs.value = [];
-      updatedAt.value = undefined;
-      incomplete.value = [];
+      for (const item of resources) item.reset();
     }
-    error.value = '';
     pending.value = false;
     loading.value = false;
     notice.value = undefined;
@@ -136,7 +151,8 @@ export function useWorkspaceTasks(context: Readonly<Ref<TaskPageContext>>, api =
     void reload();
   }, { immediate: true, flush: 'sync' });
   onScopeDispose(stop);
-  return { tasks, detail, runs, run, incomplete, updatedAt, loading, pending, notice, accepted, error, actionError, reload,
+  return { tasks: computed(() => list.data.value.items), detail: task.data, runs: computed(() => history.data.value.items),
+    run: execution.data, incomplete, updatedAt, loading, pending, notice, accepted, error, actionError, reload,
     runNow: (task: AppWorkspaceTaskRef) => act(task, 'run'), cancelSchedule: (task: AppWorkspaceTaskRef) => act(task, 'cancel') };
 }
 

@@ -123,8 +123,9 @@ const screenshotProps = computed(() => ({
 const client = useKimiWebClient();
 const { anyOverlayOpen } = useAppDialogs();
 const panelApi = inject(panelApiKey, undefined);
+const chatActive = computed(() => (props.mainView ?? 'chat') === 'chat');
 const previewChatActive = computed(() =>
-  !props.mobile &&
+  chatActive.value && !props.mobile &&
   panelApi?.isVisible() === true &&
   panelApi.isExpanded() &&
   (panelApi.activeTabType() === 'file' || panelApi.activeTabType() === 'files'),
@@ -188,13 +189,13 @@ function gateSubmit(): boolean {
 
 const isEmptyDraft = computed(() => turns.value.length === 0 && !sessionLoading.value);
 const showTrustDialog = computed(
-  () => trustDenied.value && (trustGateOpen.value || (isEmptyDraft.value && !trustRejected.value)),
+  () => chatActive.value && trustDenied.value && (trustGateOpen.value || (isEmptyDraft.value && !trustRejected.value)),
 );
 
 const conversationRootRef = ref<HTMLElement | null>(null);
 const sessionInfoSessionId = computed(() => props.sessionId ?? '');
 const sessionInfoEligible = computed(() =>
-  !props.mobile && (props.mainView ?? 'chat') === 'chat' && !isEmptyDraft.value,
+  !props.mobile && chatActive.value && !isEmptyDraft.value,
 );
 const {
   hostWidth: conversationHostWidth,
@@ -601,6 +602,7 @@ type ComposerHandle = {
   restoreDraftEntries?: (entries: AttachmentEntry[]) => void;
   focus: () => void;
   openModelMenu?: (targetSid?: string) => void;
+  closeOverlays?: () => void;
   clearAfterDispatch: (expectedSnapshot?: ComposerDocumentSnapshot) => void;
   anyPopupOpen?: boolean;
   needsAttention?: boolean;
@@ -800,7 +802,7 @@ async function selectAllRegion(target: EventTarget | null): Promise<void> {
 }
 
 function onKeyDown(event: KeyboardEvent): void {
-  if (props.mainView === 'taskCenter') return;
+  if (!chatActive.value) return;
   if (event.target instanceof Element && event.target.closest('.terminal-host') !== null) {
     return;
   }
@@ -874,7 +876,8 @@ function focusComposer(): void {
   }
 }
 
-watch(previewChatActive, () => {
+watch([previewChatActive, chatActive], () => {
+  if (!chatActive.value) emptyComposerRef.value?.closeOverlays?.();
   closeWsPick();
   if (transcriptSearchOpen.value) closeTranscriptSearch();
 });
@@ -901,7 +904,7 @@ defineExpose({ loadComposerForEdit, insertComposerQuote, insertComposerPathMenti
 <template>
   <section ref="conversationRootRef" class="con conversation-layout" :class="{ mobile }">
     <ChatHeader
-      v-if="!mobile && !(turns.length === 0 && !sessionLoading)"
+      v-if="chatActive && !mobile && !(turns.length === 0 && !sessionLoading)"
       :session-info-enabled="sessionInfoPanelVisible"
       :session-info-disabled="wideTableActive"
       @copy-all="(onCopied) => chatPaneRef?.copyConversation(onCopied)"
@@ -1040,7 +1043,7 @@ defineExpose({ loadComposerForEdit, insertComposerQuote, insertComposerPathMenti
                 <Icon name="folder-plus" />
                 <span>{{ t('conversation.addWorkspace') }}</span>
               </button>
-              <template v-if="hasWorkspaces">
+              <template v-if="chatActive && hasWorkspaces">
                 <CreateEnvironmentPicker :workspace-id="activeWorkspaceId" />
                 <CreateSourceBranchPicker :workspace-id="activeWorkspaceId" />
               </template>
@@ -1133,6 +1136,7 @@ defineExpose({ loadComposerForEdit, insertComposerQuote, insertComposerPathMenti
       <ChatDock
         v-if="!(turns.length === 0 && !sessionLoading)"
         :ref="bindChatDock"
+        :inactive="!chatActive"
         :interrupt-armed="escInterruptArmed"
         :style="chatDockStyle"
         :session-plans="sessionPlans"

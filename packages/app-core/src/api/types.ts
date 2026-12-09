@@ -1369,6 +1369,8 @@ export interface AppWorkspaceTask extends AppWorkspaceTaskRef {
   timeZone: string;
   runCondition: 'unloaded' | 'busy' | 'idle' | 'disabled';
   latestExecution?: AppWorkspaceTaskRun;
+  hasUnresolvedExecution: boolean;
+  staleThresholdAt: number | null;
   historyIncomplete: boolean;
 }
 

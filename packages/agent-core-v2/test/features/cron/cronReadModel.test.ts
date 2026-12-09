@@ -9,6 +9,7 @@ import { expect, test as base, vi } from 'vitest';
 import '#/index';
 import { bootstrap } from '#/app/bootstrap/bootstrap';
 import type { VisibilityClientKind } from '#/app/clientKind/clientKind';
+import { IConfigService, ConfigTarget } from '#/app/config/config';
 import { IProjectService } from '#/app/project/project';
 import { IProjectAliases } from '#/app/projectAliases/projectAliases';
 import { ISessionIndex } from '#/app/sessionIndex/sessionIndex';
@@ -40,7 +41,7 @@ async function fixture(home: TestHome) {
   const index = app.accessor.get(ISessionIndex);
   const scope = (id: string) => `sessions/${project.id}/${id}/agents/main`;
   return {
-    project, projects, sessions, reader, index, aliases: app.accessor.get(IProjectAliases),
+    project, projects, sessions, reader, index, config: app.accessor.get(IConfigService), aliases: app.accessor.get(IProjectAliases),
     query: { workspaceId: project.id }, workDir: home.workspace,
     file: (id: string) => join(home.dataDir, scope(id), AGENT_WIRE_RECORD_KEY),
     async seed(sessionId: string, clientKind?: VisibilityClientKind) {
@@ -247,3 +248,36 @@ for (const [label, fork, accepted] of [
     }
   });
 }
+
+test('reads the host expiry rule for cold one-time and recurring plans', async ({ host }) => {
+  const ref = await host.seed('source');
+  await host.append('source', add());
+  const single = add('once');
+  await host.append('source', { ...single, task: { ...single.task, recurring: false } });
+  expect(await host.reader.getTask(ref)).toMatchObject({ staleThresholdAt: 604800100 });
+  expect(await host.reader.getTask({ ...ref, taskId: 'once' })).toMatchObject({ staleThresholdAt: null });
+  await host.config.set('cron', { noStale: true }, ConfigTarget.Memory);
+  expect(await host.reader.getTask(ref)).toMatchObject({ staleThresholdAt: null });
+  expect(host.sessions.list()).toHaveLength(0);
+});
+
+test('projects pending work independently of the latest summary when request times tie or move backwards', async ({ host }) => {
+  const ref = await host.seed('source');
+  await host.append('source', add());
+  await host.append('source', add('available'));
+  for (const executionId of ['a', 'b']) {
+    await host.append('source', { type: 'cron.execution_queued', taskId: 'task', trigger: 'manual', executionId,
+      idempotencyKey: executionId, promptId: executionId, requestedAt: 500 });
+    if (executionId === 'a') await host.append('source', { type: 'cron.execution_finished', executionId, state: 'finished', finishedAt: 501 });
+  }
+  expect(await host.reader.getTask(ref)).toMatchObject({ latestExecution: { executionId: 'a', state: 'finished' }, hasUnresolvedExecution: true });
+  expect(await host.reader.getTask({ ...ref, taskId: 'available' })).toMatchObject({ hasUnresolvedExecution: false });
+  await host.append('source', { type: 'cron.execution_finished', executionId: 'b', state: 'finished', finishedAt: 502 });
+  expect(await host.reader.getTask(ref)).toMatchObject({ hasUnresolvedExecution: false });
+  await host.append('source', { type: 'cron.execution_queued', taskId: 'task', trigger: 'manual', executionId: 'c',
+    idempotencyKey: 'c', promptId: 'c', requestedAt: 499 });
+  expect(await host.reader.getTask(ref)).toMatchObject({ latestExecution: { executionId: 'a' }, hasUnresolvedExecution: true });
+  await host.append('source', { type: 'cron.execution_finished', executionId: 'c', state: 'needs_review', finishedAt: 503 });
+  const page = await host.reader.listTasks(host.query);
+  expect(page.items.find(row => row.taskId === ref.taskId)).toMatchObject({ latestExecution: { executionId: 'a' }, hasUnresolvedExecution: true });
+});

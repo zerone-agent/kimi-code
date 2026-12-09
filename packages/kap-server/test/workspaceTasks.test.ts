@@ -40,11 +40,12 @@ it('manages only the visible source session, retains accepted manual runs and re
     const manager = server.core.accessor.get(ISessionManager);
     const taskId = 'ab1200ef';
     const sessions = ['session-a', 'session-b'];
+    const createdAt = Date.now();
     for (const sessionId of sessions) {
       const handle = await manager.create({ sessionId, workspaceId: project.id, workDir: home.workspace, clientKind: sessionId === 'session-b' ? 'acp' : 'cli' });
       await ensureMainAgent(handle);
       const dispatcher = handle.accessor.get(IAgentLifecycleService).handleOf(MAIN_AGENT_ID)!.accessor.get(IEventDispatcher);
-      await dispatcher.dispatch(new CronAdd({ task: { id: taskId, createdAt: Date.now(), cron: '0 1 * * *', prompt: sessionId } }));
+      await dispatcher.dispatch(new CronAdd({ task: { id: taskId, createdAt, cron: '0 1 * * *', prompt: sessionId } }));
       await dispatcher.flush();
     }
     await settleSessionIndexReadModel(server);
@@ -53,7 +54,7 @@ it('manages only the visible source session, retains accepted manual runs and re
     const b = resource(project.id, 'session-b');
     expect((await request(list(project.id))).data.items).toHaveLength(2);
     expect((await request(list(project.id) + '?limit=1', undefined, 'cli')).data).toMatchObject({
-      items: [{ session_id: 'session-a' }], incomplete_session_ids: [],
+      items: [{ session_id: 'session-a', has_unresolved_execution: false, stale_threshold_at: createdAt + 604800000 }], incomplete_session_ids: [],
     });
     expect(await request(b + ':cancel', {}, 'cli')).toMatchObject({ code: 40401 });
     const aliases = server.core.accessor.get(IProjectAliases);
@@ -83,6 +84,7 @@ it('manages only the visible source session, retains accepted manual runs and re
     }
     await dispatcher.dispatch(new CronExecutionHandingOff({ executionId: 'handed', handedOffAt: due }));
     await dispatcher.flush();
+    expect(await request(b)).toMatchObject({ data: { has_unresolved_execution: true, stale_threshold_at: createdAt + 604800000 } });
     expect(await request(b + ':run', { idempotency_key: 'conflict' })).toMatchObject({ code: 40946, details: { reason: 'execution_unresolved' } });
     expect(await request(b + ':cancel', {})).toMatchObject({ code: 0 });
     expect((await request(b + '/runs/handed')).data.state).toBe('handing_off');
@@ -135,7 +137,7 @@ kapTest('accepts a manual run during a foreground turn and returns the completed
   await kap.prompt(session.id, 'A foreground question');
   await model.hold('foreground').reached();
   try {
-    expect(await kap.rest.get(task)).toMatchObject({ run_condition: 'busy' });
+    expect(await kap.rest.get(task)).toMatchObject({ run_condition: 'busy', has_unresolved_execution: false });
     const accepted = await kap.rest.post<{ execution_id: string }>(task + ':run', { idempotency_key: 'extra' });
     const execution = task + '/runs/' + accepted.execution_id;
     await kap.rest.post(task + ':cancel', {});

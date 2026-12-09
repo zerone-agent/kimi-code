@@ -88,9 +88,9 @@ provide(ResolveImageKey, async src => result.value?.kind === 'file' && (src === 
           <p v-if="incomplete.length" role="alert">{{ t('workspace.taskCenter.partial') }} · {{ incomplete.join(', ') }}</p>
           <p v-if="actionError" role="alert">{{ actionError }}</p>
           <p v-if="notice" role="status">{{ t('workspace.taskCenter.' + (notice === 'accepted' ? 'accepted' : 'cancelledNotice')) }} <button v-if="accepted" @click="client.openTaskCenter(accepted)">{{ accepted.executionId }}</button></p>
-          <p v-if="run && detail">{{ detail.task.prompt }} · <button :disabled="!available" @click="emit('conversation', detail.sessionId)">{{ names.get(detail.sessionId) || detail.sessionId }}</button></p>
+          <p v-if="target.sessionId && (run || (!detail && runs.length))"><template v-if="detail">{{ detail.task.prompt }} · </template><button :disabled="!available" @click="emit('conversation', target.sessionId)">{{ names.get(target.sessionId) || target.sessionId }}</button></p>
           <TaskRunDetail v-if="run" :run="run" :available="available" @result="showResult" @locate="locate" />
-          <WorkspaceTaskCenter v-else-if="!target.executionId && (!target.taskId || detail)" :tasks="tasks" :detail="detail" :runs="runs" :available="available" :pending="pending" :names="names" :can-run="canRunWorkspaceTask" @open="client.openTaskCenter" @session="emit('conversation', $event)" @run="runNow" @cancel="cancelSchedule" />
+          <WorkspaceTaskCenter v-else-if="!target.executionId" :task-ref="target.taskId ? target : undefined" :tasks="tasks" :detail="detail" :runs="runs" :available="available" :pending="pending" :names="names" :can-run="canRunWorkspaceTask" @open="client.openTaskCenter" @session="emit('conversation', $event)" @run="runNow" @cancel="cancelSchedule" />
           <p v-if="!target.taskId && updatedAt !== undefined && !tasks.length && !incomplete.length && !error">{{ t('workspace.taskCenter.empty') }}</p>
         </template>
       </template>

@@ -4390,6 +4390,9 @@
           "ended_at": {
             "type": "number"
           },
+          "has_unresolved_execution": {
+            "type": "boolean"
+          },
           "history_incomplete": {
             "type": "boolean"
           },
@@ -4421,6 +4424,10 @@
           },
           "session_id": {
             "type": "string"
+          },
+          "stale_threshold_at": {
+            "nullable": true,
+            "type": "number"
           },
           "task": {
             "additionalProperties": false,
@@ -4477,6 +4484,8 @@
           "next_fire_at",
           "time_zone",
           "run_condition",
+          "has_unresolved_execution",
+          "stale_threshold_at",
           "history_incomplete"
         ],
         "type": "object"

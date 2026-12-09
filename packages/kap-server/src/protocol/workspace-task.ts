@@ -64,6 +64,8 @@ export function toWireWorkspaceTask(value: CronTaskView) {
     time_zone: value.timeZone,
     run_condition: value.runCondition,
     latest_execution: value.latestExecution && toWireWorkspaceTaskRun(value.latestExecution),
+    has_unresolved_execution: value.hasUnresolvedExecution,
+    stale_threshold_at: value.staleThresholdAt,
     history_incomplete: value.historyIncomplete,
   };
 }

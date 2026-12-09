@@ -23,6 +23,7 @@ function reference(result: AppWorkspaceTaskResultRef) {
   <section>
     <h2>{{ run.executionId }}</h2>
     <p>{{ t('workspace.taskCenter.' + run.trigger) }} · {{ t('workspace.taskCenter.' + run.state) }}</p>
+    <p v-if="run.trigger === 'scheduled'">{{ t('workspace.taskCenter.occurrences', { count: run.coalescedCount }) }} · {{ new Date(run.scheduledAt).toLocaleString(locale) }} – {{ new Date(run.occurrenceEnd).toLocaleString(locale) }}</p>
     <ol><li v-for="event in timeline" :key="event.key">{{ t('workspace.taskCenter.' + event.key) }} · {{ new Date(event.value).toLocaleString(locale) }}</li></ol>
     <p v-if="run.failureKind">{{ t('workspace.taskCenter.' + run.failureKind) }}</p>
     <p v-if="run.error" role="alert">{{ run.error }}</p>

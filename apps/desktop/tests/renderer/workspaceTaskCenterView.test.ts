@@ -103,7 +103,7 @@ it('names unloaded sources from owner summaries and refreshes after actions and 
   vi.useFakeTimers();
   api.getMeta.mockResolvedValue({ capabilities: { workspace_task_center: true } });
   const task = { workspaceId: 'w', sessionId: 'archived-source', taskId: 't', task: { prompt: 'Review notes', cron: '* * * * *' },
-    planState: 'active', nextFireAt: null, runCondition: 'busy', timeZone: 'UTC' };
+    planState: 'active', nextFireAt: null, hasUnresolvedExecution: false, staleThresholdAt: null, runCondition: 'busy', timeZone: 'UTC' };
   api.listWorkspaceTasks.mockResolvedValue({ items: [task], incompleteSessionIds: [] });
   api.listSessions.mockResolvedValueOnce({ items: [], nextPageToken: 'next' })
     .mockResolvedValueOnce({ items: [{ id: 'archived-source', title: 'Older conversation' }], nextPageToken: null });
@@ -134,4 +134,38 @@ it('names unloaded sources from owner summaries and refreshes after actions and 
     await vi.advanceTimersByTimeAsync(0);
     expect(api.listWorkspaceTasks).toHaveBeenCalledTimes(4);
   } finally { app.unmount(); hidden.mockRestore(); }
+});
+
+it('shows a readable older run and its source even when the latest execution corrupts the parent summary', async () => {
+  vi.useFakeTimers();
+  api.getMeta.mockResolvedValue({ capabilities: { workspace_task_center: true } });
+  target.value = { workspaceId: 'w', sessionId: 's', taskId: 'task', executionId: 'older' };
+  const older = { executionId: 'older', taskId: 'task', trigger: 'manual', requestedAt: 1, state: 'finished', turnNumbers: [3], toolCallIds: [], resultRefs: [] };
+  api.listWorkspaceTasks.mockResolvedValue({ items: [], incompleteSessionIds: ['s'] });
+  let rejectParent!: (reason: Error) => void;
+  const delayed = new Promise<never>((_, reject) => { rejectParent = reject; });
+  api.getWorkspaceTask.mockReturnValueOnce(delayed).mockRejectedValue(new Error('Session task history is incomplete'));
+  api.listWorkspaceTaskRuns.mockResolvedValue({ items: [older], incompleteSessionIds: ['s'] });
+  api.getWorkspaceTaskRun.mockResolvedValue(older);
+  const { host, app, conversation } = await mount();
+  try {
+    expect(host.textContent).toContain('Requested');
+    rejectParent(new Error('Session task history is incomplete'));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(host.textContent).toContain('Session task history is incomplete');
+    expect(host.textContent).toContain('older');
+    const source = [...host.querySelectorAll('button')].find(b => b.textContent === 'Source')!;
+    source.click();
+    expect(conversation).toHaveBeenCalledWith('s');
+    target.value = { workspaceId: 'w', sessionId: 's', taskId: 'task' };
+    await vi.advanceTimersByTimeAsync(0);
+    expect(host.textContent).toContain('Execution history');
+    expect(host.textContent).toContain('older');
+    expect(host.textContent).toContain('Could not read these sessions');
+    api.getWorkspaceTaskRun.mockRejectedValue(new Error('Execution unreadable'));
+    target.value = { workspaceId: 'w', sessionId: 's', taskId: 'task', executionId: 'damaged' };
+    await vi.advanceTimersByTimeAsync(0);
+    expect(host.textContent).toContain('Execution unreadable');
+    expect(host.textContent).not.toContain('Requested');
+  } finally { app.unmount(); }
 });

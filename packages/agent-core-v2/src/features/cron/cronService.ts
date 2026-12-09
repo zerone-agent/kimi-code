@@ -16,7 +16,7 @@ import { IConfigService } from '#/app/config/config';
 import { type ClockSources, resolveClockSources, SYSTEM_CLOCKS } from '#/features/cron/internal/clock';
 import { type CronConfig, CRON_SECTION, DEFAULT_CRON_CONFIG } from '#/features/cron/configSection';
 import { computeNextCronRun, parseCronExpression, type ParsedCronExpression } from '#/features/cron/internal/cron-expr';
-import type { CronTask, CronTaskInit } from '#/features/cron/cronTask';
+import { cronStaleThresholdAt, type CronTask, type CronTaskInit } from '#/features/cron/cronTask';
 import { renderCronFireXml } from '#/features/cron/internal/format';
 import { computeJitteredNext, nextCronTaskFire, jitteredNextCronRunMs, oneShotJitteredNextCronRunMs } from '#/features/cron/internal/jitter';
 import type { CronDeletedEvent, CronScheduledEvent } from '#/app/telemetry/events';
@@ -44,7 +44,7 @@ import { CronExecutionObserver, cronTurnOutcome, type CronTurnOutcome, journalTo
 import { CronAdd, CronCursor, CronDelete, CronFired, type CronModelState } from './cronOps';
 
 import { createCronExecutionState, foldCronExecution } from './cronExecutionFold';
-import type { CronExecution, CronExecutionModel, CronFailureKind } from './cronExecution';
+import { isUnresolvedCronExecution, type CronExecution, type CronExecutionModel, type CronFailureKind } from './cronExecution';
 import { CronExecutionQueued, CronExecutionHandingOff, CronExecutionObserved, CronExecutionFinished } from './cronExecutionOps';
 
 const executionEvents = [CronExecutionQueued, CronExecutionHandingOff, CronExecutionObserved, CronExecutionFinished];
@@ -54,7 +54,6 @@ registerEvent2Class(CronDelete);
 registerEvent2Class(CronCursor);
 registerEvent2Class(Forked);
 
-const STALE_THRESHOLD_MS = 7 * 24 * 60 * 60 * 1000;
 const DEFAULT_POLL_INTERVAL_MS = 1_000;
 const MAX_COALESCE_ITERATIONS = 10_000;
 const CRON_ID_REGEX: RegExp = /^(?:[0-9a-f]{8}|[0-9A-HJKMNP-TV-Z]{26})$/i;
@@ -131,10 +130,8 @@ function isStaleAt(
   task: CronTask,
   now: number,
 ): boolean {
-  if (cronConfigOf(runtime).noStale) return false;
-  if (task.recurring === false) return false;
-  const age = now - task.createdAt;
-  return Number.isFinite(age) && age >= STALE_THRESHOLD_MS;
+  const threshold = cronStaleThresholdAt(task, cronConfigOf(runtime).noStale);
+  return threshold !== null && Number.isFinite(now) && now >= threshold;
 }
 
 function parsedCron(state: CronEffectState, expression: string): ParsedCronExpression {
@@ -784,7 +781,7 @@ export class AgentCronService extends AgentActorService<CronModelState> implemen
           if (this.isDisabled()) throw new CronCommandError('scheduling_disabled', 'Cron scheduling is disabled');
           if (!this.getTask(taskId)) throw new CronCommandError('plan_ended', 'Cron schedule is no longer active');
           if (!input.idempotencyKey.trim()) throw new Error('An idempotency key is required');
-          if ([...ledger.executions.values()].some((entry) => entry.taskId === taskId && (entry.finishedAt === undefined || entry.state === 'needs_review') && entry.state !== 'cancelled')) {
+          if ([...ledger.executions.values()].some((entry) => entry.taskId === taskId && isUnresolvedCronExecution(entry))) {
             throw new CronCommandError('execution_unresolved', 'A cron execution is unresolved');
           }
           const executionId = ulid();

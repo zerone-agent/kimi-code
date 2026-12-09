@@ -18,12 +18,13 @@ import { IAgentLifecycleService, MAIN_AGENT_ID } from '#/session/agentLifecycle/
 import { Forked } from '#/session/agentLifecycle/forked';
 import { AGENT_WIRE_RECORD_KEY, assertWireRecordsReaderVersion, isWireRecord, type WireRecord } from '#/wire/record';
 import { CRON_SECTION, DEFAULT_CRON_CONFIG, type CronConfig } from './configSection';
-import type { CronExecution, CronExecutionModel } from './cronExecution';
+import { isUnresolvedCronExecution, type CronExecution, type CronExecutionModel } from './cronExecution';
 import { createCronExecutionState, foldCronExecution } from './cronExecutionFold';
 import {
   CronHistoryIncompleteError, CronInvalidCursorError, ICronReadModel, type CronExecutionQuery, type CronExecutionRef,
   type CronReadPage, type CronTaskQuery, type CronTaskRef, type CronTaskView,
 } from './cronReadModel';
+import { cronStaleThresholdAt } from './cronTask';
 import { resolveClockSources } from './internal/clock';
 import { nextCronTaskFire } from './internal/jitter';
 
@@ -147,8 +148,10 @@ class CronReadModelService extends Disposable implements ICronReadModel {
 
   private async views(summary: SessionSummary, workspaceId: string): Promise<CronTaskView[]> {
     const model = await this.ledger(summary);
+    const unresolved = new Set<string>();
     const latest = new Map<string, CronExecution>();
     for (const execution of model.executions.values()) {
+      if (isUnresolvedCronExecution(execution)) unresolved.add(execution.taskId);
       const prior = latest.get(execution.taskId);
       if (!prior || compareKeys(executionKey(execution), executionKey(prior)) < 0) latest.set(execution.taskId, execution);
     }
@@ -176,6 +179,8 @@ class CronReadModelService extends Disposable implements ICronReadModel {
         planState: entry.planState,
         endedAt: entry.endedAt,
         latestExecution,
+        hasUnresolvedExecution: unresolved.has(taskId),
+        staleThresholdAt: entry.planState === 'active' ? cronStaleThresholdAt(entry.task, config.noStale) : null,
         runCondition,
         timeZone,
         nextFireAt,
