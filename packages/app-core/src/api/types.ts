@@ -1558,7 +1558,7 @@ export interface KimiWebApi {
   listMarketCards(workspaceId: string, options?: ReadRequestOptions): Promise<AppMarketCard[]>;
   getMarketCard(workspaceId: string, cardId: string, options?: ReadRequestOptions): Promise<AppMarketCard>;
   createMarketCard(workspaceId: string, input: AppCreateMarketCardInput): Promise<AppMarketRunAccepted>;
-  refreshMarketCard(workspaceId: string, cardId: string, input: { idempotencyKey: string }): Promise<AppMarketRunAccepted>;
+  refreshMarketCard(workspaceId: string, cardId: string, input: { idempotencyKey: string }, options?: ReadRequestOptions): Promise<AppMarketRunAccepted>;
   getMarketCardRun(workspaceId: string, cardId: string, runId: string, options?: ReadRequestOptions): Promise<AppMarketCardRun>;
   readMarketCardArtifact(workspaceId: string, cardId: string, runId: string, kind: AppMarketArtifactKind, options?: FileDownloadOptions): Promise<Blob>;
   listWorkspaces(): Promise<AppWorkspace[]>;

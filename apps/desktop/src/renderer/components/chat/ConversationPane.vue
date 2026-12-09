@@ -885,7 +885,7 @@ defineExpose({ loadComposerForEdit, insertComposerQuote, insertComposerPathMenti
 </script>
 
 <template>
-  <section ref="conversationRootRef" class="con" :class="{ mobile }">
+  <section ref="conversationRootRef" class="con conversation-layout" :class="{ mobile }">
     <ChatHeader
       v-if="!mobile && !(turns.length === 0 && !sessionLoading)"
       :session-info-enabled="sessionInfoPanelVisible"
@@ -897,7 +897,7 @@ defineExpose({ loadComposerForEdit, insertComposerQuote, insertComposerPathMenti
     />
     <div
       v-else-if="!mobile"
-      class="empty-drag"
+      class="conversation-top-drag"
       :class="{ 'macos-desktop': isMacosDesktop }"
     />
     <ViewToggles v-if="showEmptyToggles" class="empty-toggles" />
@@ -927,11 +927,11 @@ defineExpose({ loadComposerForEdit, insertComposerQuote, insertComposerPathMenti
       :composer-popup-open="composerPopupOpen()"
       @expand="focusComposer"
     >
-    <div class="chat-layout" :class="{ 'preview-chat-layout': previewChatActive, 'preview-chat-layout--empty': turns.length === 0 && !sessionLoading }">
+    <div class="chat-layout" :class="{ 'preview-chat-layout': previewChatActive, 'preview-chat-layout--empty': previewChatActive && turns.length === 0 && !sessionLoading }">
       <div class="chat-main">
       <div
         :ref="bindChatPane"
-        class="panes chat-scroll"
+        class="panes chat-scroll conversation-scroll"
         :class="{
           'is-following': following,
           scrolling: panesScrolling,
@@ -1213,26 +1213,11 @@ defineExpose({ loadComposerForEdit, insertComposerQuote, insertComposerPathMenti
 </template>
 
 <style scoped src="@moonshot-ai/app-components/chip-trigger.css"></style>
+<style scoped src="./conversation-layout.css"></style>
 <style scoped>
 .con {
   --read-max: 760px;
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  height: 100%;
-  position: relative;
   container-type: inline-size;
-}
-
-.empty-drag {
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  height: var(--panel-head-h, 48px);
-}
-.empty-drag.macos-desktop {
-  -webkit-app-region: drag;
 }
 
 .empty-toggles {
@@ -1245,9 +1230,6 @@ defineExpose({ loadComposerForEdit, insertComposerQuote, insertComposerPathMenti
 .app.right-panel-open .empty-toggles { right: var(--space-4); }
 
 .panes {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
   overflow-anchor: none;
   scrollbar-gutter: stable;
 }
@@ -1506,5 +1488,4 @@ defineExpose({ loadComposerForEdit, insertComposerQuote, insertComposerPathMenti
   user-select: none;
 }
 
-.con { background: var(--color-bg); }
 </style>

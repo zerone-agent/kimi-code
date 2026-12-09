@@ -12,7 +12,7 @@ function nonblank(value: unknown): value is string {
 }
 
 export function parseMarketCardArtifact(toolName: string, output: readonly string[]): MarketCardArtifact | undefined {
-  if (toolName !== 'CreateMarketCard' || output.length !== 1) return undefined;
+  if ((toolName !== 'CreateMarketCard' && toolName !== 'RefreshMarketCard') || output.length !== 1) return undefined;
   try {
     const value: unknown = JSON.parse(output[0]!);
     if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined;

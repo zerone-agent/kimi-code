@@ -14,7 +14,12 @@ const serverName = 'plugin-kimi-datasource:data';
 const pluginId = 'kimi-datasource';
 type DatasourceTool = 'get_data_source_desc' | 'call_data_source_tool';
 
-class MarketDataError extends Error {}
+export interface DatasourceToolLease {
+  readonly signal: AbortSignal;
+  call(args: Record<string, unknown>): Promise<ReturnType<typeof inspectDatasourceResponse>>;
+}
+
+export class MarketDataError extends Error {}
 
 export function marketDataErrorMessage(error: unknown): string | undefined {
   return error instanceof MarketDataError ? error.message : undefined;
@@ -25,7 +30,7 @@ export class MarketSourceError extends MarketDataError {
     responseText: string;
     pluginToolCallId?: string;
     providerRequestId?: string;
-  }) {
+  }, readonly code?: 'EMPTY_DATA') {
     super(message);
   }
 }
@@ -37,7 +42,10 @@ export function inspectDatasourceResponse(result: MCPToolResult) {
   const warning = /^Warning: (?:skipped returned file|failed to write file) /mu.test(text);
   if (result.isError || warning) {
     const message = warning ? 'Datasource could not write the requested output' : 'Datasource tool returned an error';
-    throw new MarketSourceError(message, { ...metadata, responseText: JSON.stringify({ message, ...metadata }) });
+    const body = (trace ? text.slice(0, trace.index) : text).trim();
+    const code = result.isError && !warning && body === 'Tool API returned an error: EMPTY_DATA - Response data is empty'
+      ? 'EMPTY_DATA' : undefined;
+    throw new MarketSourceError(message, { ...metadata, responseText: JSON.stringify({ message, ...metadata, code }) }, code);
   }
   return { text, ...metadata };
 }
@@ -108,11 +116,15 @@ export class KimiDatasourceConnection {
   }
 
   async call(workspaceId: string, tool: DatasourceTool, args: Record<string, unknown>, signal: AbortSignal) {
-    signal.throwIfAborted();
-    return abortable(this.withProject(workspaceId, tool, args, signal), signal);
+    return this.withTool(workspaceId, tool, signal, (lease) => lease.call(args));
   }
 
-  private async invoke(service: IProjectMcpService, tool: DatasourceTool, args: Record<string, unknown>, revoked: AbortController, signal: AbortSignal) {
+  async withTool<T>(workspaceId: string, tool: DatasourceTool, signal: AbortSignal, run: (lease: DatasourceToolLease) => Promise<T>) {
+    signal.throwIfAborted();
+    return abortable(this.withProject(workspaceId, tool, run, signal), signal);
+  }
+
+  private async invoke<T>(service: IProjectMcpService, tool: DatasourceTool, run: (lease: DatasourceToolLease) => Promise<T>, revoked: AbortController, signal: AbortSignal) {
     const source = await this.enabledSource(tool);
     const manager = service.connectionManager();
     const authorized = () => {
@@ -142,24 +154,39 @@ export class KimiDatasourceConnection {
     const subscriptions = service.sources().flatMap((layer) => layer.onDidChangeEntries ? [layer.onDidChangeEntries(changed)] : []);
     const status = manager.onStatusChange((entry) => { if (entry.name === serverName) changed(); });
     const reload = this.plugins.onDidReload(() => {
-      void refresh().catch(() => revoked.abort(new MarketDataError('Kimi Datasource configuration changed')));
+      revoked.abort(new MarketDataError('Kimi Datasource configuration changed'));
     });
+    let open = true;
     try {
       signal.throwIfAborted();
-      const response = await abortable(initial.client.callTool(tool, args, signal), signal).catch(() => {
-        signal.throwIfAborted();
-        throw new MarketDataError('Kimi Datasource tool call failed');
-      });
+      const value = await abortable(run({
+        signal,
+        call: async (args) => {
+          signal.throwIfAborted();
+          if (!open) throw new MarketDataError('Kimi Datasource authorization lease ended');
+          await abortable(refresh(), signal);
+          signal.throwIfAborted();
+          const response = await abortable(initial.client.callTool(tool, args, signal), signal).catch(() => {
+            signal.throwIfAborted();
+            throw new MarketDataError('Kimi Datasource tool call failed');
+          });
+          signal.throwIfAborted();
+          await abortable(refresh(), signal);
+          return inspectDatasourceResponse(response);
+        },
+      }), signal);
+      signal.throwIfAborted();
       await abortable(refresh(), signal);
-      return inspectDatasourceResponse(response);
+      return value;
     } finally {
+      open = false;
       reload.dispose();
       status();
       for (const subscription of subscriptions) subscription.dispose();
     }
   }
 
-  private async withProject(workspaceId: string, tool: DatasourceTool, args: Record<string, unknown>, signal: AbortSignal) {
+  private async withProject<T>(workspaceId: string, tool: DatasourceTool, run: (lease: DatasourceToolLease) => Promise<T>, signal: AbortSignal) {
     const project = await this.instances.acquire({ workspaceId });
     try {
       signal.throwIfAborted();
@@ -180,12 +207,15 @@ export class KimiDatasourceConnection {
         try {
           active.throwIfAborted();
           const release = await mcp.service.acquire();
+          let value: T;
           try {
             active.throwIfAborted();
-            return await this.invoke(mcp.service, tool, args, revoked, active);
+            value = await this.invoke(mcp.service, tool, run, revoked, active);
           } finally {
             await release();
           }
+          active.throwIfAborted();
+          return value;
         } finally {
           mcp.dispose();
         }

@@ -3,8 +3,8 @@ import { say } from '@moonshot-ai/testkit/model';
 import { expect, scenario } from '../../support/scenario';
 
 scenario(
-  'opens an empty workspace dashboard after a conversation',
-  { onlyOn: ['desktop', 'web'], reason: 'Desktop and Web have a workspace dashboard in the sidebar.' },
+  'opens the dashboard and resumes the same conversation',
+  { onlyOn: ['desktop', 'web'], reason: 'Desktop and Web have a dashboard in the sidebar.' },
   async ({ product, model, workspace }) => {
     const prompt = 'Acknowledge this workspace.';
     model.script(say('Workspace ready.'), say('Welcome back.'));

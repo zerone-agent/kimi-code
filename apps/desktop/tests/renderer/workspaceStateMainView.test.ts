@@ -208,7 +208,7 @@ describe('mainView ↔ URL binding (session admin page)', () => {
     expect(rawState.mainView).toBe('dashboard');
     expect(rawState.activeSessionId).toBeUndefined();
     ws.openDashboard('other', 'card');
-    expect(win.path()).toBe('/workspaces/other/dashboard/cards/card?rc=1&from=test');
+    expect(win.path()).toBe('/devices/device-a/dashboard/workspaces/other/cards/card?rc=1&from=test');
     win.land(initialPath);
     ws.onSessionRoutePopState();
     expect(rawState.mainView).toBe('dashboard');
@@ -224,12 +224,37 @@ describe('mainView ↔ URL binding (session admin page)', () => {
     const selected = ws.selectSession('late');
     win.land('/sessions/late');
     ws.onSessionRoutePopState();
-    ws.openDashboard('explicit');
+    ws.openDashboard();
     finish(session);
     await selected;
     expect(rawState.mainView).toBe('dashboard');
     expect(rawState.activeSessionId).toBeUndefined();
-    expect(win.path()).toBe('/workspaces/explicit/dashboard');
+    expect(win.path()).toBe('/dashboard');
+  });
+
+  it('opens the overview without any projects and restores it as a deep link', async () => {
+    const { rawState, win, ws } = createState();
+    workspacesStore().applyWorkspaceList([], Date.now());
+    ws.openDashboard();
+    expect(win.path()).toBe('/dashboard');
+    expect(rawState.mainView).toBe('dashboard');
+    expect(rawState).toHaveProperty('dashboardTarget', { kind: 'overview' });
+    const deepLink = createState({ initialPath: '/dashboard' });
+    await deepLink.ws.load();
+    expect(deepLink.rawState.mainView).toBe('dashboard');
+    expect(deepLink.rawState).toHaveProperty('dashboardTarget', { kind: 'overview' });
+  });
+
+  it('preserves the same-origin relay prefix through detail, overview and chat navigation', async () => {
+    const prefix = '/relay/devices/a';
+    setKimiClientDeps({ t: key => key, routeBase: () => new URL(`https://example.test${prefix}/`) });
+    const { win, ws } = createState({ initialPath: `${prefix}/sessions/s1?rc=1`, sessions: [pooledSession('s1')] });
+    ws.openDashboard('other', 'card');
+    expect(win.path()).toBe(`${prefix}/dashboard/workspaces/other/cards/card?rc=1`);
+    ws.openDashboard();
+    expect(win.path()).toBe(`${prefix}/dashboard?rc=1`);
+    await ws.selectSession('s1');
+    expect(win.path()).toBe(`${prefix}/sessions/s1?rc=1`);
   });
 
   it.each([
@@ -248,8 +273,10 @@ describe('mainView ↔ URL binding (session admin page)', () => {
     const store = workspacesStore();
     store.applyWorkspaceList(['A', 'B', 'C'].map(key => ({ id: key, root: '/repo/' + key, name: 'Project ' + key, kind: 'managed', sessionCount: 0, additionalDirs: [] })), Date.now());
     store.selectWorkspace('A');
-    ws.openDashboard('B');
-    expect(store.visibleWorkspace?.id).toBe('B');
+    ws.openDashboard('B', 'quote');
+    expect(store.visibleWorkspace?.id).toBe('A');
+    ws.openDashboard();
+    expect(store.visibleWorkspace?.id).toBe('A');
     win.land('/sessions/' + id);
     ws.onSessionRoutePopState();
     expect(rawState.mainView).toBe('chat');
@@ -269,7 +296,7 @@ describe('mainView ↔ URL binding (session admin page)', () => {
     ws.openDashboard('other', 'card');
     expect(rawState.mainView).toBe('dashboard');
     expect(rawState.activeSessionId).toBe('old');
-    expect(window.location.pathname).toBe('/workspaces/other/dashboard/cards/card');
+    expect(window.location.pathname).toBe('/dashboard/workspaces/other/cards/card');
   });
 
   it('openSessionAdmin flips the main view and pushes /admin/sessions; idempotent', () => {

@@ -3,7 +3,7 @@ import { v4 as uuid } from 'uuid';
 import { onScopeDispose, ref, shallowRef, watch, type Ref } from 'vue';
 import type { AppMarketArtifactKind, AppMarketCard, KimiWebApi } from '@moonshot-ai/app-core/api';
 
-type MarketApi = Pick<KimiWebApi, 'listMarketCards' | 'getMarketCard' | 'refreshMarketCard' | 'getMarketCardRun' | 'readMarketCardArtifact'>;
+export type MarketApi = Pick<KimiWebApi, 'listMarketCards' | 'getMarketCard' | 'refreshMarketCard' | 'getMarketCardRun' | 'readMarketCardArtifact'>;
 
 type WorkspaceRef = Readonly<Ref<string | null | undefined>>;
 
@@ -58,7 +58,7 @@ export function useMarketCards(...args: [workspaceId: WorkspaceRef] | [api: Mark
     if (refresh) refreshing.value.add(cardId);
     try {
       const card = refresh
-        ? (await api.refreshMarketCard(workspace, cardId, { idempotencyKey: uuid() })).card
+        ? (await api.refreshMarketCard(workspace, cardId, { idempotencyKey: uuid() }, { signal })).card
         : await api.getMarketCard(workspace, cardId, { signal });
       if (signal.aborted || cardVersions.get(cardId) !== version || (!refresh && version < lastListApplied)) return;
       completedVersions.set(cardId, refresh ? ++sequence : version);

@@ -34,23 +34,34 @@ export function sessionLink(sessionId: string): string {
   return `${SESSION_LINK_PREFIX}${encodeURIComponent(sessionId)}`;
 }
 
-export interface DashboardTarget {
-  workspaceId: string;
-  cardId?: string;
-}
+const DASHBOARD_PATH = '/dashboard';
+
+export type DashboardTarget =
+  | { kind: 'overview' }
+  | { kind: 'detail'; workspaceId: string; cardId: string };
 
 export function dashboardUrl(target: DashboardTarget): string {
-  const base = `/workspaces/${encodeURIComponent(target.workspaceId)}/dashboard`;
-  return target.cardId === undefined ? base : `${base}/cards/${encodeURIComponent(target.cardId)}`;
+  if (target.kind === 'overview') return DASHBOARD_PATH;
+  return `${DASHBOARD_PATH}/workspaces/${encodeURIComponent(target.workspaceId)}/cards/${encodeURIComponent(target.cardId)}`;
 }
 
 export function readDashboardTargetFromLocation(loc: Pick<Location, 'pathname'>): DashboardTarget | null | undefined {
-  const [, prefix, workspace, dashboard, cards, card, ...extra] = loc.pathname.split('/');
-  if (prefix !== 'workspaces' || dashboard !== 'dashboard') return undefined;
-  if (!workspace || extra.length || (cards !== undefined && (cards !== 'cards' || !card))) return null;
+  const { pathname } = loc;
+  if (pathname === DASHBOARD_PATH) return { kind: 'overview' };
+  const modern = pathname.startsWith(`${DASHBOARD_PATH}/`);
+  const legacy = /^\/workspaces\/[^/]*\/dashboard(?:\/|$)/.test(pathname);
+  if (!modern && !legacy) return undefined;
+  const match = modern
+    ? /^\/dashboard\/workspaces\/([^/]+)\/cards\/([^/]+)$/.exec(pathname)
+    : /^\/workspaces\/([^/]+)\/dashboard(?:\/cards\/([^/]+))?$/.exec(pathname);
+  const workspace = match?.[1];
+  if (!workspace) return null;
+  const card = match?.[2];
   try {
     const workspaceId = decodeURIComponent(workspace);
-    return card === undefined ? { workspaceId } : { workspaceId, cardId: decodeURIComponent(card) };
+    return card === undefined
+      ? { kind: 'overview' }
+      : { kind: 'detail', workspaceId, cardId: decodeURIComponent(card) };
   } catch {
     return null;
   }

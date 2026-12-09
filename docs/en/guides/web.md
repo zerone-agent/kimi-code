@@ -103,9 +103,21 @@ HTML content embedded in DOCX files is not displayed in the preview. Download th
 
 DOCX, XLSX, PPTX, and image previews have a 10 MiB limit (10,485,760 bytes). Above that limit, download the original or open it in the default app. This new limit does not apply to PDF, audio, or video. CSV files can switch between table and source views; file links with line numbers open the source at the original file line. For CSV files larger than 10 MiB, only the first 10 MiB of source is shown with a truncation notice. Downloads still contain the complete file.
 
-## Workspace dashboard {#workspace-dashboard}
+## Dashboard {#workspace-dashboard}
 
-Open **Dashboard** in a workspace to find its saved market cards in the desktop app or browser. Cards belong to the workspace and remain available after you close the original chat. Select a card to see its closing price, trade date, and source.
+Open **Dashboard** from the sidebar to see saved market cards from all visible projects in the desktop app or browser. On a narrow screen, open it from the switcher at the top of the page. Each card shows its project and remains available after you close the original chat. Select a card to see its closing price, trade date, and source.
+
+While chatting, open **Dashboard** from the right panel launcher or its **+** menu to see only the current project's market cards. Card details, refresh actions, and price evidence open beside the chat.
+
+Before creating a card, install and enable the [Kimi Datasource plugin](../customization/plugins.md) and sign in within the environment you are using. Currently, cards support normally listed Nasdaq ordinary shares, with prices from `stock_finance_data`. In a project chat, specify the security code, exact date, and adjustment, and explicitly ask to save a market card. For example:
+
+```
+Get the unadjusted daily closing price of Apple AAPL.O for 2026-12-07 and save it as a market card titled "Apple closing price".
+```
+
+After creating a card, say "Refresh the market card we just saved" in the same chat. When the agent saves a card or accepts its refresh, a market-card artifact appears below the reply. Select **Open in side panel** to view that card beside the chat. Repeated operations on the same card within one reply produce a single artifact. The artifact confirms the save or accepted refresh; check the card's status to see whether a new quote is ready.
+
+**Refresh** queries the current date in the exchange's time zone; it does not fall back to the latest trading day. Current-day unadjusted quotes are checked against Yahoo Finance's regular trading session and closing price. If the session has not closed, verification is unavailable, or prices disagree, the successful value is not replaced. Historical dates support unadjusted, forward-adjusted, and backward-adjusted prices; current-day adjusted prices are not yet supported. A closing price is the source's published daily close and may be revised later.
 
 Open **Price evidence** for the query behind the displayed price, or **Linked table** to preview the CSV from that same query. **Latest attempt** shows the requested date and status of the most recent query. If a query returns no data, fails validation, fails to complete, or is interrupted, the card keeps the last successful price, trade date, and linked table. A card with no successful result shows **No data** and offers the latest attempt when available.
 

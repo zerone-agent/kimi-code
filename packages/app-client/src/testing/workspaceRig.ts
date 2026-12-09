@@ -4,8 +4,7 @@ import type { ActivityState } from '@moonshot-ai/app-core/client/types';
 import { t } from '../client/deps';
 import { getDraftPromotion } from '../client/draftPromotion';
 import { createWorkspaceBoot } from '../client/boot';
-import { createSessionRoute } from '../client/sessionRoute';
-import { createSessionSelection } from '../client/sessionSelection';
+import { createSessionNavigation } from '../client/sessionNavigation';
 import { createSessionActions } from '../client/sessionActions';
 import { usePromptPipeline } from '../client/usePromptPipeline';
 import type { ExtendedState } from '../client/types';
@@ -58,27 +57,7 @@ export interface WorkspaceRigDeps {
 }
 
 export function createWorkspaceRig(rawState: ExtendedState, deps: WorkspaceRigDeps) {
-  const sessionSelection = createSessionSelection({
-    modelProvider: deps.modelProvider,
-    hasLoadedMessages: deps.hasLoadedMessages,
-    whenMainConversationLoaded: deps.whenMainConversationLoaded,
-    markSessionStatusSettled: deps.markSessionStatusSettled,
-    appendSession: deps.appendSession,
-    setActiveSessionId: deps.setActiveSessionId,
-    writeSessionUrl: (sessionId, mode) => sessionRoute.writeSessionUrl(sessionId, mode),
-    setMainView: (view) => {
-      rawState.mainView = view;
-    },
-    setSessionLoading: (loading) => {
-      rawState.sessionLoading = loading;
-    },
-  });
-  const sessionRoute = createSessionRoute(rawState, {
-    invalidateNavigation: sessionSelection.invalidateNavigation,
-    selectSession: sessionSelection.selectSession,
-    fetchSessionIntoList: sessionSelection.fetchSessionIntoList,
-    setActiveSessionId: deps.setActiveSessionId,
-  });
+  const { sessionSelection, sessionRoute } = createSessionNavigation(rawState, deps);
   const promptPipeline = usePromptPipeline(rawState, {
     sideChat: deps.sideChat,
     modelProvider: deps.modelProvider,

@@ -2,4 +2,4 @@
 'kimi-code-app': minor
 ---
 
-Open Dashboard in a workspace to view saved market cards, their price evidence, and the latest query status.
+Create and refresh traceable Nasdaq market cards from chat, with an all-project dashboard and project cards beside the conversation.

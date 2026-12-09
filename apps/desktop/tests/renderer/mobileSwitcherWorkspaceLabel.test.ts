@@ -58,18 +58,18 @@ afterEach(() => {
 });
 
 describe('desktop mobile switcher workspace label', () => {
-  it('opens the explicit dashboard and dismisses the switcher', () => {
+  it('opens the global dashboard with no selected project and dismisses the switcher', () => {
     const openDashboard = vi.fn();
     const dismiss = vi.fn();
     app = createApp({ render: () => h(MobileSwitcherSheet, {
-      modelValue: true, groups: [], activeWorkspaceId: 'target', activeId: 'previous', flatSessions: [], pinnedSessions: [],
+      modelValue: true, groups: [], activeWorkspaceId: null, activeId: 'previous', flatSessions: [], pinnedSessions: [],
       onOpenDashboard: openDashboard, 'onUpdate:modelValue': dismiss,
     }) });
     app.use(createKimiI18n({ locale: 'en' }));
     app.mount(host);
     const button = [...host.querySelectorAll('button')].find(item => item.textContent?.trim() === 'Dashboard');
     button!.click();
-    expect(openDashboard).toHaveBeenCalledWith('target');
+    expect(openDashboard).toHaveBeenCalledWith();
     expect(dismiss).toHaveBeenCalledWith(false);
   });
 

@@ -292,3 +292,42 @@ describe('diff panel adapter workspace roots', () => {
     expect(panel.openFilePreview).toHaveBeenCalledExactlyOnceWith({ path: '/b/src/a.ts' });
   });
 });
+
+
+it('binds the dashboard to the current project as conversations change', () => {
+  const { ctx } = makeCtx();
+  const dashboard: PanelTab = { id: 'dashboard-1', type: 'dashboard', title: 'Dashboard' };
+  expect(panelTabProps(dashboard, ctx)).toEqual({ project: { workspaceId: 'wm_1' }, onSelectCard: expect.any(Function) });
+  openSession('s2');
+  expect(panelTabProps(dashboard, ctx)).toEqual({ project: { workspaceId: 'wm_2' }, onSelectCard: expect.any(Function) });
+  ctx.client.activeWorkspaceId = ref(null);
+  expect(panelTabProps(dashboard, ctx)).toEqual({ project: { workspaceId: null }, onSelectCard: expect.any(Function) });
+});
+
+
+it('uses only a matching project card target and writes project selections back to the same tab', () => {
+  const { ctx, panel } = makeCtx();
+  const dashboard: PanelTab = { id: 'dashboard-1', type: 'dashboard', title: 'Dashboard', payload: { workspaceId: 'wm_1', cardId: 'card-one' } };
+  const bindings = panelTabProps(dashboard, ctx) as { project: { workspaceId: string; cardId?: string }; onSelectCard: (cardId?: string) => void };
+  expect(bindings.project).toEqual({ workspaceId: 'wm_1', cardId: 'card-one' });
+  bindings.onSelectCard('card-two');
+  expect(panel.updateTabPayload).toHaveBeenLastCalledWith('dashboard-1', { workspaceId: 'wm_1', cardId: 'card-two' });
+  bindings.onSelectCard();
+  expect(panel.updateTabPayload).toHaveBeenLastCalledWith('dashboard-1', { workspaceId: 'wm_1' });
+  panel.updateTabPayload.mockClear();
+  openSession('s2');
+  expect(panelTabProps(dashboard, ctx)?.project).toEqual({ workspaceId: 'wm_2' });
+  bindings.onSelectCard('old-card');
+  expect(panel.updateTabPayload).not.toHaveBeenCalled();
+});
+
+it.each([
+  { cardId: 'card-one' },
+  { workspaceId: 'wm_1', cardId: 42 },
+  { workspaceId: 'wm_1', cardId: '' },
+  { workspaceId: 'wm_2', cardId: 'card-one' },
+])('does not open an invalid or foreign dashboard target %j', payload => {
+  const { ctx } = makeCtx();
+  const dashboard: PanelTab = { id: 'dashboard-1', type: 'dashboard', title: 'Dashboard', payload };
+  expect(panelTabProps(dashboard, ctx)?.project).toEqual({ workspaceId: 'wm_1' });
+});

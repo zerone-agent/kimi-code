@@ -24,6 +24,7 @@ const AGENT_TOOLS = [
   'CronList',
   'CronDelete',
   'CreateMarketCard',
+  'RefreshMarketCard',
   'ReadMediaFile',
   'TodoList',
   'Skill',

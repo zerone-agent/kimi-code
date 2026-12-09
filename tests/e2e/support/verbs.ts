@@ -114,7 +114,7 @@ export const VERBS = {
   mention: { on: SURFACES, checksInterface: false },
   openDashboard: {
     on: ['desktop', 'web'],
-    absentBecause: { tui: 'The terminal UI has no workspace dashboard.', acp: 'ACP clients have no workspace dashboard action.' },
+    absentBecause: { tui: 'The terminal UI has no dashboard.', acp: 'ACP clients have no dashboard action.' },
     checksInterface: true,
   },
   openFile: { on: ['desktop', 'web'], absentBecause: NO_DOCUMENT_PREVIEW, checksInterface: false },

@@ -10,27 +10,28 @@ import {
   type DashboardTarget,
   type SessionUrlMode,
 } from '@moonshot-ai/app-core/lib';
-import { workspacesStore } from '../stores/workspaces';
 import { routeBase } from './deps';
 import type { ExtendedState } from './types';
 
-export function routeLocation(): Pick<Location, 'pathname'> {
+function routePrefix(): string {
   const { pathname, origin } = window.location;
   const base = routeBase();
   const prefix = base?.pathname.replace(/\/$/, '');
   if (base && base.origin === origin && prefix && (pathname === prefix || pathname.startsWith(prefix + '/'))) {
-    return { pathname: pathname.slice(prefix.length) || '/' };
+    return prefix;
   }
-  return { pathname: stripRcDevicePrefix(pathname) };
+  const stripped = stripRcDevicePrefix(pathname);
+  if (stripped === pathname) return '';
+  return pathname.endsWith(stripped) ? pathname.slice(0, -stripped.length) : pathname;
+}
+
+export function routeLocation(): Pick<Location, 'pathname'> {
+  return { pathname: window.location.pathname.slice(routePrefix().length) || '/' };
 }
 
 export function showDashboard(rawState: ExtendedState, target: DashboardTarget | null): void {
   rawState.dashboardTarget = target;
   rawState.mainView = 'dashboard';
-  const store = workspacesStore();
-  if (target && store.visibleWorkspaceIds.has(target.workspaceId) && store.storedActiveWorkspaceId !== target.workspaceId) {
-    store.selectWorkspace(target.workspaceId);
-  }
 }
 
 export interface SessionRouteDeps {
@@ -50,9 +51,11 @@ export function createSessionRoute(rawState: ExtendedState, deps: SessionRouteDe
     deps.invalidateNavigation();
   }
 
-  function openDashboard(workspaceId: string, cardId?: string): void {
+  function openDashboard(...args: [] | [workspaceId: string, cardId: string]): void {
     invalidateNavigation();
-    const target = { workspaceId, ...(cardId === undefined ? {} : { cardId }) };
+    const target: DashboardTarget = args.length === 0
+      ? { kind: 'overview' }
+      : { kind: 'detail', workspaceId: args[0], cardId: args[1] };
     showDashboard(rawState, target);
     writeUrl(dashboardUrl(target), 'push');
   }
@@ -61,7 +64,7 @@ export function createSessionRoute(rawState: ExtendedState, deps: SessionRouteDe
     if (mode === 'none') return;
     if (typeof window === 'undefined' || !window.history) return;
     if (routeLocation().pathname === target) return;
-    const carried = withRcQuery(target, window.location.search);
+    const carried = withRcQuery(routePrefix() + target, window.location.search);
     try {
       if (mode === 'push') window.history.pushState(null, '', carried);
       else window.history.replaceState(null, '', carried);

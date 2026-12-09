@@ -1781,11 +1781,11 @@ export class DaemonKimiWebApi implements KimiWebApi {
     }));
   }
 
-  async refreshMarketCard(workspaceId: string, cardId: string, input: { idempotencyKey: string }) {
-    const path = await this.marketCardsPath(workspaceId);
+  async refreshMarketCard(workspaceId: string, cardId: string, input: { idempotencyKey: string }, options?: ReadRequestOptions) {
+    const path = await this.marketCardsPath(workspaceId, options);
     return toAppMarketRunAccepted(await this.http.post<WireMarketRunAccepted>(`${path}/${encodeURIComponent(cardId)}:refresh`, {
       idempotency_key: input.idempotencyKey,
-    }));
+    }, options));
   }
 
   async getMarketCardRun(workspaceId: string, cardId: string, runId: string, options?: ReadRequestOptions) {

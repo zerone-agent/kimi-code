@@ -214,14 +214,13 @@ provide(SubagentEffortKey, (effort: string | undefined): string | undefined =>
 const { confirm, confirmWithCheckbox, isConfirmOpen, settle: settleConfirm, busy: confirmBusy } = useConfirmDialog();
 
 const workspaces = workspacesStore();
-const dashboardWorkspace = computed(() => workspaces.workspaceById.get(client.dashboardTarget.value?.workspaceId ?? '') ?? null);
 const showChatPanels = computed(() => client.mainView.value !== 'dashboard');
 provide(OpenMarketCardKey, (workspaceId, cardId) => {
-  if (!workspaces.visibleWorkspaceIds.has(workspaceId)) {
+  if (!workspaces.visibleWorkspaceIds.has(workspaceId) || client.activeWorkspaceId.value !== workspaceId) {
     client.notify({ severity: 'warning', title: t('workspace.market.unavailable') });
     return;
   }
-  client.openDashboard(workspaceId, cardId);
+  panel.openTab('dashboard', { workspaceId, cardId });
 });
 const { visibleWorkspace, activeWorkspaceId } = storeToRefs(workspaces);
 const { browseFs, searchFs, getFsHome, mkdirFs, fetchWorkspaceProjectConfigDirs } = useDeviceFs();
@@ -611,7 +610,7 @@ function runShortcutAction(id: AppActionId, source: 'shortcut' | 'menu' | 'butto
     case 'closeSessionView':
       if (!showChatPanels.value) {
         const target = client.dashboardTarget.value;
-        if (target?.cardId) client.openDashboard(target.workspaceId);
+        if (target?.kind === 'detail') client.openDashboard();
         else if (client.activeSessionId.value) void client.selectSession(client.activeSessionId.value);
         else handleCreateSession();
         break;
@@ -714,11 +713,13 @@ function selectAllFromMenu(): void {
     return;
   }
   if (anyOverlayOpen.value) {
-    selectContentsOf(document.body);
+    const evidence = document.querySelector('.market-card-evidence-dialog');
+    const region = evidence?.querySelector('[data-panel-content]') ?? evidence ?? document.body;
+    if (region instanceof HTMLElement) selectContentsOf(region);
     return;
   }
   if (!showChatPanels.value) {
-    const region = document.querySelector('.dashboard-main dialog[open] [data-panel-content]') ?? document.querySelector('.dashboard-main dialog[open]') ?? document.querySelector('.dashboard-main');
+    const region = document.querySelector('.dashboard-main');
     if (region instanceof HTMLElement) selectContentsOf(region);
     return;
   }
@@ -1090,6 +1091,7 @@ const canOpenBrowserTab = computed(() => canUseNativeBrowser() && !isMobile.valu
 const sessionInfoAvailableTabs = computed(() => panelLauncherItems({
   diff: Boolean(client.activeSessionId.value),
   files: Boolean(client.activeWorkspaceId.value),
+  dashboard: Boolean(client.activeWorkspaceId.value),
   browser: canOpenBrowserTab.value,
   term: canOpenTermTab.value,
   btw: Boolean(client.activeSessionId.value),
@@ -2561,8 +2563,9 @@ function openPr(url: string): void {
     <!-- Mobile navigation: slim top bar (switcher + settings sheets). -->
     <MobileTopBar
       v-else
-      :workspace="showChatPanels ? visibleWorkspace : dashboardWorkspace"
-      :session-title="showChatPanels ? sessionViews.activeSessionTitle : t('workspace.market.dashboard')"
+      :workspace="showChatPanels ? visibleWorkspace : null"
+      :label="showChatPanels ? '' : t('workspace.market.dashboard')"
+      :session-title="showChatPanels ? sessionViews.activeSessionTitle : ''"
       :status="showChatPanels ? activeDisplayStatus : 'idle'"
       @open-switcher="showMobileSwitcher = true"
       @open-settings="runShortcutAction('openSettings', 'button')"
@@ -2609,7 +2612,7 @@ function openPr(url: string): void {
 
     <!-- Session admin page (/admin/sessions): a full-pane main view switched
          with ConversationPane via v-show so the chat keeps its state. -->
-    <WorkspaceDashboardView v-if="mainView === 'dashboard' || client.dashboardTarget.value" />
+    <WorkspaceDashboardView v-if="mainView === 'dashboard' || client.dashboardTarget.value" :mobile="isMobile" />
     <SessionAdminView
       v-show="mainView === 'sessionAdmin'"
       :batch-running="sessionAdminBatchRunning"
@@ -2868,7 +2871,7 @@ function openPr(url: string): void {
       :flat-has-more="flatSessionsHasMore"
       :flat-loading-more="flatSessionsLoadingMore"
       @open-dashboard="client.openDashboard"
-      :active-workspace-id="showChatPanels ? activeWorkspaceId : client.dashboardTarget.value?.workspaceId ?? null"
+      :active-workspace-id="showChatPanels ? activeWorkspaceId : null"
       :active-id="showChatPanels ? activeSessionId : ''"
       :attention-by-session="attentionBySession"
       :attention-by-workspace="attentionByWorkspace"
@@ -3105,7 +3108,8 @@ function openPr(url: string): void {
   from { opacity: 0; }
 }
 
-.app.mobile > .dashboard-main { grid-column: 1; grid-row: 2; padding-top: 0; }
+.app:not(.mobile) > .dashboard-main { grid-column: 3; grid-row: 1; }
+.app.mobile > .dashboard-main { grid-column: 1; grid-row: 2; }
 .app.sidebar-collapsed:not(.mobile) > .dashboard-main { padding-top: var(--panel-head-h, 48px); }
 .app.mobile {
   grid-template-columns: 1fr;

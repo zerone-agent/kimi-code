@@ -817,12 +817,11 @@ export class RendererSurface implements DriverActionsOn<'desktop' | 'web'> {
 
   async openDashboard(expected?: 'empty' | 'populated'): Promise<void> {
     const entry = this.sidebar().getByRole('button', { name: 'Dashboard', exact: true });
-    await this.press('openDashboard()', 'the workspace dashboard', entry);
+    await this.press('openDashboard()', 'the dashboard', entry);
     const board = this.page.getByRole('main').filter({ has: this.page.getByRole('heading', { name: 'Dashboard', exact: true }) });
-    const workspace = board.locator('header').getByText(this.workspaceName(), { exact: true });
     const empty = board.getByText('No market cards yet. Ask in chat to save a quote as a market card.', { exact: true });
-    const state = await this.wait('the workspace dashboard to show its cards or empty state', async () => {
-      if (!(await workspace.isVisible())) return undefined;
+    const state = await this.wait('the dashboard to show its cards or empty state', async () => {
+      if (!(await board.isVisible())) return undefined;
       if (await empty.isVisible()) return 'empty';
       return (await board.getByRole('article').first().isVisible()) ? 'populated' : undefined;
     });

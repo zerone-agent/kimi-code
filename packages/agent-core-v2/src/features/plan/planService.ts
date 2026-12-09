@@ -147,11 +147,11 @@ export class AgentPlanService extends Service implements IAgentPlanService {
       });
     }
 
-    if (toolName === 'CreateMarketCard') {
+    if (toolName === 'CreateMarketCard' || toolName === 'RefreshMarketCard') {
       return legacyStartingDecision(context, {
         veto: denyToolExecution(
           this.toolApproval.formatDenyMessage(
-            'CreateMarketCard is not available in plan mode because it saves a card to the workspace. Call ExitPlanMode first.',
+            `${toolName} is not available in plan mode because it saves card data to the workspace. Call ExitPlanMode first.`,
           ),
         ),
       });

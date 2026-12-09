@@ -11,7 +11,7 @@ import { IPluginService } from '#/app/plugin/plugin';
 import { IProjectInstanceManager } from '#/project/projectInstance/projectInstanceManager';
 import { logSeed, resolveLoggingConfig } from '#/_base/log/logConfig';
 import { stubClientIdentity } from '../bootstrap/stubs';
-import { captureMarketOutput, inspectDatasourceResponse, KimiDatasourceConnection } from '#/app/marketCards/kimiDatasource';
+import { captureMarketOutput, inspectDatasourceResponse, KimiDatasourceConnection, type DatasourceToolLease } from '#/app/marketCards/kimiDatasource';
 
 vi.mock('node:fs/promises', async (original) => {
   const fs = await original<typeof import('node:fs/promises')>();
@@ -52,6 +52,19 @@ it.each([
       responseText: expect.not.stringContaining('private'),
     },
   }));
+});
+
+it.each([
+  { isError: true, text: 'Tool API returned an error: EMPTY_DATA - Response data is empty', code: 'EMPTY_DATA' },
+  { isError: true, text: 'Tool API returned an error: EMPTY_DATA - Response data is empty\n\n[kimi-datasource] request-id: example-request · tool-call-id: example-call', code: 'EMPTY_DATA' },
+  { isError: true, text: 'Connection failed with EMPTY_DATA in provider diagnostics', code: undefined },
+  { isError: true, text: 'Tool API returned an error: EMPTY_DATA - Response data is empty\nOther failure details', code: undefined },
+])('recognizes only the verified provider empty response envelope %#', ({ isError, text, code }) => {
+  expect(() => inspectDatasourceResponse({ isError, content: [{ type: 'text', text }] })).toThrow(expect.objectContaining({ code }));
+});
+
+it('does not turn an ordinary response containing EMPTY_DATA into an empty failure', () => {
+  expect(inspectDatasourceResponse({ isError: false, content: [{ type: 'text', text: 'Tool API returned an error: EMPTY_DATA - Response data is empty' }] }).text).toContain('EMPTY_DATA');
 });
 
 async function setupPlugin() {
@@ -204,4 +217,50 @@ it.each(['policy reload', 'winner change'])('rejects an old tool response after 
     mcp.dispose();
     lease.dispose();
   }
+});
+
+it.each(['disable and re-enable', 'reload', 'winner change'] as const)('keeps post-query verification within the original authorization after %s', async (change) => {
+  const { tool, server, app, root, plugins, project, trust, connection } = await setupPlugin();
+  await trust.trust();
+  await plugins.installPlugin({ source: root });
+  const entered = deferred<DatasourceToolLease>();
+  const gate = deferred();
+  const result = connection.withTool(project.id, tool, new AbortController().signal, async (lease) => {
+    await lease.call({});
+    entered.resolve(lease);
+    await gate.promise;
+    return 'verified';
+  });
+  const completion = result.then((value) => ({ value }), (error: unknown) => ({ error }));
+  const lease = await entered.promise;
+  try {
+    if (change === 'disable and re-enable') {
+      await plugins.setPluginEnabled({ id: 'kimi-datasource', enabled: false });
+      await plugins.setPluginEnabled({ id: 'kimi-datasource', enabled: true });
+    } else if (change === 'reload') {
+      await plugins.reloadPlugins();
+    } else {
+      await app.accessor.get(IMcpConfigStore).add({ name: 'plugin-kimi-datasource:data', transport: 'http', url: server.url });
+    }
+    gate.resolve();
+    expect(await completion).toMatchObject({ error: expect.objectContaining({ message: 'Kimi Datasource configuration changed' }) });
+    expect(lease.signal.aborted).toBe(true);
+    await expect(lease.call({})).rejects.toThrow('Kimi Datasource configuration changed');
+    expect(server.requests.filter((request) => request.rpcMethods.includes('tools/call'))).toHaveLength(1);
+  } finally {
+    gate.resolve();
+    await completion;
+  }
+});
+
+it('does not allow a retained tool lease to outlive its authorized operation', async () => {
+  const { tool, server, root, plugins, project, trust, connection } = await setupPlugin();
+  await trust.trust();
+  await plugins.installPlugin({ source: root });
+  const lease = await connection.withTool(project.id, tool, new AbortController().signal, async (active) => {
+    await active.call({});
+    return active;
+  });
+  await expect(lease.call({})).rejects.toThrow(/lease ended/u);
+  expect(server.requests.filter((request) => request.rpcMethods.includes('tools/call'))).toHaveLength(1);
 });

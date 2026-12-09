@@ -4,12 +4,12 @@ import { expect, selfTest } from '../support/scenario';
 
 selfTest('openDashboard', {
   positive: {
-    'opens the workspace dashboard from the sidebar': {
+    'opens the dashboard from the sidebar': {
       run: async ({ product, model }) => {
         model.script(say('Ready.'));
         await product.send('Open the workspace.');
         await product.waitIdle();
-        await product.openDashboard();
+        await product.openDashboard('empty');
         await product.openSession('Open the workspace.');
       },
     },

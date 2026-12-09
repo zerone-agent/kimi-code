@@ -11,6 +11,7 @@ import { DEFAULT_AGENT_PROFILE_NAME } from '#/app/agentProfileCatalog/agentProfi
 import type { MarketSecurityBinding } from '#/app/marketCards/marketCard';
 import { IMarketCardService, IMarketDataSource, type MarketDataSource } from '#/app/marketCards/marketCardService';
 import { IProjectService } from '#/app/project/project';
+import { IHostClock } from '#/os/interface/hostClock';
 import { IProjectTrustStore } from '#/project/projectTrust/projectTrustStore';
 import { ISessionContext, makeSessionContext } from '#/session/sessionContext/sessionContext';
 import { appServices, homeDirServices, MOCK_PROVIDER, sessionService, testkitAgentFixtures, type TestkitAgentFixtures } from '../../harness';
@@ -85,6 +86,98 @@ const test = base.extend<TestkitAgentFixtures & { home: TestHome }>({
 const toolName = 'CreateMarketCard';
 const toolCallId = 'call_market_card';
 const prompt = { input: [{ type: 'text' as const, text: 'Save my market card.' }] };
+
+test('refreshes the saved card through an approved conversation tool and replays its artifact reference', async ({ agent, model }) => {
+  const workspaceId = agent.get(ISessionContext).workspaceId;
+  const service = agent.get(IMarketCardService);
+  const saved = await service.create(workspaceId, {
+    securityCode: input.security_code,
+    requestedDate: input.requested_date,
+    adjustment: input.adjustment,
+    title: input.title,
+    sourceSessionId: sessionId,
+    idempotencyKey: 'before-refresh',
+  });
+  await vi.waitFor(async () => {
+    expect((await service.get(workspaceId, saved.card.cardId)).lastSuccess?.runId).toBe(saved.runId);
+  });
+  vi.spyOn(agent.get(IHostClock), 'now').mockReturnValue(new Date('2026-12-08T17:00:00Z'));
+  await agent.rpc.setPermission({ mode: 'manual' });
+  model.script(reply(call('RefreshMarketCard', { card_id: saved.card.cardId }, { id: 'refresh_market_card' })), say('Refresh started.'));
+  await agent.rpc.prompt({ input: [{ type: 'text', text: 'Refresh my saved market card.' }] });
+  const approval = await agent.takeApprovalRequest();
+  expect(model.requests('main')[0]?.view.tools.map(({ name }) => name)).toContain('RefreshMarketCard');
+  expect(approval.events).toContainEqual(expect.objectContaining({
+    event: 'permission.approval.requested',
+    args: expect.objectContaining({ toolName: 'RefreshMarketCard' }),
+  }));
+  expect((await service.get(workspaceId, saved.card.cardId)).lastAttempt?.runId).toBe(saved.runId);
+  approval.respond({ decision: 'approved', selectedLabel: 'approve' });
+  await agent.untilTurnEnd();
+  const refreshed = await service.get(workspaceId, saved.card.cardId);
+  expect(refreshed.identity).toEqual(saved.card.identity);
+  expect(refreshed.lastAttempt?.requestedDate).toBe('2026-12-09');
+  expect(refreshed.lastAttempt?.runId).not.toBe(saved.runId);
+  const reference = JSON.stringify({
+    schema_version: 1,
+    kind: 'market_card',
+    workspace_id: workspaceId,
+    card_id: saved.card.cardId,
+    run_id: refreshed.lastAttempt?.runId,
+    title: input.title,
+  });
+  expect(model.requests('main')[1]?.texts('tool')).toEqual([reference]);
+  await vi.waitFor(async () => {
+    expect((await service.get(workspaceId, saved.card.cardId)).lastSuccess?.runId).toBe(refreshed.lastAttempt?.runId);
+  });
+  const resumed = await agent.resumeFromWire();
+  try {
+    expect((await resumed.rpc.getContext({})).history).toContainEqual(expect.objectContaining({
+      role: 'tool',
+      toolCallId: 'refresh_market_card',
+      content: [{ type: 'text', text: reference }],
+    }));
+  } finally {
+    await resumed.dispose();
+  }
+  await expect(service.list(workspaceId)).resolves.toHaveLength(1);
+});
+
+for (const scenario of ['rejected', 'plan', 'injected workspace', 'unknown card'] as const) {
+  test(`does not publish a refresh artifact for ${scenario}`, async ({ agent, model }) => {
+    const workspaceId = agent.get(ISessionContext).workspaceId;
+    const service = agent.get(IMarketCardService);
+    const saved = await service.create(workspaceId, {
+      securityCode: input.security_code,
+      requestedDate: input.requested_date,
+      adjustment: input.adjustment,
+      idempotencyKey: 'before-invalid-refresh',
+    });
+    await vi.waitFor(async () => {
+      expect((await service.get(workspaceId, saved.card.cardId)).lastSuccess?.runId).toBe(saved.runId);
+    });
+    await agent.rpc.setPermission({ mode: scenario === 'rejected' ? 'manual' : 'yolo' });
+    if (scenario === 'plan') await agent.rpc.enterPlan({});
+    const args = {
+      card_id: scenario === 'unknown card' ? '00000000-0000-4000-8000-000000000001' : saved.card.cardId,
+      ...(scenario === 'injected workspace' ? { workspace_id: 'another-workspace' } : {}),
+    };
+    model.script(reply(call('RefreshMarketCard', args, { invalid: scenario === 'injected workspace' })), say('Could not refresh.'));
+    await agent.rpc.prompt({ input: [{ type: 'text', text: 'Refresh the card.' }] });
+    if (scenario === 'rejected') await agent.untilApproval(false);
+    await agent.untilTurnEnd();
+    const result = model.requests('main')[1]?.texts('tool').join('\n');
+    expect(result).toContain({
+      rejected: 'rejected',
+      plan: 'ExitPlanMode',
+      'injected workspace': 'Invalid',
+      'unknown card': 'could not be refreshed',
+    }[scenario]);
+    expect(result).not.toContain('"kind":"market_card"');
+    expect((await service.get(workspaceId, saved.card.cardId)).lastAttempt?.runId).toBe(saved.runId);
+    await expect(service.list(workspaceId)).resolves.toHaveLength(1);
+  });
+}
 
 test('asks before saving a market card and retains the same reference when the session resumes', async ({ agent, model, home }) => {
   expect(agent.get(IAgentLoopService).getActiveToolNames()).toContain(toolName);

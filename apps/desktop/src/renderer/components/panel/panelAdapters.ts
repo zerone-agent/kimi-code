@@ -1,3 +1,4 @@
+import { parseDashboardTabPayload } from '@moonshot-ai/app-client/panel';
 import type { ComposerDocumentSnapshot } from '@moonshot-ai/app-composer/model';
 
 import type { Ref } from 'vue';
@@ -122,6 +123,17 @@ export function panelTabProps(tab: PanelTab, ctx: PanelAdapterCtx): Record<strin
   };
 
   switch (tab.type) {
+    case 'dashboard': {
+      const workspaceId = client.activeWorkspaceId.value;
+      const payload = parseDashboardTabPayload(tab.payload);
+      return {
+        project: { workspaceId, ...(payload?.workspaceId === workspaceId && payload.cardId ? { cardId: payload.cardId } : {}) },
+        onSelectCard: (cardId?: string) => {
+          if (!workspaceId || client.activeWorkspaceId.value !== workspaceId || !workspacesStore().visibleWorkspaceIds.has(workspaceId)) return;
+          panel.updateTabPayload(tab.id, { workspaceId, ...(cardId ? { cardId } : {}) });
+        },
+      };
+    }
     case 'files':
       return { openFile: ctx.openFile };
     case 'diff': {

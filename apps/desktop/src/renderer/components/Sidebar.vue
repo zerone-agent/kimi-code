@@ -78,7 +78,7 @@ withDefaults(
 const emit = defineEmits<{
   select: [selection: { sessionId: string; source: SessionCreatedSource }];
   create: [];
-  openDashboard: [workspaceId: string];
+  openDashboard: [];
   createInWorkspace: [workspaceId: string];
   addWorkspace: [];
   editWorkspace: [workspace: WorkspaceView];
@@ -100,7 +100,7 @@ const sessions = computed(() => sessionViews.sessionsForView);
 const pinnedSessions = computed(() => sessionViews.pinnedSessions);
 const pendingBySession = computed(() => sessionViews.pendingBySession);
 const unreadBySession = computed(() => sessionViews.unreadBySession);
-const activeWorkspaceId = computed(() => client.mainView.value === 'dashboard' ? client.dashboardTarget.value?.workspaceId : workspaces.activeWorkspaceId);
+const activeWorkspaceId = computed(() => client.mainView.value === 'dashboard' ? null : workspaces.activeWorkspaceId);
 const activeId = computed(() => client.mainView.value === 'dashboard' ? '' : sessionStore.activeSessionId ?? '');
 const flatSessions = client.flatSessions;
 const doneSessions = client.doneSessions;
@@ -414,11 +414,11 @@ function onLogoClick(): void {
           <span class="search-input">{{ t('sidebar.search') }}</span>
           <Kbd :keys="sessionSearchKeys" />
         </button>
+        <button class="dashboard-entry" type="button" :aria-current="client.mainView.value === 'dashboard' ? 'page' : undefined" @click="emit('openDashboard')">
+          <Icon name="folder-tree" />
+          <span>{{ t('workspace.market.dashboard') }}</span>
+        </button>
       </div>
-
-      <button class="dashboard-entry" type="button" :disabled="!activeWorkspaceId" :aria-current="client.mainView.value === 'dashboard' ? 'page' : undefined" @click="activeWorkspaceId && emit('openDashboard', activeWorkspaceId)">
-        <Icon name="folder-tree" size="sm" /> {{ t('workspace.market.dashboard') }}
-      </button>
 
       <!-- The 进行中 / 已完成 / 工作空间 tabs are the sidebar's top level when
            the 实验室 multi-tab toggle is on; the single-list form (toggle off)
@@ -518,8 +518,7 @@ function onLogoClick(): void {
 </template>
 
 <style scoped>
-.dashboard-entry { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--space-3); color: inherit; font: inherit; background: transparent; border: 0; cursor: pointer; }
-.dashboard-entry[aria-current="page"] { color: var(--color-accent); background: var(--color-surface); }
+.dashboard-entry[aria-current="page"] { background: var(--sb-hover); }
 
 .side {
   background: var(--color-sidebar-bg);
@@ -672,15 +671,19 @@ function onLogoClick(): void {
   padding-top: var(--space-2);
 }
 
-.btn-new-chat {
+.btn-new-chat,
+.dashboard-entry {
   grid-column: 1 / -1;
   padding: 8px calc(var(--sb-pad-x) - var(--sb-inset));
   border: none;
   border-radius: var(--radius-sm);
 }
-.btn-new-chat:hover { background: var(--sb-hover); }
-.btn-new-chat svg { flex: none; }
-.btn-new-chat span {
+.btn-new-chat:hover,
+.dashboard-entry:hover { background: var(--sb-hover); }
+.btn-new-chat svg,
+.dashboard-entry svg { flex: none; }
+.btn-new-chat span,
+.dashboard-entry span {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
