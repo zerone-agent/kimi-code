@@ -33,7 +33,7 @@ const resultRef = z.discriminatedUnion('kind', [
 
 const observed = z.object({
   executionId: z.string(), state: z.enum(['running', 'waiting_approval', 'waiting_result']),
-  startedAt: z.number().optional(), turnIds: z.array(z.string()).optional(),
+  failureKind: z.literal('permission').optional(), startedAt: z.number().optional(), turnIds: z.array(z.string()).optional(),
   toolCallIds: z.array(z.string()).optional(), resultRefs: z.array(resultRef).optional(),
 });
 

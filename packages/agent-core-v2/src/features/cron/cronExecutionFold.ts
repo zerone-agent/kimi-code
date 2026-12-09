@@ -66,6 +66,7 @@ export function foldCronExecution(state: CronExecutionModel, record: WireRecord)
         if (!execution || execution.finishedAt !== undefined || execution.state === 'cancelled') break;
         execution.state = observation.state;
         execution.startedAt ??= observation.startedAt;
+        if (observation.failureKind) execution.failureKind = observation.failureKind;
         execution.turnIds = [...new Set([...execution.turnIds, ...observation.turnIds ?? []])];
         execution.toolCallIds = [...new Set([...execution.toolCallIds, ...observation.toolCallIds ?? []])];
         for (const ref of observation.resultRefs ?? []) {

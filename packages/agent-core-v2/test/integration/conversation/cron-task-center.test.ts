@@ -11,7 +11,7 @@ import { CoreLoopEvent } from '#/agent/loop/coreLoopEvent';
 import { IEventBus } from '#/app/event/eventBus';
 import { CronExecutionFinished, CronExecutionHandingOff } from '#/features/cron/cronExecutionOps';
 import { IAgentCronService } from '#/features/cron/cronService';
-import { createTestAgent, InMemoryWireRecordPersistence, testkitAgentFixtures, type TestkitAgentFixtures } from '../../harness';
+import { createCommandRunner, execEnvServices, createTestAgent, InMemoryWireRecordPersistence, testkitAgentFixtures, type TestkitAgentFixtures } from '../../harness';
 
 const test = base.extend<TestkitAgentFixtures & { clockFile: string }>({
   ...testkitAgentFixtures(),
@@ -159,6 +159,7 @@ test('attributes the cron answer before later user and notification inputs are c
     const history = (await agent.get(IWireService).readRestoreChains()).journal;
     const prompt = history.find((record) => record.type === 'turn.prompt' && record['promptId'] === execution?.promptId);
     expect(execution?.turnIds).toEqual([String(prompt?.['turnId'])]);
+    expect(execution?.resultRefs).toContainEqual({ kind: 'session', turnId: String(prompt?.['turnId']) });
     expect(model.requests()[2]?.texts('user')).toEqual(['schedule one run', expect.stringContaining('run report')]);
     expect(model.requests()[3]?.texts('user').slice(-2)).toEqual(['ordinary user question', 'other notification']);
   } finally {
@@ -438,5 +439,56 @@ test('keeps a prompt-only cron turn uncertain when the next notification consume
     }
   } finally {
     subscription.dispose();
+  }
+});
+
+test('tracks the result notice of a detached process and leaves the idle session available', async ({ model }) => {
+  vi.stubEnv('KIMI_CODE_EXPERIMENTAL_WORKSPACE_TASK_CENTER', '1');
+  const exit = deferred<number>();
+  const runner = createCommandRunner('done');
+  const spawn = runner.spawn.bind(runner);
+  runner.spawn = async (...args) => {
+    const process = await spawn(...args);
+    if (!args[1]?.some((arg) => arg.includes('hold-cron-job'))) return process;
+    let exitCode: number | null = null;
+    return { ...process, get exitCode() { return exitCode; }, wait: async () => {
+      exitCode = await exit.promise;
+      return exitCode;
+    } };
+  };
+  const agent = createTestAgent({ model }, execEnvServices({ processRunner: runner }));
+  try {
+    agent.configure({});
+    await agent.restorePersisted();
+    await agent.rpc.setPermission({ mode: 'yolo' });
+    const cron = agent.get(IAgentCronService);
+    const first = cron.addTask({ cron: '0 0 * * *', prompt: 'Run a process.' });
+    const second = cron.addTask({ cron: '0 0 * * *', prompt: 'Other work.' });
+    model.script(call('Bash', { command: 'hold-cron-job', description: 'Wait', run_in_background: true }, { id: 'start-process' }), say('Started.'), say('Other done.'), say('Process done.'));
+    const run = await cron.requestRun(first.id, { idempotencyKey: 'start' });
+    const current = () => cron.getExecutionState().executions.get(run.executionId);
+    await vi.waitFor(() => expect(current()?.state).toBe('waiting_result'));
+    const other = await cron.requestRun(second.id, { idempotencyKey: 'second' });
+    await vi.waitFor(() => expect(cron.getExecutionState().executions.get(other.executionId)?.state).toBe('finished'));
+    expect(current()?.state).toBe('waiting_result');
+    exit.resolve(0);
+    await vi.waitFor(() => expect(current()?.state).toBe('finished'), { timeout: 4000 });
+    expect(current()?.resultRefs.filter((ref) => ref.kind === 'session')).toHaveLength(2);
+    expect(current()?.toolCallIds).toEqual(['start-process']);
+    const journal = (await agent.get(IWireService).readRestoreChains()).journal;
+    const cut = journal.findIndex((entry) => entry.type === CronExecutionFinished.type && entry['executionId'] === run.executionId);
+    expect(cut).toBeGreaterThan(0);
+    const restored = createTestAgent({ persistence: new InMemoryWireRecordPersistence(journal.slice(0, cut)) });
+    try {
+      await restored.restorePersisted();
+      expect(restored.get(IAgentCronService).getExecutionState().executions.get(run.executionId)).toMatchObject({
+        state: 'finished', resultRefs: current()?.resultRefs, turnIds: current()?.turnIds,
+      });
+    } finally {
+      await restored.dispose();
+    }
+  } finally {
+    exit.resolve(0);
+    await agent.dispose();
   }
 });

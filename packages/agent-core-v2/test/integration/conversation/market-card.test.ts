@@ -12,10 +12,14 @@ import { FileMarketCardStore } from '#/app/marketCards/fileMarketCardStore';
 import type { MarketSecurityBinding } from '#/app/marketCards/marketCard';
 import { IMarketCardService, IMarketDataSource, type MarketDataSource } from '#/app/marketCards/marketCardService';
 import { IProjectService } from '#/app/project/project';
+import { IAgentCronService } from '#/features/cron/cronService';
+import { PermissionApprovalRequested, PermissionApprovalResolved } from '#/agent/toolApproval/toolApprovalService';
+import { IEventBus } from '#/app/event/eventBus';
+import { IWireService } from '#/wire/wire';
 import { IHostClock } from '#/os/interface/hostClock';
 import { IProjectTrustStore } from '#/project/projectTrust/projectTrustStore';
 import { ISessionContext, makeSessionContext } from '#/session/sessionContext/sessionContext';
-import { appServices, homeDirServices, MOCK_PROVIDER, sessionService, testkitAgentFixtures, type TestkitAgentFixtures } from '../../harness';
+import { appServices, createTestAgent, homeDirServices, InMemoryWireRecordPersistence, MOCK_PROVIDER, sessionService, testkitAgentFixtures, type TestkitAgentFixtures } from '../../harness';
 
 const input = {
   security_code: 'EX',
@@ -402,3 +406,93 @@ for (const { scenario, args, expected, plan, reject } of [
     await expect(stat(join(home.workspace, '.kimi', 'market-cards'))).rejects.toMatchObject({ code: 'ENOENT' });
   });
 }
+
+test.for(['empty', 'success'] as const)('tracks a scheduled refresh through approval to the exact %s run', async (outcome, { agent, model }) => {
+  vi.stubEnv('KIMI_CODE_EXPERIMENTAL_WORKSPACE_TASK_CENTER', '1');
+  const workspaceId = agent.get(ISessionContext).workspaceId;
+  const market = agent.get(IMarketCardService);
+  const saved = await market.create(workspaceId, {
+    securityCode: input.security_code, requestedDate: input.requested_date, adjustment: input.adjustment,
+    idempotencyKey: 'initial-close',
+  });
+  await vi.waitUntil(async () => (await market.get(workspaceId, saved.card.cardId)).lastSuccess?.runId === saved.runId);
+  const release = deferred();
+  const query = source.query;
+  const read = vi.spyOn(source, 'query').mockImplementationOnce(async (...args) => {
+    await release.promise;
+    if (outcome === 'success') return query(...args);
+    return { candidates: [], rawCsv: Buffer.alloc(0), responseText: 'EMPTY_DATA', queryParameters: {} };
+  });
+  try {
+    const cron = agent.get(IAgentCronService);
+    const task = cron.addTask({ cron: '0 0 * * *', prompt: 'Refresh the card.', recurring: true });
+    await agent.rpc.setPermission({ mode: 'manual' });
+    model.script(call('RefreshMarketCard', { card_id: saved.card.cardId }), say('Success.'));
+    const requested = deferred<PermissionApprovalRequested>();
+    const watcher = agent.get(IEventBus).subscribe(PermissionApprovalRequested, (event) => requested.resolve(event));
+    const run = await cron.requestRun(task.id, { idempotencyKey: 'refresh' });
+    const current = () => cron.getExecutionState().executions.get(run.executionId);
+    const approval = await agent.takeApprovalRequest();
+    await vi.waitFor(() => expect(current()?.state).toBe('waiting_approval'));
+    const request = await requested.promise;
+    watcher.dispose();
+    const resolution = {
+      id: request.id, sessionId: request.sessionId, agentId: request.agentId,
+      turnId: request.turnId, toolCallId: request.toolCallId, toolName: request.toolName,
+      action: request.action, toolInput: request.toolInput, display: request.display, decision: 'rejected' as const,
+    };
+    const bus = agent.get(IEventBus);
+    expect(() => bus.publish(new PermissionApprovalResolved({ ...resolution, agentId: 'other' }))).toThrow('has no active lifecycle context');
+    for (const other of [{ sessionId: 'other' }, { turnId: request.turnId + 1 }, { toolCallId: 'other' }, { id: 'other' }]) {
+      bus.publish(new PermissionApprovalResolved({ ...resolution, ...other }));
+    }
+    await cron.tick();
+    expect(current()?.state).toBe('waiting_approval');
+    approval.respond({ decision: 'approved', selectedLabel: 'approve' });
+    await agent.untilTurnEnd();
+    await vi.waitFor(() => expect(current()?.state).toBe('waiting_result'));
+    const accepted = (await market.get(workspaceId, saved.card.cardId)).lastAttempt!;
+    expect(accepted.runId).not.toBe(saved.runId);
+    expect(current()?.resultRefs).toContainEqual({ kind: 'market', workspaceId, cardId: saved.card.cardId, runId: accepted.runId });
+    const journal = (await agent.get(IWireService).readRestoreChains()).journal;
+    release.resolve();
+    await vi.waitFor(() => expect(current()).toMatchObject(outcome === 'empty'
+      ? { state: 'failed', failureKind: 'other', error: 'EMPTY_DATA' }
+      : { state: 'finished' }), { timeout: 4000 });
+    expect((await market.get(workspaceId, saved.card.cardId)).lastSuccess?.runId).toBe(outcome === 'empty' ? saved.runId : accepted.runId);
+    expect(current()?.resultRefs.filter((ref) => ref.kind === 'market')).toHaveLength(1);
+    const restored = createTestAgent(
+      { persistence: new InMemoryWireRecordPersistence(outcome === 'empty' ? journal : journal.filter((record) =>
+        record.type !== 'cron.execution_observed' || record['state'] === 'waiting_approval')) },
+      sessionService(ISessionContext, agent.get(ISessionContext)),
+      appServices((reg) => reg.defineInstance(IMarketCardService, market)),
+    );
+    try {
+      vi.stubEnv('KIMI_CODE_EXPERIMENTAL_WORKSPACE_TASK_CENTER', '0');
+      await restored.restorePersisted();
+      const recovered = restored.get(IAgentCronService).getExecutionState().executions.get(run.executionId);
+      expect(recovered?.state).toBe(current()?.state);
+      expect(recovered?.resultRefs).toContainEqual({ kind: 'market', workspaceId, cardId: saved.card.cardId, runId: accepted.runId });
+    } finally {
+      await restored.dispose();
+    }
+  } finally {
+    release.resolve();
+    read.mockRestore();
+  }
+});
+
+test('records a rejected scheduled approval without trusting the subsequent model answer', async ({ agent, model }) => {
+  vi.stubEnv('KIMI_CODE_EXPERIMENTAL_WORKSPACE_TASK_CENTER', '1');
+  await agent.rpc.setPermission({ mode: 'manual' });
+  const cron = agent.get(IAgentCronService);
+  const task = cron.addTask({ cron: '0 0 * * *', prompt: 'Save the market card.' });
+  model.script(call('CreateMarketCard', input), say('Saved.'));
+  const run = await cron.requestRun(task.id, { idempotencyKey: 'create' });
+  await agent.untilApproval(false);
+  await agent.untilTurnEnd();
+  await vi.waitFor(() => expect(cron.getExecutionState().executions.get(run.executionId)).toMatchObject({
+    state: 'failed', failureKind: 'permission',
+  }));
+  expect(await agent.get(IMarketCardService).list(agent.get(ISessionContext).workspaceId)).toHaveLength(0);
+});
