@@ -201,3 +201,17 @@ describe('session cron wire persistence', () => {
     }
   });
 });
+
+it('reads executions while the flag is off', async () => {
+  const restored = await restoreCronRecords([
+    { type: 'cron.add', task: { id: 'task', cron: '* * * * *', prompt: 'hello', createdAt: 1 } },
+    { type: 'cron.execution_queued', executionId: 'execution', taskId: 'task', trigger: 'scheduled',
+      requestedAt: 2, scheduledAt: 2, promptId: 'prompt', idempotencyKey: 'occurrence' },
+    { type: 'cron.execution_handing_off', executionId: 'execution', handedOffAt: 3 },
+  ]);
+  try {
+    expect(restored.get(IAgentCronService).getExecutionState().executions.get('execution')?.state).toBe('needs_review');
+  } finally {
+    await restored.dispose();
+  }
+});

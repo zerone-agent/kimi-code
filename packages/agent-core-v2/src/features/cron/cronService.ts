@@ -31,6 +31,12 @@ import { IEventDispatcher } from '#/state/eventDispatcher';
 
 import { CronAdd, CronCursor, CronDelete, CronFired, type CronModelState } from './cronOps';
 
+import { createCronExecutionState, foldCronExecution } from './cronExecutionFold';
+import type { CronExecutionModel } from './cronExecution';
+import { CronExecutionQueued, CronExecutionHandingOff, CronExecutionObserved, CronExecutionFinished } from './cronExecutionOps';
+
+const executionEvents = [CronExecutionQueued, CronExecutionHandingOff, CronExecutionObserved, CronExecutionFinished];
+for (const event of executionEvents) registerEvent2Class(event);
 registerEvent2Class(CronAdd);
 registerEvent2Class(CronDelete);
 registerEvent2Class(CronCursor);
@@ -170,9 +176,10 @@ function countCoalesced(
 function removeTasks(
   runtime: AgentActorContext<CronModelState>,
   ids: readonly string[],
+  reason: 'cancelled' | 'one_shot_fired' | 'expired' = 'cancelled',
 ): readonly string[] {
   const removed = ids.filter((id) => runtime.getState().tasks.has(id));
-  if (removed.length > 0) void runtime.dispatch(new CronDelete({ ids: removed }));
+  if (removed.length > 0) void runtime.dispatch(new CronDelete({ ids: removed, reason, endedAt: clocksOf(runtime).wallNow() }));
   return removed;
 }
 
@@ -260,7 +267,7 @@ async function processDue(
   }
   if (!delivered) return;
   if (task.recurring === false || isStaleAt(runtime, task, firedAt)) {
-    const removed = removeTasks(runtime, [task.id]);
+    const removed = removeTasks(runtime, [task.id], task.recurring === false ? 'one_shot_fired' : 'expired');
     state.lastSeenAt.delete(task.id);
     state.seededFromStore.delete(task.id);
     if (task.recurring !== false && removed.length > 0) {
@@ -321,7 +328,15 @@ const cronEffects = fromCallback(({
       (error: unknown) => { event.reject?.(error); },
     );
   });
-  input.restore.waitUntil(configOf(input.runtime).ready.then(() => {
+  input.restore.waitUntil(configOf(input.runtime).ready.then(async () => {
+    if (disposed) return;
+    const ambiguous = [...input.runtime.getState().ledger.executions.values()].filter((execution) => execution.state === 'handing_off');
+    for (const execution of ambiguous) {
+      await input.runtime.dispatch(new CronExecutionFinished({
+        executionId: execution.executionId, state: 'needs_review', finishedAt: clocksOf(input.runtime).wallNow(),
+      }));
+    }
+    if (ambiguous.length > 0) await input.runtime.get(IEventDispatcher).flush();
     if (disposed) return;
     const config = cronConfigOf(input.runtime);
     state.clocks = resolveClockSources(config.clock, config.debug) ?? SYSTEM_CLOCKS;
@@ -379,7 +394,7 @@ const cronActorLogic = setup({
   actors: { cronEffects },
 }).createMachine({
   context: ({ input }) => ({
-    model: { tasks: new Map(), forkNotice: { reminderPending: false } },
+    model: { ledger: createCronExecutionState(), tasks: new Map(), forkNotice: { reminderPending: false } },
     runtime: input,
   }),
   initial: 'beforeRestore',
@@ -415,6 +430,7 @@ const cronActorLogic = setup({
 
 export interface IAgentCronService {
   readonly _serviceBrand: undefined;
+  getExecutionState(): CronExecutionModel;
   now(): number;
   isDisabled(): boolean;
   addTask(init: CronTaskInit): CronTask;
@@ -454,9 +470,10 @@ export class AgentCronService extends AgentActorService<CronModelState> implemen
     this.actor = this.attachActor(cronActorLogic, {
       id: 'cron',
       durable: {
-        events: [CronAdd, CronDelete, CronCursor, Forked, ContextAppendMessage],
+        events: [CronAdd, CronDelete, CronCursor, Forked, ContextAppendMessage, ...executionEvents],
         undoable: false,
         transition: (state, event) => {
+          if (!(event instanceof ContextAppendMessage)) state.ledger = foldCronExecution(state.ledger, event.serialize());
           if (event instanceof CronAdd) {
             state.tasks.set(event.task.id, event.task);
             return;
@@ -486,6 +503,10 @@ export class AgentCronService extends AgentActorService<CronModelState> implemen
         commit: (actor, model) => { actor.send({ type: 'cron.commit', model }); },
       },
     });
+  }
+
+  getExecutionState(): CronExecutionModel {
+    return this.actor.getState().ledger;
   }
 
   now(): number {
