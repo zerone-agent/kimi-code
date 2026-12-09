@@ -1,13 +1,13 @@
 import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
-import { mkdir, open as openFile, writeFile } from 'node:fs/promises';
+import { mkdir, open as openFile, readdir, rename, writeFile } from 'node:fs/promises';
 import { createTestHome, deferred, kimiCliCommand, kimiCliEnv, repoPath, TestProcess } from '@moonshot-ai/testkit/fixtures';
 import { expect, it, onTestFinished, vi } from 'vitest';
 import '#/index';
 import { ILogService } from '#/_base/log/log';
 import { logSeed, resolveLoggingConfig } from '#/_base/log/logConfig';
-import { MarketSourceError } from '#/app/marketCards/kimiDatasource';
+import { MarketSourceError, marketDataErrorMessage } from '#/app/marketCards/kimiDatasource';
 import { FileMarketCardStore } from '#/app/marketCards/fileMarketCardStore';
 import { IConfigService } from '#/app/config/config';
 import { bootstrap } from '#/app/bootstrap/bootstrap';
@@ -152,6 +152,65 @@ it('checks effective trust on changes and rebinds it to the new primary director
   await vi.waitFor(async () => expect((await service.getRun(workspace, accepted.card.cardId, accepted.runId)).error).toMatch(/trust/i));
   late.resolve({ candidates: [], queryParameters: {}, rawCsv: new Uint8Array(), responseText: 'late' });
   expect((await service.get(workspace, accepted.card.cardId)).lastAttempt?.state).toBe('error');
+});
+
+it('rejects creation retries while the former primary is offline and reuses the original card after it returns', async () => {
+  const query = vi.fn<MarketDataSource['query']>(async () => ({
+    rawCsv: new Uint8Array(), responseText: '', candidates: [], queryParameters: {},
+  }));
+  const { service, workspace, app, home, project } = await setup(query);
+  const first = await service.create(workspace, input);
+  await vi.waitFor(async () => expect((await service.getRun(workspace, first.card.cardId, first.runId)).state).toBe('empty'));
+  const projects = app.accessor.get(IProjectService);
+  const next = join(home.root, 'next');
+  const offline = join(home.root, 'offline');
+  await mkdir(next);
+  await projects.update(workspace, { additionalDirs: [next] });
+  const moved = await projects.setPrimary(workspace, next);
+  if (!moved) throw new Error('Workspace not found');
+  await app.accessor.get(IProjectTrustStore).forProject(moved).trust();
+  const healthy = await service.create(workspace, { ...input, idempotencyKey: 'healthy' });
+  await vi.waitFor(async () => expect((await service.getRun(workspace, healthy.card.cardId, healthy.runId)).state).toBe('empty'));
+  const resolve = vi.spyOn(app.accessor.get(IMarketDataSource), 'resolveSecurity');
+  await rename(project.root, offline);
+  try {
+    expect((await service.list(workspace)).map(card => card.cardId)).toEqual([healthy.card.cardId]);
+    const rejected = await service.create(workspace, input).then(() => undefined, (error: unknown) => error);
+    expect(marketDataErrorMessage(rejected)).toMatch(/directory.*unavailable/i);
+    expect(resolve).not.toHaveBeenCalled();
+    expect(query).toHaveBeenCalledTimes(2);
+    expect(await readdir(join(next, '.kimi', 'market-cards'))).toEqual([healthy.card.cardId]);
+  } finally {
+    resolve.mockRestore();
+    await rename(offline, project.root);
+  }
+  expect((await service.create(workspace, input)).card.cardId).toBe(first.card.cardId);
+  expect((await service.list(workspace)).map(card => card.cardId)).toEqual([first.card.cardId, healthy.card.cardId].toSorted());
+  expect(query).toHaveBeenCalledTimes(2);
+});
+
+it('rechecks creation roots after security resolution instead of saving with incomplete deduplication', async () => {
+  const query = vi.fn<MarketDataSource['query']>(async () => ({
+    rawCsv: new Uint8Array(), responseText: '', candidates: [], queryParameters: {},
+  }));
+  const { service, workspace, app, home } = await setup(query);
+  const additional = join(home.root, 'additional');
+  const offline = join(home.root, 'offline');
+  await mkdir(additional);
+  await app.accessor.get(IProjectService).update(workspace, { additionalDirs: [additional] });
+  const resolve = vi.spyOn(app.accessor.get(IMarketDataSource), 'resolveSecurity').mockImplementationOnce(async () => {
+    await rename(additional, offline);
+    return binding;
+  });
+  try {
+    const rejected = await service.create(workspace, input).then(() => undefined, (error: unknown) => error);
+    expect(marketDataErrorMessage(rejected)).toMatch(/directory.*unavailable/i);
+    expect(await service.list(workspace)).toEqual([]);
+    expect(query).not.toHaveBeenCalled();
+  } finally {
+    resolve.mockRestore();
+    await rename(offline, additional);
+  }
 });
 
 it('fences a late result after the run deadline and keeps the business parameters', async () => {

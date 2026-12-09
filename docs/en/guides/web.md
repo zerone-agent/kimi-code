@@ -111,7 +111,7 @@ Open **Dashboard** from the sidebar to see saved market cards from all visible p
 
 While chatting, open **Dashboard** from the right panel launcher or its **+** menu to see only the current project's market cards. Card details, refresh actions, and price evidence open beside the chat.
 
-If an additional directory is missing or is no longer a directory, market cards in other healthy directories remain readable. The dashboard reports additional directories it cannot read. Restore the directory or correct the project's directory settings, then click **Retry** to check again.
+If an additional directory is missing or is no longer a directory, market cards in other healthy directories remain readable. The dashboard reports additional directories it cannot read. Restore the directory or correct the project's directory settings, then click **Retry** to check again. Creating a card requires checking every project directory for duplicates; creation is rejected while a directory is unavailable and can be retried after it recovers.
 
 Before creating a card, install and enable the [Kimi Datasource plugin](../customization/plugins.md) and sign in within the environment you are using. Currently, cards support normally listed Nasdaq ordinary shares, with prices from `stock_finance_data`. In a project chat, specify the security code, exact date, and adjustment, and explicitly ask to save a market card. For example:
 

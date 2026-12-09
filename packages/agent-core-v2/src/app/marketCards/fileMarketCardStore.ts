@@ -49,6 +49,11 @@ export class MarketCardBusyError extends StorageError {
   }
 }
 export class MarketCardConflictError extends Error {}
+export class MarketCardDirectoryUnavailableError extends Error {
+  constructor(path: string) {
+    super(`Workspace directory is unavailable: ${path}. Restore it or update the project directories before creating a market card.`);
+  }
+}
 export class MarketCardLeaseLostError extends Error {}
 export interface MarketCardTransaction {
   readonly signal: AbortSignal;
@@ -387,34 +392,51 @@ async function snapshot(entry: Entry): Promise<Snapshot> {
 }
 type Located = { cardId: string; dir: string; entry?: Entry; error?: string };
 
+async function availableRoot(path: string) {
+  try {
+    const root = await realpath(path);
+    if ((await lstat(root)).isDirectory()) return root;
+  } catch (error) {
+    if (code(error) !== 'ENOENT' && code(error) !== 'ENOTDIR') throw error;
+  }
+  throw new MarketCardDirectoryUnavailableError(path);
+}
+
+function sameRoots(left: readonly string[], right: readonly string[]) {
+  return left.length === right.length && left.every(root => right.includes(root));
+}
+
 export class FileMarketCardStore {
   constructor(
     private readonly projects: Pick<IProjectService, 'get'>,
     private readonly lockRoot: string,
     private readonly clock: Pick<IHostClock, 'now'> = { now: () => new Date() }
   ) {}
-  private async roots(workspaceId: string) {
+  private async roots(workspaceId: string, requireAllRoots = false) {
     const project = await this.projects.get(workspaceId);
     if (!project || project.id !== workspaceId) throw new Error2(ErrorCodes.WORKSPACE_NOT_FOUND, 'Workspace not found');
     const roots = new Set([await realpath(project.root)]);
     for (const path of project.additionalDirs) {
       try {
-        const root = await realpath(path);
-        if ((await lstat(root)).isDirectory()) roots.add(root);
+        roots.add(await availableRoot(path));
       } catch (error) {
-        if (code(error) !== 'ENOENT' && code(error) !== 'ENOTDIR') throw error;
+        if (requireAllRoots || !(error instanceof MarketCardDirectoryUnavailableError)) throw error;
       }
     }
     return [...roots];
   }
-  private async scan(workspaceId: string) {
+  private async scan(workspaceId: string, requireAllRoots = false) {
     const found = new Map<string, Located>();
-    for (const root of await this.roots(workspaceId)) {
+    const roots = await this.roots(workspaceId, requireAllRoots);
+    for (const root of roots) {
       let parent: string;
       try {
         parent = await directory(await directory(root, '.kimi'), 'market-cards');
       } catch (error) {
-        if (code(error) === 'ENOENT') continue;
+        if (code(error) === 'ENOENT') {
+          if (requireAllRoots) await availableRoot(root);
+          continue;
+        }
         throw error;
       }
       for (const cardId of await readdir(parent)) {
@@ -449,11 +471,13 @@ export class FileMarketCardStore {
       if (prior) prior.error = card.error = 'Conflicting market card creation key';
       keys.set(key, card);
     }
-    return found;
+    if (requireAllRoots && !sameRoots(roots, await this.roots(workspaceId, true)))
+      throw new MarketCardConflictError('Workspace directories changed during market card creation');
+    return { roots, cards: found };
   }
   private async locate(workspaceId: string, cardId: string) {
     marketId.parse(cardId);
-    const located = (await this.scan(workspaceId)).get(cardId);
+    const located = (await this.scan(workspaceId)).cards.get(cardId);
     if (!located) throw new StorageError('storage.not_found', 'Market card not found');
     return located;
   }
@@ -471,8 +495,8 @@ export class FileMarketCardStore {
       return { workspaceId, cardId, identity: entry.identity, integrityError: String(error) };
     }
   }
-  async list(workspaceId: string): Promise<MarketCardView[]> {
-    const located = [...(await this.scan(workspaceId)).values()];
+  async list(workspaceId: string, options?: { requireAllRoots?: boolean }): Promise<MarketCardView[]> {
+    const located = [...(await this.scan(workspaceId, options?.requireAllRoots)).cards.values()];
     const cards: MarketCardView[] = [];
     for (const card of located) cards.push(await this.view(workspaceId, card));
     return cards.toSorted((a, b) => {
@@ -492,7 +516,8 @@ export class FileMarketCardStore {
     await mkdir(this.lockRoot, { recursive: true, mode: 0o700 });
     const lock = join(await realpath(this.lockRoot), digest(workspaceId));
     return locked(lock, async (lease) => {
-      const cards = [...(await this.scan(workspaceId)).values()].filter(
+      const initial = await this.scan(workspaceId, true);
+      const cards = [...initial.cards.values()].filter(
         (card) => card.entry?.identity.creationKey === input.idempotencyKey
       );
       const existing = cards[0];
@@ -506,7 +531,7 @@ export class FileMarketCardStore {
           throw new MarketCardConflictError('Market card creation key conflict');
         return (await snapshot(existing.entry)).view;
       }
-      const root = (await this.roots(workspaceId))[0]!;
+      const root = initial.roots[0]!;
       const parent = await directory(await directory(root, '.kimi', true), 'market-cards', true);
       const cardId = randomUUID();
       const identity = identitySchema.parse({
@@ -530,8 +555,6 @@ export class FileMarketCardStore {
         if (await realpath(dir) !== dir || digest(await bytesAt(dir, 'identity.json')) !== revision.identityDigest)
           throw corrupt('Market identity changed');
         await snapshot({ dir, identity, identityDigest: revision.identityDigest, input });
-        if (!(await this.roots(workspaceId)).includes(root))
-          throw new MarketCardConflictError('Workspace directory removed');
         await lease.verify();
         await publication?.verify();
         const destination = join(parent, cardId);
@@ -539,6 +562,11 @@ export class FileMarketCardStore {
           if (code(error) !== 'ENOENT') throw error;
         });
         if (existing) throw new MarketCardConflictError('Market card publication conflict');
+        const current = await this.scan(workspaceId, true);
+        if (!sameRoots(current.roots, initial.roots))
+          throw new MarketCardConflictError('Workspace directories changed during market card creation');
+        if ([...current.cards.values()].some(card => card.entry?.identity.creationKey === input.idempotencyKey))
+          throw new MarketCardConflictError('Market card creation key conflict');
         lease.guard();
         publication?.signal.throwIfAborted();
         await rename(dir, destination);

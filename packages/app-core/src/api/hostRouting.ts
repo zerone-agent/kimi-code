@@ -11,6 +11,8 @@ import type {
 } from './types';
 import type { DaemonKimiWebApi } from './daemon/client';
 
+const WORKSPACE_INVENTORY_TIMEOUT_MS = 5_000;
+
 type Route = 'local' | 'session' | 'sessionSync' | 'localSession' | 'workspace' | 'marketWorkspace' | 'file' | 'custom';
 
 const ROUTES = {
@@ -226,6 +228,8 @@ export class HostRouter implements HostRoutingControls {
   }
   private readonly lookups = new Map<string, Promise<AppSession>>();
   private readonly workspaceOwners = new Map<string, (string | undefined)[]>();
+  private workspaceEpoch = 0;
+  private workspaceInventory: Promise<AppWorkspace[]> | undefined;
   private readonly fileHost = new Map<string, string>();
   private readonly streamSyncs = new Set<() => void>();
   private readonly hostListeners = new Set<(hosts: AppHost[]) => void>();
@@ -281,11 +285,7 @@ export class HostRouter implements HostRoutingControls {
       this.hosts.delete(id);
     }
     if (removed.size > 0) {
-      for (const [id, owners] of this.workspaceOwners) {
-        for (const owner of owners) {
-          if (owner !== undefined && removed.has(owner)) this.forgetWorkspace(id, owner);
-        }
-      }
+      this.workspaceEpoch++;
       for (const [id, hostId] of this.sessionHost) {
         if (hostId !== null && removed.has(hostId)) this.sessionHost.delete(id);
       }
@@ -293,9 +293,17 @@ export class HostRouter implements HostRoutingControls {
         if (removed.has(hostId)) this.fileHost.delete(id);
       }
     }
+    for (const [id, owners] of this.workspaceOwners) {
+      for (const owner of owners) {
+        if (owner !== undefined && !known.has(owner)) this.forgetWorkspace(id, owner);
+      }
+    }
     for (const record of records) {
       const existing = this.hosts.get(record.id);
-      if (existing === undefined) this.hosts.set(record.id, { api: this.createHostClient(record.id), record });
+      if (existing === undefined) {
+        this.workspaceEpoch++;
+        this.hosts.set(record.id, { api: this.createHostClient(record.id), record });
+      }
       else existing.record = record;
     }
     for (const sync of this.streamSyncs) sync();
@@ -419,6 +427,7 @@ export class HostRouter implements HostRoutingControls {
   }
 
   private rememberWorkspace(hostId: string | undefined, workspace: AppWorkspace): AppWorkspace {
+    this.workspaceEpoch++;
     const owner = hostId ?? workspace.hostId;
     const owners = this.workspaceOwners.get(workspace.id) ?? [];
     if (!owners.includes(owner)) this.workspaceOwners.set(workspace.id, [...owners, owner]);
@@ -433,6 +442,7 @@ export class HostRouter implements HostRoutingControls {
   }
 
   private forgetWorkspace(workspaceId: string, hostId: string | undefined): void {
+    this.workspaceEpoch++;
     const owners = this.workspaceOwners.get(workspaceId)?.filter((owner) => owner !== hostId);
     if (owners?.length) this.workspaceOwners.set(workspaceId, owners);
     else this.workspaceOwners.delete(workspaceId);
@@ -623,12 +633,64 @@ export class HostRouter implements HostRoutingControls {
   }
 
   protected async route_listWorkspaces(options?: ReadRequestOptions & { strict?: boolean }): Promise<AppWorkspace[]> {
-    const workspaces = options ? await this.local.listWorkspaces(options) : await this.local.listWorkspaces();
     options?.signal?.throwIfAborted();
-    for (const workspace of workspaces) {
-      this.rememberWorkspace(workspace.hostId, workspace);
+    const epoch = this.workspaceEpoch;
+    const hosts = [...this.hosts];
+    const readOptions = { ...options, strict: true };
+    const remoteSignal = AbortSignal.any([
+      AbortSignal.timeout(WORKSPACE_INVENTORY_TIMEOUT_MS),
+      ...options?.signal ? [options.signal] : [],
+    ]);
+    const inventory: Promise<AppWorkspace[]> = Promise.allSettled([
+      this.local.listWorkspaces(readOptions),
+      ...hosts.map(([, host]) => waitForDiscovery(
+        host.api.listWorkspaces({ ...readOptions, signal: remoteSignal }), remoteSignal,
+      )),
+    ]).then(async ([local, ...remote]) => {
+      options?.signal?.throwIfAborted();
+      if (this.workspaceInventory !== inventory) {
+        try {
+          return await waitForDiscovery(this.workspaceInventory!, options?.signal);
+        } catch {
+          options?.signal?.throwIfAborted();
+          return this.route_listWorkspaces(options);
+        }
+      }
+      if (epoch !== this.workspaceEpoch) return this.route_listWorkspaces(options);
+      if (local!.status === 'rejected') {
+        if (options?.strict) throw local!.reason;
+        return [];
+      }
+      const workspaces = local!.value;
+      const result = this.replaceWorkspaces(undefined, workspaces.filter((workspace) => workspace.hostId === undefined));
+      for (const [index, [hostId]] of hosts.entries()) {
+        const response = remote[index]!;
+        if (response.status === 'fulfilled') {
+          const current = this.replaceWorkspaces(hostId, response.value);
+          result.push(...current.filter((workspace) => workspace.kind === 'managed'));
+        } else {
+          for (const workspace of workspaces) {
+            if (workspace.hostId === hostId) result.push(this.rememberWorkspace(hostId, workspace));
+          }
+        }
+      }
+      for (const workspace of workspaces) {
+        if (workspace.hostId !== undefined && !this.hosts.has(workspace.hostId)) {
+          result.push(this.rememberWorkspace(workspace.hostId, workspace));
+        }
+      }
+      return result;
+    });
+    this.workspaceInventory = inventory;
+    return inventory;
+  }
+
+  private replaceWorkspaces(hostId: string | undefined, workspaces: readonly AppWorkspace[]): AppWorkspace[] {
+    const current = new Set(workspaces.map((workspace) => workspace.id));
+    for (const [id, owners] of this.workspaceOwners) {
+      if (owners.includes(hostId) && !current.has(id)) this.forgetWorkspace(id, hostId);
     }
-    return workspaces;
+    return workspaces.map((workspace) => this.rememberWorkspace(hostId, workspace));
   }
 
   protected async route_addWorkspace({ hostId, ...rest }: Parameters<KimiWebApi['addWorkspace']>[0]): Promise<AppWorkspace> {

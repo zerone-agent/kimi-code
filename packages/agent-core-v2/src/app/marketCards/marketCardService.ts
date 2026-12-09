@@ -12,13 +12,13 @@ import { IProjectService } from '#/app/project/project';
 import { LifecycleScope } from '#/app/scopes';
 import { IHostClock } from '#/os/interface/hostClock';
 import { IProjectTrustStore } from '#/project/projectTrust/projectTrustStore';
-import { FileMarketCardStore, MarketCardBusyError, MarketCardConflictError, type MarketCardAdmission, type MarketPublicationGuard, type MarketCardTransaction } from './fileMarketCardStore';
+import { FileMarketCardStore, MarketCardBusyError, MarketCardConflictError, MarketCardDirectoryUnavailableError, type MarketCardAdmission, type MarketPublicationGuard, type MarketCardTransaction } from './fileMarketCardStore';
 import type {
   CreateMarketCardInput, MarketArtifact, MarketArtifactKind, MarketCardRun, MarketCardView, MarketRunAccepted,
   MarketRunCompletion, MarketSecurityBinding, MarketSourceResponse,
 } from './marketCard';
 import { marketQueryDate, serializeMarketTable, validateMarketQuote } from './marketCardData';
-import { marketDataErrorMessage, MarketSourceError } from './kimiDatasource';
+import { marketDataErrorMessage, MarketDataError, MarketSourceError } from './kimiDatasource';
 import { inputSchema } from './marketCardStorageSchema';
 
 export interface MarketDataSource {
@@ -188,7 +188,12 @@ export class MarketCardService implements IMarketCardService {
     signal?.throwIfAborted();
     const input = inputSchema.parse(request);
     const deadline = AbortSignal.any([this.shutdown.signal, AbortSignal.timeout(120_000), ...(signal ? [signal] : [])]);
-    return this.request(workspaceId, deadline, (guard) => this.createCard(workspaceId, input, guard));
+    try {
+      return await this.request(workspaceId, deadline, (guard) => this.createCard(workspaceId, input, guard));
+    } catch (error) {
+      if (error instanceof MarketCardDirectoryUnavailableError) throw new MarketDataError(error.message, { cause: error });
+      throw error;
+    }
   }
 
   private async createCard(workspaceId: string, input: CreateMarketCardInput, guard: MarketPublicationGuard) {
@@ -205,7 +210,7 @@ export class MarketCardService implements IMarketCardService {
   }
 
   private async bindCard(workspaceId: string, input: CreateMarketCardInput, guard: MarketPublicationGuard) {
-    const card = (await this.store.list(workspaceId)).find((item) => item.identity?.creationKey === input.idempotencyKey);
+    const card = (await this.store.list(workspaceId, { requireAllRoots: true })).find((item) => item.identity?.creationKey === input.idempotencyKey);
     guard.signal.throwIfAborted();
     const binding = card?.identity?.binding ??
       await abortable(this.source.resolveSecurity(workspaceId, input, guard.signal), guard.signal);

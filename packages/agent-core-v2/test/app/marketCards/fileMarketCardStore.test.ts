@@ -7,6 +7,7 @@ import {
   cp,
   readdir,
   readFile,
+  rename,
   rmdir,
   symlink,
   unlink,
@@ -33,7 +34,7 @@ vi.mock('@moonshot-ai/core/utils/fs', async (original) => {
 });
 vi.mock('node:fs/promises', async (original) => {
   const fs = await original<typeof import('node:fs/promises')>();
-  return { ...fs, link: vi.fn(fs.link), open: vi.fn(fs.open) };
+  return { ...fs, link: vi.fn(fs.link), open: vi.fn(fs.open), readFile: vi.fn(fs.readFile) };
 });
 const binding: MarketSecurityBinding = {
   securityCode: 'EX',
@@ -277,6 +278,95 @@ it('does not redirect card creation to an additional directory when the primary 
     code: 'ENOENT',
   });
   expect(await readdir(join(project.root, '.kimi', 'market-cards'))).toHaveLength(1);
+});
+it.each(['missing', 'file'])('refuses creation while an attached directory is %s and restores the original creation key', async (state) => {
+  const { store, open, project, home, update } = await seeded();
+  const original = (await store.list('ws'))[0]!;
+  const next = join(home.workspace, 'next');
+  const offline = join(home.workspace, 'offline');
+  await mkdir(next);
+  update({ root: next, additionalDirs: [project.root] });
+  const healthy = await store.create('ws', { ...input, idempotencyKey: 'healthy' }, binding);
+  await rename(project.root, offline);
+  if (state === 'file') await writeFile(project.root, 'replacement');
+  try {
+    expect(await open().list('ws')).toEqual([healthy]);
+    await expect(open().create('ws', input, binding)).rejects.toThrow(/directory.*unavailable/i);
+    expect(await readdir(join(next, '.kimi', 'market-cards'))).toEqual([healthy.cardId]);
+  } finally {
+    if (state === 'file') await unlink(project.root);
+    await rename(offline, project.root);
+  }
+  expect(await open().create('ws', input, binding)).toEqual(original);
+  expect(await open().list('ws')).toEqual([original, healthy]);
+});
+it('rechecks attached directory availability after preparation while holding the creation lock', async () => {
+  const { store, open, project, home, update } = await setup();
+  const additional = join(home.workspace, 'additional');
+  const offline = join(home.workspace, 'offline');
+  await mkdir(additional);
+  update({ additionalDirs: [additional] });
+  const publication = {
+    signal: new AbortController().signal,
+    verify: async () => {
+      await rename(additional, offline);
+      await expect(open().create('ws', input, binding)).rejects.toBeInstanceOf(MarketCardBusyError);
+    },
+  };
+  try {
+    await expect(store.create('ws', input, binding, publication)).rejects.toThrow(/directory.*unavailable/i);
+    expect(await readdir(join(project.root, '.kimi', 'market-cards'))).toEqual([]);
+  } finally {
+    await rename(offline, additional);
+  }
+  const card = await store.create('ws', input, binding);
+  expect(await store.list('ws')).toEqual([card]);
+});
+it('rejects a changed directory set before publishing instead of duplicating a newly attached creation key', async () => {
+  const { store, project, home, update } = await seeded();
+  const original = (await store.list('ws'))[0]!;
+  const next = join(home.workspace, 'next');
+  await mkdir(next);
+  update({ root: next });
+  const publication = {
+    signal: new AbortController().signal,
+    verify: async () => { update({ additionalDirs: [project.root] }); },
+  };
+  await expect(store.create('ws', input, binding, publication)).rejects.toThrow(/directories changed/i);
+  expect(await readdir(join(next, '.kimi', 'market-cards'))).toEqual([]);
+  expect(await store.create('ws', input, binding)).toEqual(original);
+  expect(await store.list('ws')).toEqual([original]);
+});
+it('rejects directories attached during the final creation scan', async () => {
+  const { store, project, home, update } = await seeded();
+  const original = (await store.list('ws'))[0]!;
+  const next = join(home.workspace, 'next');
+  await mkdir(next);
+  update({ root: next });
+  const healthy = await store.create('ws', { ...input, idempotencyKey: 'healthy' }, binding);
+  const fs = await vi.importActual<typeof import('node:fs/promises')>('node:fs/promises');
+  const identityPath = await fs.realpath(join(next, '.kimi', 'market-cards', healthy.cardId, 'identity.json'));
+  let publishing = false;
+  let attached = false;
+  vi.mocked(readFile).mockImplementation(async (path, options) => {
+    if (publishing && path === identityPath) {
+      update({ additionalDirs: [project.root] });
+      attached = true;
+    }
+    return fs.readFile(path, options);
+  });
+  try {
+    await expect(store.create('ws', input, binding, {
+      signal: new AbortController().signal,
+      verify: async () => { publishing = true; },
+    })).rejects.toThrow(/directories changed/i);
+  } finally {
+    vi.mocked(readFile).mockImplementation(fs.readFile);
+  }
+  expect(attached).toBe(true);
+  expect(await readdir(join(next, '.kimi', 'market-cards'))).toEqual([healthy.cardId]);
+  expect(await store.create('ws', input, binding)).toEqual(original);
+  expect(await store.list('ws')).toEqual([original, healthy]);
 });
 it.each(['file', 'symlink'])(
   'still rejects unsafe market card storage in an additional directory (%s)',
