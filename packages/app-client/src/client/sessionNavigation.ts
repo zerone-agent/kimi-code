@@ -18,6 +18,7 @@ export function createSessionNavigation(
   });
   const sessionRoute = createSessionRoute(rawState, {
     invalidateNavigation: sessionSelection.invalidateNavigation,
+    boundTaskSource: sessionSelection.boundTaskSource,
     openTaskSession: sessionSelection.openTaskSession,
     selectSession: sessionSelection.selectSession,
     fetchSessionIntoList: sessionSelection.fetchSessionIntoList,

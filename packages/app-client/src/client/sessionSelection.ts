@@ -42,7 +42,7 @@ export function createSessionSelection(deps: SessionSelectionDeps) {
   const { loadGitStatus } = useWorkspaceFiles();
   let navigationAttempt = 0;
   let selectionGeneration = 0;
-  let boundSource: { sessionId: string; release: () => void } | undefined;
+  let boundSource: { source: TaskSessionSource; blocked: boolean; release: () => void } | undefined;
 
   function refreshSessionSidecars(sessionId: string, opts?: { skipStatus?: boolean }): void {
     const options = sessionReadScope.options(sessionId);
@@ -107,6 +107,10 @@ export function createSessionSelection(deps: SessionSelectionDeps) {
       opts?.skipTrack === true || sessionsStore().activeSessionId === sessionId
         ? undefined
         : startSessionOpenTiming(sessionId);
+    if (boundSource?.source.sessionId === sessionId && boundSource.blocked) {
+      warningsStore().pushWarning({ severity: 'warning', title: t('workspace.taskCenter.sourceChanged') });
+      return;
+    }
     if (!sessionsStore().sessions.some((s) => s.id === sessionId)) {
       if ((await fetchSessionIntoList(sessionId)) !== 'ok') {
         return;
@@ -115,7 +119,7 @@ export function createSessionSelection(deps: SessionSelectionDeps) {
         return;
       }
     }
-    if (boundSource && boundSource.sessionId !== sessionId) {
+    if (boundSource && boundSource.source.sessionId !== sessionId) {
       boundSource.release();
       boundSource = undefined;
     }
@@ -196,11 +200,12 @@ export function createSessionSelection(deps: SessionSelectionDeps) {
       if (attempt !== navigationAttempt) return;
       if (!summary || !compatible()) throw new Error('Conflicting source session');
       const release = bind(() => {
+        if (boundSource?.source === source) boundSource.blocked = true;
         navigationAttempt++;
         warningsStore().pushWarning({ severity: 'warning', title: t('workspace.taskCenter.sourceChanged') });
         onConflict();
       }, hasConversation());
-      boundSource = { sessionId, release };
+      boundSource = { source, release, blocked: false };
       sessionsStore().upsertSessionSorted({ ...summary, hostId: expectedHostId ?? undefined, workspaceId });
       const selected = selectSession(sessionId, { source: 'deep_link', taskSource: source, urlMode: mode });
       const generation = navigationAttempt;
@@ -232,6 +237,7 @@ export function createSessionSelection(deps: SessionSelectionDeps) {
   }
 
   return {
+    boundTaskSource: (sessionId?: string) => boundSource && boundSource.source.sessionId === sessionId ? boundSource : undefined,
     navigationGeneration: () => navigationAttempt,
     invalidateNavigation: () => { navigationAttempt++; },
     refreshSessionSidecars,

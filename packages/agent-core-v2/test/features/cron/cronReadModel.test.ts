@@ -28,6 +28,7 @@ import { stubClientIdentity } from '../../app/bootstrap/stubs';
 import { drainAppendLogRetirements } from '#/persistence/backends/node-fs/appendLogStore';
 import { drainSessionIndexMirror } from '#/app/sessionIndex/sessionIndexMirrorService';
 import { drainQueryStoreDisposals } from '#/persistence/backends/sqlite/sqliteQueryStore';
+import { ISessionMetadata } from '#/session/sessionMetadata/sessionMetadata';
 import { drainSessionMetadataWrites } from '#/session/sessionMetadata/sessionMetadataService';
 import { drainLogCloses } from '#/_base/log/logService';
 
@@ -291,4 +292,19 @@ test('projects pending work independently of the latest summary when request tim
   await host.append('source', { type: 'cron.execution_finished', executionId: 'c', state: 'needs_review', finishedAt: 503 });
   const page = await host.reader.listTasks(host.query);
   expect(page.items.find(row => row.taskId === ref.taskId)).toMatchObject({ latestExecution: { executionId: 'a' }, hasUnresolvedExecution: true });
+});
+
+test('reads a dormant source by its persisted workspace when it records a Windows environment directory', async ({ host }) => {
+  const sessionId = 'windows-source';
+  const cwd = String.raw`C:\Example Workspace\报价`;
+  const session = await host.sessions.create({ ...host.query, workDir: host.workDir, sessionId, ensureMainAgent: false });
+  await session.accessor.get(ISessionMetadata).update({ cwd, environmentCwd: cwd, environmentId: 'windows-source-environment' });
+  await host.sessions.close(sessionId);
+  await host.append(sessionId, add());
+  expect(await host.index.get(sessionId)).toMatchObject({ workspaceId: host.project.id, cwd, environmentCwd: cwd });
+  const resume = vi.spyOn(host.sessions, 'resume');
+  expect((await host.reader.listTasks(host.query)).items).toMatchObject([{ workspaceId: host.project.id, sessionId, taskId: 'task', sourceLoaded: false }]);
+  expect(await host.reader.getTask({ ...host.query, sessionId, taskId: 'task' })).toMatchObject({ runCondition: 'unloaded' });
+  expect(await host.reader.getTask({ workspaceId: cwd, sessionId, taskId: 'task' })).toBeUndefined();
+  expect(resume).not.toHaveBeenCalled();
 });

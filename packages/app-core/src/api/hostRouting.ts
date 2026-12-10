@@ -194,7 +194,7 @@ const ROUTES = {
 } as const satisfies Record<keyof KimiWebApi, Route>;
 
 const IMMEDIATE_CUSTOM: ReadonlySet<string> = new Set([
-  'dispose', 'connectEvents', 'createFeedback', 'updateFeedback', 'uploadFeedbackSession',
+  'dispose', 'connectEvents', 'createFeedback', 'updateFeedback', 'uploadFeedbackSession', 'archiveSessions', 'restoreSessions',
 ]);
 
 type AnyApi = Record<string, (...args: unknown[]) => unknown>;
@@ -399,7 +399,7 @@ export class HostRouter implements HostRoutingControls {
     }
     if (route === 'sessionSync') {
       const owner = this.sessionHost.get(key);
-      if (owner === undefined) void this.ownerOf(key).catch(() => undefined);
+      if (owner === undefined) void this.sessionDestination(key).catch(() => undefined);
       const api = this.apiFor(owner ?? undefined);
       return api[method]!(...args);
     }
@@ -498,12 +498,21 @@ export class HostRouter implements HostRoutingControls {
     return lookup;
   }
 
-  private async ownerOf(sessionId: string): Promise<string | undefined> {
-    const owner = this.sessionHost.get(sessionId);
-    if (owner !== undefined) return owner ?? undefined;
-    await this.whenReady();
-    if (this.hosts.size === 0) return undefined;
-    return this.lookUp(sessionId).then((session) => session.hostId);
+  private async sessionDestination(sessionId: string, sourceAtRequest = this.taskSource): Promise<() => KimiWebApi> {
+    const binding = sourceAtRequest?.source.sessionId === sessionId ? sourceAtRequest : undefined;
+    let owner = binding ? binding.source.expectedHostId : this.sessionHost.get(sessionId);
+    if (owner === undefined) {
+      await this.whenReady();
+      if (this.hosts.size) owner = (await this.lookUp(sessionId)).hostId ?? null;
+    }
+    return () => {
+      const current = this.taskSource;
+      if ((binding && binding !== current) || (current?.source.sessionId === sessionId &&
+        (current.blocked || current.source.expectedHostId !== (owner ?? null)))) {
+        throw new Error('The source conversation has conflicting hosts');
+      }
+      return this.deviceApi(owner ?? undefined);
+    };
   }
 
   private dispatchSession(method: string, route: 'session' | 'localSession', args: unknown[], hostId: string | undefined): unknown {
@@ -859,18 +868,21 @@ export class HostRouter implements HostRoutingControls {
   }
 
   protected async route_createFeedback(input: Parameters<KimiWebApi['createFeedback']>[0]): ReturnType<KimiWebApi['createFeedback']> {
-    const api = input.kind === 'turn' ? this.deviceApi(await this.ownerOf(input.session_id)) : this.local;
-    return api.createFeedback(input);
+    if (input.kind !== 'turn') return this.local.createFeedback(input);
+    const destination = await this.sessionDestination(input.session_id);
+    return destination().createFeedback(input);
   }
 
   protected async route_updateFeedback(...[feedbackId, input, sessionId]: Parameters<KimiWebApi['updateFeedback']>): ReturnType<KimiWebApi['updateFeedback']> {
-    const api = sessionId === undefined ? this.local : this.deviceApi(await this.ownerOf(sessionId));
-    return api.updateFeedback(feedbackId, input);
+    if (sessionId === undefined) return this.local.updateFeedback(feedbackId, input);
+    const destination = await this.sessionDestination(sessionId);
+    return destination().updateFeedback(feedbackId, input);
   }
 
   protected async route_uploadFeedbackSession(...[feedbackId, sessionId, signal, globalFeedback]: Parameters<KimiWebApi['uploadFeedbackSession']>): ReturnType<KimiWebApi['uploadFeedbackSession']> {
     if (globalFeedback !== undefined) return this.local.uploadFeedbackSession(feedbackId, sessionId, signal, globalFeedback);
-    return this.deviceApi(await this.ownerOf(sessionId)).uploadFeedbackSession(feedbackId, sessionId, signal);
+    const destination = await this.sessionDestination(sessionId);
+    return destination().uploadFeedbackSession(feedbackId, sessionId, signal);
   }
 
   protected async route_uploadFile({ hostId, ...rest }: Parameters<KimiWebApi['uploadFile']>[0]): ReturnType<KimiWebApi['uploadFile']> {
@@ -919,14 +931,16 @@ export class HostRouter implements HostRoutingControls {
     method: 'archiveSessions' | 'restoreSessions',
     ids: string[],
   ): Promise<BatchSessionResponse> {
-    const owners = await Promise.all(ids.map((id) => this.ownerOf(id)));
-    const grouped = new Map<string | undefined, string[]>();
+    const sourceAtRequest = this.taskSource;
+    await this.whenReady();
+    const owners = await Promise.all(ids.map((id) => this.sessionDestination(id, sourceAtRequest)));
+    const grouped = new Map<KimiWebApi, string[]>();
     ids.forEach((id, index) => {
-      const hostId = owners[index];
-      grouped.set(hostId, [...(grouped.get(hostId) ?? []), id]);
+      const destination = owners[index]!();
+      grouped.set(destination, [...(grouped.get(destination) ?? []), id]);
     });
     const responses = await Promise.all(
-      [...grouped].map(([hostId, group]) => this.deviceApi(hostId)[method](group)),
+      [...grouped].map(([destination, group]) => destination[method](group)),
     );
     return { ...responses[0]!, results: responses.flatMap((response) => response.results) };
   }

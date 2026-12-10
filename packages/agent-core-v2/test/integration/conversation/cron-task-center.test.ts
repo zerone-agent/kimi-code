@@ -764,3 +764,39 @@ test.for(['manual', 'scheduled'] as const)('restores the renewal signal only for
     expect(model.requests()[0]?.texts('user').at(-1)?.includes('stale="true"')).toBe(trigger === 'scheduled');
   } finally { await ctx.dispose(); }
 });
+
+test('delivers one due occurrence when manual compaction releases the original session', async ({ agent, model, clockFile }) => {
+  model.script(call('CronCreate', { cron: '* * * * *', prompt: 'Report after compaction.', recurring: false }), say('Reminder saved.'), say('Report complete.'));
+  await agent.rpc.prompt({ input: [{ type: 'text', text: 'Save this reminder.' }] });
+  await agent.untilTurnEnd();
+  const cron = agent.get(IAgentCronService);
+  const [task] = cron.list();
+  model.lane('compaction').script(held('summary', say('Saved reminder context.')));
+  const compacted = agent.once('compaction.completed');
+  await agent.rpc.beginCompaction({});
+  const gate = model.hold('summary');
+  await gate.reached();
+  const finished = deferred();
+  const listener = agent.dispatcher.onDidDispatch(CronExecutionFinished, () => finished.resolve());
+  try {
+    writeFileSync(clockFile, String(cron.getNextFireForTask(task!.id)));
+    await cron.tick();
+    expect(model.requests('main')).toHaveLength(2);
+    gate.release();
+    await compacted;
+    await finished.promise;
+    const runs = [...cron.getExecutionState().executions.values()];
+    expect(runs).toHaveLength(1);
+    const run = runs[0]!;
+    expect(run).toMatchObject({ taskId: task!.id, trigger: 'scheduled', state: 'finished' });
+    const history = (await agent.get(IWireService).readRestoreChains()).journal;
+    const prompts = history.filter(record => record.type === 'turn.prompt' && record['promptId'] === run.promptId);
+    expect(prompts).toHaveLength(1);
+    expect(run.turnIds).toEqual([String(prompts[0]!['turnId'])]);
+    expect(model.requests('main')).toHaveLength(3);
+    expect(model.requests('main').at(-1)?.texts('user').at(-1)).toContain('Report after compaction.');
+  } finally {
+    gate.release();
+    listener.dispose();
+  }
+});

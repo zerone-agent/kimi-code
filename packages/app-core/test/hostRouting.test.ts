@@ -1103,7 +1103,7 @@ it.each(['moved', 'shared', 'partial'])('keeps selected task operations on the o
   expect(spy).not.toHaveBeenCalled();
 });
 
-it.each(['inventory', 'socket'])('blocks a later host collision before reading, subscribing or sending from an open task conversation (%s)', async event => {
+it.each(['inventory', 'socket', 'removed'])('blocks a later host collision before reading, subscribing or sending from an open task conversation (%s)', async event => {
   const { api, local, remote } = await setup();
   const source = { sessionId: 'same', workspaceId: 'remote-ws', expectedHostId: 'dev' };
   const ids = vi.fn().mockResolvedValue({ items: [], nextPageToken: null });
@@ -1122,12 +1122,26 @@ it.each(['inventory', 'socket'])('blocks a later host collision before reading, 
     if (event === 'inventory') {
       ids.mockResolvedValue({ items: [{ id: 'same' }], nextPageToken: null });
       await api.listSessionIds();
+    } else if (event === 'removed') {
+      local.api.listHosts.mockResolvedValue([]);
+      await api.listHosts();
     } else socket.onEvent({ type: 'sessionMetaUpdated', sessionId: 'same', title: 'Other host' }, { sessionId: 'same' });
     socket.onConversation?.('same', 'main', { type: 'turns', turns: [], has_more: false });
     expect(notice).toHaveBeenCalledOnce();
     expect(conversation).not.toHaveBeenCalled();
     await expect(api.getSession('same')).rejects.toThrow();
     await expect(api.submitPrompt('same', { content: [{ type: 'text', text: 'later' }] })).rejects.toThrow();
+    const turn = { kind: 'turn', session_id: 'same', turn_id: 'turn', reply_id: 'reply', rating: 'down' } as const;
+    const failures = await Promise.allSettled([
+      api.createFeedback(turn), api.updateFeedback(1, { kind: 'cancel' }, 'same'), api.uploadFeedbackSession(1, 'same'),
+      api.archiveSessions(['ordinary', 'same']), api.restoreSessions(['ordinary', 'same']),
+    ]);
+    expect(failures.map(result => result.status)).toEqual(Array(5).fill('rejected'));
+    for (const { api: device } of [local, remote]) {
+      for (const method of ['createFeedback', 'updateFeedback', 'uploadFeedbackSession', 'archiveSessions', 'restoreSessions'] as const) {
+        expect(device[method]).not.toHaveBeenCalled();
+      }
+    }
     connection.subscribeConversation('same', 'main');
     expect(local.api.getSession).not.toHaveBeenCalled();
     expect(local.api.submitPrompt).not.toHaveBeenCalled();
@@ -1149,4 +1163,52 @@ it('rejects a cached wrong owner and a second same-ID session without reading ei
   expect(local.api.getSession).not.toHaveBeenCalled();
   expect(remote.api.getSession).not.toHaveBeenCalled();
   expect(local.api.findSession).not.toHaveBeenCalled();
+  const fresh = new HostRouter(local.api as unknown as DaemonKimiWebApi, () => remote.api as unknown as DaemonKimiWebApi).createApi();
+  const bindAfterReload = await fresh.prepareTaskSource(source);
+  const release = bindAfterReload(vi.fn());
+  try {
+    await fresh.getSession('same');
+    expect(remote.api.getSession).toHaveBeenCalledOnce();
+    expect(local.api.getSession).not.toHaveBeenCalled();
+  } finally { release(); }
+});
+
+it('checks all session destinations again after the final member of a batch resolves', async () => {
+  const { api, local, remote } = await setup();
+  Object.assign(local.api, { listSessionIds: vi.fn().mockResolvedValue({ items: [], nextPageToken: null }) });
+  const bind = await api.prepareTaskSource({ sessionId: 'selected', workspaceId: 'remote-ws', expectedHostId: 'dev' });
+  const release = bind(vi.fn());
+  const lookup = Promise.withResolvers<{ id: string }>();
+  local.api.findSession.mockReturnValue(lookup.promise);
+  try {
+    const writes = Promise.allSettled([api.archiveSessions(['selected', 'other']), api.restoreSessions(['selected', 'other'])]);
+    await vi.waitFor(() => expect(local.api.findSession).toHaveBeenCalledWith('other'));
+    local.api.listHosts.mockResolvedValue([]);
+    await api.listHosts();
+    lookup.resolve({ id: 'other' });
+    expect((await writes).map(result => result.status)).toEqual(['rejected', 'rejected']);
+    for (const { api: device } of [local, remote]) {
+      expect(device.archiveSessions).not.toHaveBeenCalled();
+      expect(device.restoreSessions).not.toHaveBeenCalled();
+    }
+  } finally { release(); }
+});
+
+it('retains the source of pending session writes across an immediate navigation away', async () => {
+  const { api, local, remote } = await setup();
+  Object.assign(local.api, { listSessionIds: vi.fn().mockResolvedValue({ items: [], nextPageToken: null }) });
+  const bind = await api.prepareTaskSource({ sessionId: 'selected', workspaceId: 'remote-ws', expectedHostId: 'dev' });
+  const release = bind(vi.fn());
+  const turn = { kind: 'turn', session_id: 'selected', turn_id: 'turn', reply_id: 'reply', rating: 'up' } as const;
+  const pending = Promise.allSettled([
+    api.createFeedback(turn), api.updateFeedback(1, { kind: 'cancel' }, 'selected'), api.uploadFeedbackSession(1, 'selected'),
+    api.archiveSessions(['selected']), api.restoreSessions(['selected']),
+  ]);
+  release();
+  expect((await pending).map(result => result.status)).toEqual(Array(5).fill('rejected'));
+  for (const { api: device } of [local, remote]) {
+    for (const method of ['createFeedback', 'updateFeedback', 'uploadFeedbackSession', 'archiveSessions', 'restoreSessions'] as const) {
+      expect(device[method]).not.toHaveBeenCalled();
+    }
+  }
 });

@@ -5,7 +5,7 @@ import { renderToString } from 'vue/server-renderer';
 import { createKimiI18n } from '@moonshot-ai/app-i18n';
 import MobileTopBar from '../../../../packages/app-components/src/mobile/MobileTopBar.vue';
 import { DaemonApiError, type AppSession } from '@moonshot-ai/app-core/api';
-import { sessionsStore, workspacesStore } from '@moonshot-ai/app-client/stores';
+import { sessionsStore, setWorkspacesHooks, workspacesStore } from '@moonshot-ai/app-client/stores';
 import {
   getClientApi, resetKimiClientDeps,
   setKimiClientDeps, initClientApi, resetClientApi,
@@ -19,6 +19,7 @@ beforeEach(() => {
   setKimiClientDeps({ t: (key) => key });
 });
 afterEach(() => {
+  setWorkspacesHooks(null);
   resetClientApi();
   resetKimiClientDeps();
 });
@@ -198,7 +199,15 @@ function createState({ initialPath = '/', sessions = [], activeSessionId }: Setu
     fileDiffTexts: ref(null),
     fileDiffEmptyFile: ref(false),
   };
-  return { rawState, win, ws: createWorkspaceRig(rawState as never, deps as never) };
+  const ws = createWorkspaceRig(rawState as never, deps as never);
+  setWorkspacesHooks({
+    selectSession: ws.selectSession,
+    writeSessionUrl: ws.writeSessionUrl,
+    setMainView: view => { rawState.mainView = view; },
+    setSessionLoading: loading => { rawState.sessionLoading = loading; },
+    setActiveSessionId: deps.setActiveSessionId,
+  });
+  return { rawState, win, ws };
 }
 
 describe('mainView ↔ URL binding (session admin page)', () => {
@@ -550,12 +559,18 @@ it.each(['reload', 'history'])('checks the stored task conversation source befor
 it.each(['reload', 'history'])('records and revalidates the source when reopening the original task conversation (%s)', async mode => {
   const row = pooledSession('shared');
   const source = { workspaceId: row.workspaceId, sessionId: row.id, expectedHostId: null };
-  const { rawState, ws, win } = createState({ sessions: [row] });
+  const { rawState, ws, win } = createState({ sessions: [row, pooledSession('ordinary')] });
   const prepareTaskSource = vi.fn(async () => vi.fn(() => vi.fn()));
   Object.assign(getClientApi(), { prepareTaskSource });
   ws.openTaskCenter({ workspaceId: row.workspaceId, expectedHostId: null });
   await ws.openTaskConversation(source, true);
   expect(rawState.activeSessionId).toBe(row.id);
+  expect(window.history.state).toEqual({ taskSource: source });
+  ws.openSessionAdmin();
+  ws.closeSessionAdmin();
+  expect(window.history.state).toEqual({ taskSource: source });
+  ws.openTaskCenter({ workspaceId: row.workspaceId, expectedHostId: null });
+  workspacesStore().openWorkspace(row.workspaceId);
   expect(window.history.state).toEqual({ taskSource: source });
   if (mode === 'reload') await ws.load();
   else {
@@ -567,6 +582,9 @@ it.each(['reload', 'history'])('records and revalidates the source when reopenin
   await vi.waitFor(() => expect(rawState.mainView).toBe('chat'));
   expect(prepareTaskSource.mock.calls).toEqual([[source], [source]]);
   expect(window.history.state).toEqual({ taskSource: source });
+  await ws.selectSession('ordinary');
+  expect(win.path()).toBe('/sessions/ordinary');
+  expect(window.history.state).toBeNull();
 });
 
 it('keeps a damaged task source history marker out of chat on boot', async () => {
@@ -576,4 +594,22 @@ it('keeps a damaged task source history marker out of chat on boot', async () =>
   expect(rawState.mainView).toBe('taskCenter');
   expect(rawState).toHaveProperty('taskCenterTarget', null);
   expect(rawState.activeSessionId).toBeUndefined();
+});
+
+it('keeps a blocked chat out of the active workspace and session manager return paths', async () => {
+  const row = pooledSession('shared');
+  const source = { workspaceId: row.workspaceId, sessionId: row.id, expectedHostId: null };
+  const { rawState, ws, win } = createState({ sessions: [row] });
+  const bind = vi.fn((_notify: () => void) => vi.fn());
+  Object.assign(getClientApi(), { prepareTaskSource: async () => bind });
+  ws.openTaskCenter({ workspaceId: row.workspaceId, expectedHostId: null });
+  await ws.openTaskConversation(source, false);
+  ws.openSessionAdmin();
+  bind.mock.calls[0]![0]();
+  ws.closeSessionAdmin();
+  expect(rawState.mainView).toBe('taskCenter');
+  expect(win.path()).toBe('/workspaces/ws1/local/tasks');
+  workspacesStore().openWorkspace(row.workspaceId);
+  expect(rawState.mainView).toBe('taskCenter');
+  expect(win.path()).toBe('/workspaces/ws1/local/tasks');
 });

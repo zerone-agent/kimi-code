@@ -79,6 +79,27 @@ test('keeps separate manual and one-shot executions across a hard restart and re
     const before = await readFile(wire);
     const count = model.requests('main').length;
     const pid = server.pid;
+    const tasksBefore = await second.rest.get(list);
+    for (const _ of [1, 2]) {
+      const socket = await second.connect();
+      try {
+        await socket.subscribe(session.id);
+        const snapshot = socket.frames.find(frame => frame.type === 'turns' && frame['session_id'] === session.id);
+        for (const run of history) {
+          expect(snapshot?.['turns']).toContainEqual(expect.objectContaining({
+            turn_number: run.turn_numbers[0],
+            items: expect.arrayContaining([expect.objectContaining({ type: 'user_message', origin: expect.objectContaining({
+              kind: 'cron', job_id: task.task_id, trigger: run.trigger, execution_id: run.execution_id,
+            }) })]),
+          }));
+        }
+        expect(await second.rest.get(path + '/runs')).toMatchObject({ items: history });
+        expect(await second.rest.get(list)).toEqual(tasksBefore);
+      } finally { await socket.close(); }
+    }
+    expect(server.pid).toBe(pid);
+    expect(await readFile(wire)).toEqual(before);
+    expect(model.requests('main')).toHaveLength(count);
     await server.restart('crash');
     expect(server.pid).not.toBe(pid);
     for (const _ of [1, 2]) {

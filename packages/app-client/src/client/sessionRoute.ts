@@ -68,6 +68,7 @@ export interface SessionRouteDeps {
   fetchSessionIntoList: (sessionId: string) => Promise<'ok' | 'not-found' | 'error'>;
   openTaskSession: (source: TaskSessionSource, compose: boolean, onConflict: () => void, mode: SessionUrlMode) => Promise<number | undefined>;
   invalidateNavigation: () => void;
+  boundTaskSource: (sessionId?: string) => { source: TaskSessionSource; blocked: boolean } | undefined;
   setActiveSessionId: (id: string | undefined) => void;
 }
 
@@ -110,7 +111,13 @@ export function createSessionRoute(rawState: ExtendedState, deps: SessionRouteDe
 
   function writeSessionUrl(sessionId: string | undefined, mode: SessionUrlMode, source?: TaskSessionSource): void {
     if (rawState.mainView !== 'chat') return;
-    writeUrl(sessionUrl(sessionId), mode, source);
+    const binding = deps.boundTaskSource(sessionId);
+    if (binding?.blocked) {
+      const { workspaceId, expectedHostId } = binding.source;
+      openTaskCenter({ workspaceId, expectedHostId }, mode === 'none' ? 'replace' : mode);
+      return;
+    }
+    writeUrl(sessionUrl(sessionId), mode, binding?.source ?? source);
   }
 
   function openTaskConversation(source: TaskSessionSource, compose: boolean, mode: SessionUrlMode = 'push') {
@@ -157,6 +164,10 @@ export function createSessionRoute(rawState: ExtendedState, deps: SessionRouteDe
     if (id === undefined) {
       deps.setActiveSessionId(undefined);
       return;
+    }
+    if (deps.boundTaskSource(id)) {
+      writeSessionUrl(id, 'replace');
+      if (rawState.mainView !== 'chat') return;
     }
     if (id === rawState.activeSessionId && !returningFromWorkspaceView) return;
     if (rawState.sessions.some((s) => s.id === id)) {

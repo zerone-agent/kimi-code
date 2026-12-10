@@ -102,7 +102,7 @@ provide(ResolveImageKey, async src => result.value?.kind === 'file' && (src === 
       <p v-if="!enabled">{{ t('workspace.taskCenter.disabled') }}</p>
       <p v-else-if="!target">{{ t('workspace.taskCenter.invalid') }}</p>
       <p v-else-if="!project">{{ t('workspace.taskCenter.missing') }}</p>
-      <p v-else-if="hostChanged" role="alert">{{ t('workspace.taskCenter.sourceChanged') }} <button @click="selectWorkspace(target.workspaceId)">{{ t('workspace.taskCenter.reload') }}</button></p>
+      <p v-else-if="hostChanged" role="alert">{{ t('workspace.taskCenter.workspaceHostChanged') }} <button @click="selectWorkspace(target.workspaceId)">{{ t('workspace.taskCenter.reload') }}</button></p>
       <template v-else>
         <p v-if="!connected">{{ t('workspace.taskCenter.offline') }}
           <span v-if="updatedAt !== undefined">{{ t('workspace.taskCenter.cache', { time: new Date(updatedAt).toLocaleString(locale) }) }}</span>
