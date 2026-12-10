@@ -314,8 +314,8 @@ it('uses the current candidate title even when a cached session with the same ID
 
 it('opens a task dialog without losing the card, returns keyboard focus and formats the active language', async () => {
   vi.useFakeTimers();
-  const task = { workspaceId: 'w', sessionId: 's', taskId: 'task', task: { id: 'task', prompt: 'Review notes\nKeep the full requirement here.', cron: '0 18 * * *', createdAt: 1 }, planState: 'active', nextFireAt: Date.UTC(2026, 11, 10, 10), hasUnresolvedExecution: false, staleThresholdAt: 604800001, runCondition: 'idle', sourceLoaded: true, timeZone: 'Asia/Shanghai', historyIncomplete: false };
-  const record = { executionId: 'run', taskId: 'task', trigger: 'manual', requestedAt: 1, state: 'finished', turnNumbers: [], toolCallIds: [], resultRefs: [] };
+  const task = { workspaceId: 'w', sessionId: 's', taskId: 'task', task: { id: 'task', prompt: 'Review notes\nKeep the full requirement here.', cron: '0 18 * * *', createdAt: 1 }, planState: 'active', nextFireAt: Date.UTC(2026, 11, 10, 10, 0, 42), hasUnresolvedExecution: false, staleThresholdAt: 604800001, runCondition: 'idle', sourceLoaded: true, timeZone: 'Asia/Shanghai', historyIncomplete: false };
+  const record = { executionId: 'run', taskId: 'task', trigger: 'manual', requestedAt: Date.UTC(2026, 11, 10, 10, 1, 12), finishedAt: Date.UTC(2026, 11, 10, 10, 1, 55), state: 'finished', turnNumbers: [], toolCallIds: [], resultRefs: [] };
   api.getMeta.mockResolvedValue({ capabilities: { workspace_task_center: true } });
   api.listWorkspaceTasks.mockResolvedValue({ items: [task], incompleteSessionIds: [] });
   api.getWorkspaceTask.mockResolvedValue(task);
@@ -342,15 +342,26 @@ it('opens a task dialog without losing the card, returns keyboard focus and form
     expect(dialog.textContent).toContain(task.task.prompt);
     expect(dialog.textContent).toContain('0 18 * * *');
     expect(dialog.textContent).toContain('Asia/Shanghai');
+    expect(dialog.textContent).toContain('18:00:42 GMT+8');
     expect(host.querySelector('.instruction')).toBe(card);
     expect(scroll.scrollTop).toBe(150);
-    dialog.querySelector<HTMLButtonElement>('.run-row')!.click();
+    const history = dialog.querySelector<HTMLButtonElement>('.run-row')!;
+    history.focus();
+    history.click();
     await vi.advanceTimersByTimeAsync(0);
     expect(target.value.executionId).toBe('run');
     expect(host.querySelector('[role="dialog"]')?.textContent).toContain('run');
-    host.querySelector<HTMLButtonElement>('.detail-back')!.click();
+    expect(host.querySelector('.run-detail')?.textContent).toContain(':01:12');
+    expect(host.querySelector('.run-detail')?.textContent).toContain(':01:55');
+    expect(dialog.contains(document.activeElement)).toBe(true);
+    expect(document.activeElement?.textContent).toBe('Execution details');
+    const back = host.querySelector<HTMLButtonElement>('.detail-back')!;
+    back.focus();
+    back.click();
     await vi.advanceTimersByTimeAsync(0);
     expect(target.value.executionId).toBeUndefined();
+    expect(dialog.contains(document.activeElement)).toBe(true);
+    expect(document.activeElement?.textContent).toBe('Task details');
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
     await vi.advanceTimersByTimeAsync(0);
     expect(target.value).toEqual({ workspaceId: 'w', expectedHostId: 'remote' });
