@@ -108,7 +108,7 @@ async function createPersistedCard(service: IMarketCardService, workspaceId: str
       if (terminal) completed.resolve();
       return result;
     } catch (error) {
-      if (scope === workspaceId) completed.reject(error);
+      if (scope === workspaceId) completed.reject(error instanceof Error ? error : new Error('Market card persistence failed', { cause: error }));
       throw error;
     }
   });
