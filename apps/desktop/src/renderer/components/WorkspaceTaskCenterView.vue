@@ -20,7 +20,9 @@ const target = client.taskCenterTarget;
 const detailTitle = ref<HTMLElement>();
 watch(target, (next, previous) => {
   if (next?.taskId && previous?.taskId && next.workspaceId === previous.workspaceId && next.expectedHostId === previous.expectedHostId &&
-      (next.sessionId !== previous.sessionId || next.taskId !== previous.taskId || next.executionId !== previous.executionId)) detailTitle.value?.focus({ preventScroll: true });
+      (next.sessionId !== previous.sessionId || next.taskId !== previous.taskId || next.executionId !== previous.executionId)) {
+    detailTitle.value?.parentElement?.querySelector<HTMLButtonElement>('.ui-dialog__close')?.focus({ preventScroll: true });
+  }
 }, { flush: 'post' });
 const project = computed(() => target.value && projects.workspaceById.get(target.value.workspaceId));
 watch([target, project], ([page, workspace]) => {
@@ -127,7 +129,7 @@ provide(ResolveImageKey, async src => result.value?.kind === 'file' && (src === 
             <WorkspaceTaskCenter :tasks="tasks" :runs="[]" :available="available" :pending="pending" :names="names" :can-run="canRunWorkspaceTask" @open="openTarget" @session="conversation" @run="runNow" @cancel="cancelSchedule" />
             <div v-if="!target.taskId && updatedAt !== undefined && !tasks.length && !incomplete.length && !error" class="empty-tasks"><Icon name="clock" size="lg" /><h2>{{ t('workspace.taskCenter.empty') }}</h2><p>{{ t('workspace.taskCenter.emptyHint') }}</p></div>
             <Dialog v-if="target.taskId" :open="true" :title="t('workspace.taskCenter.' + (target.executionId ? 'executionDetails' : 'details'))" size="lg" panel-class="task-detail-dialog" :panel-style="{ borderRadius: 'var(--task-detail-radius)' }" @close="openTarget({ workspaceId: target.workspaceId })">
-              <template #head><h2 ref="detailTitle" class="detail-title" tabindex="-1">{{ t('workspace.taskCenter.' + (target.executionId ? 'executionDetails' : 'details')) }}</h2></template>
+              <template #head><h2 ref="detailTitle" class="detail-title">{{ t('workspace.taskCenter.' + (target.executionId ? 'executionDetails' : 'details')) }}</h2></template>
               <Button v-if="target.executionId" class="detail-back" variant="ghost" size="sm" icon="arrow-left" @click="openTarget({ workspaceId: target.workspaceId, sessionId: target.sessionId, taskId: target.taskId })">{{ t('workspace.taskCenter.history') }}</Button>
               <p v-if="!connected">{{ t('workspace.taskCenter.offline') }}</p>
               <p v-if="error" role="alert">{{ error }}</p>
@@ -174,7 +176,7 @@ select:focus-visible { outline: none; box-shadow: var(--p-focus-ring); }
 .task-loading { color: var(--color-text-muted); font-size: 13px; }
 .detail-source { margin: 0 0 24px; color: var(--color-text-muted); font-size: 13px; }
 .detail-back { margin-bottom: 16px; }
-.detail-title { flex: 1; margin: 0; font-size: 22px; font-weight: 600; outline: none; }
+.detail-title { flex: 1; margin: 0; font-size: 22px; font-weight: 600; }
 :global(.task-detail-dialog) { --task-detail-radius: 24px; --dialog-pad-x: 32px; }
 :global(.task-detail-dialog .ui-dialog__head) { padding-top: 28px; padding-bottom: 24px; }
 @media (max-width: 900px) { .task-header { align-items: flex-start; flex-direction: column; gap: 20px; } .skeleton-grid { grid-template-columns: 1fr; } }
