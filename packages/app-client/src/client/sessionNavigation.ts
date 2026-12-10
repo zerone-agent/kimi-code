@@ -17,9 +17,10 @@ export function createSessionNavigation(
     },
   });
   const sessionRoute = createSessionRoute(rawState, {
-    invalidateNavigation: sessionSelection.invalidateNavigation,
     boundTaskSource: sessionSelection.boundTaskSource,
     openTaskSession: sessionSelection.openTaskSession,
+    beginNavigation: sessionSelection.beginNavigation,
+    isCurrentNavigation: sessionSelection.isCurrentNavigation,
     selectSession: sessionSelection.selectSession,
     fetchSessionIntoList: sessionSelection.fetchSessionIntoList,
     setActiveSessionId: deps.setActiveSessionId,

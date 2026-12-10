@@ -570,7 +570,7 @@ const cronEffects = fromCallback(({
       execution.state === 'handing_off' || execution.state === 'running' || execution.state === 'waiting_approval' ||
       (execution.state === 'waiting_result' && execution.resultRefs.some((ref) => ref.kind === 'background')));
     if (ambiguous.length) {
-      const { journal, restorable } = await input.runtime.get(IWireService).readRestoreChains();
+      const { journal, restorable } = input.runtime.get(IWireService).readRestoreChains();
       const records = journal.filter((record) => record['agentId'] === input.runtime.agent.agentId);
       const delivered = restoredWaitDeliveries(restorable, input.runtime.agent.agentId);
       for (const execution of ambiguous) await recoverExecution(input.runtime, observer, execution, records, delivered, waitingApprovalCalls(journal, execution));

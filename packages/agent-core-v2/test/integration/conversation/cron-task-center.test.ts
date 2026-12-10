@@ -164,7 +164,7 @@ test('attributes the cron answer before later user and notification inputs are c
     await loop.settled();
     const [execution] = [...cron.getExecutionState().executions.values()];
     expect(execution?.state).toBe('finished');
-    const history = (await agent.get(IWireService).readRestoreChains()).journal;
+    const history = agent.get(IWireService).readRestoreChains().journal;
     const prompt = history.find((record) => record.type === 'turn.prompt' && record['promptId'] === execution?.promptId);
     expect(execution?.turnIds).toEqual([String(prompt?.['turnId'])]);
     expect(execution?.resultRefs).toContainEqual({ kind: 'session', turnId: String(prompt?.['turnId']) });
@@ -292,7 +292,7 @@ test.for(['scheduled', 'manual'] as const)('drains a retained %s execution and r
   const file = join(home.workspace, 'clock');
   await agent.restorePersisted();
   const persistence = new InMemoryWireRecordPersistence([
-    ...(await agent.get(IWireService).readRestoreChains()).journal,
+    ...agent.get(IWireService).readRestoreChains().journal,
     { type: 'cron.add', task: { id: 'task', cron: '* * * * *', prompt: 'retained report', createdAt: start } },
     { type: 'cron.execution_queued', executionId: 'retained', taskId: 'task', trigger, requestedAt: start,
       promptId: 'retained-prompt', idempotencyKey: 'key',
@@ -353,7 +353,7 @@ test.for(['failed', 'finished', 'interrupted'] as const)(
     model.hold('report').release();
     await done.promise;
     await agent.get(IAgentLoopService).settled();
-    const journal = (await agent.get(IWireService).readRestoreChains()).journal;
+    const journal = agent.get(IWireService).readRestoreChains().journal;
     const cut = journal.findIndex((record) => record.type === CronExecutionFinished.type);
     expect(cut).toBeGreaterThan(0);
     const restored = createTestAgent({ persistence: new InMemoryWireRecordPersistence(journal.slice(0, cut)) });
@@ -433,7 +433,7 @@ test('keeps a prompt-only cron turn uncertain when the next notification consume
     expect(model.requests()[3]?.texts('user').slice(-2)).toEqual([expect.stringContaining('queued cron report'), 'other notification']);
     const [execution] = [...cron.getExecutionState().executions.values()];
     expect(execution).toMatchObject({ state: 'needs_review', turnIds: [String(promptOnlyTurn)] });
-    const journal = (await agent.get(IWireService).readRestoreChains()).journal;
+    const journal = agent.get(IWireService).readRestoreChains().journal;
     const cut = journal.findIndex((record) => record.type === CronExecutionFinished.type);
     expect(cut).toBeGreaterThan(0);
     const restored = createTestAgent({ persistence: new InMemoryWireRecordPersistence(journal.slice(0, cut)) });
@@ -513,7 +513,7 @@ test.for(['notify', 'suppress'] as const)('tracks the result notice of a detache
     await vi.waitFor(() => expect(current()?.state).toBe('finished'), { timeout: 4000 });
     expect(current()?.resultRefs.filter((ref) => ref.kind === 'session')).toHaveLength(delivery === 'notify' ? 2 : 1);
     expect(current()?.toolCallIds).toEqual(['start-process']);
-    const journal = (await agent.get(IWireService).readRestoreChains()).journal;
+    const journal = agent.get(IWireService).readRestoreChains().journal;
     const cut = journal.findIndex((entry) => entry.type === CronExecutionFinished.type && entry['executionId'] === run.executionId);
     expect(cut).toBeGreaterThan(0);
     const terminated = journal.findIndex((entry) => entry.type === 'task.terminated');
@@ -578,7 +578,7 @@ test('records only current-session media from the scheduled tool output live and
   await vi.waitFor(() => expect(cron.getExecutionState().executions.get(run.executionId)?.state).toBe('finished'));
   expect(model.requests().at(-1)?.view.messages.some((message) => message.role === 'tool')).toBe(true);
   const files = [{ kind: 'file', artifactId: image.imageUrl.url.slice('kimi-file://'.length) }];
-  const journal = (await agent.get(IWireService).readRestoreChains()).journal;
+  const journal = agent.get(IWireService).readRestoreChains().journal;
   const records = journal.filter((entry) => entry.type !== 'cron.execution_finished' && entry.type !== 'cron.execution_observed');
   const live = cron.getExecutionState().executions.get(run.executionId)?.resultRefs.filter((ref) => ref.kind === 'file');
   expect(live).toEqual(files);
@@ -622,7 +622,7 @@ test.for(['approved', 'rejected'] as const)('recovers the %s decision on the bac
     approval.respond({ decision, selectedLabel: decision });
     const expected = decision === 'approved' ? { state: 'finished' } : { state: 'failed', failureKind: 'permission' };
     await vi.waitFor(() => expect(current()).toMatchObject(expected));
-    const journal = (await agent.get(IWireService).readRestoreChains()).journal;
+    const journal = agent.get(IWireService).readRestoreChains().journal;
     const waiting = journal.findLastIndex((entry) => entry.type === 'cron.execution_observed' && entry['state'] === 'waiting_approval');
     expect(waiting).toBeGreaterThan(0);
     expect(current()?.turnIds).toHaveLength(2);
@@ -700,7 +700,7 @@ test.for(['answered', 'rejected'])('isolates a damaged attachment from verified 
     files: [{ kind: 'file', artifactId: image.imageUrl.url.slice('kimi-file://'.length) }],
     privateDetails: false, other: 'finished',
   };
-  const journal = (await agent.get(IWireService).readRestoreChains()).journal;
+  const journal = agent.get(IWireService).readRestoreChains().journal;
   const turns = cron.getExecutionState().executions.get(media.executionId)?.turnIds;
   expect(turns).toHaveLength(1);
   const rejection = expect.objectContaining({ turnId: Number(turns?.[0]), result: expect.objectContaining({ decision: 'rejected' }) });
@@ -747,7 +747,7 @@ test.for(['manual', 'scheduled'] as const)('restores the renewal signal only for
   const createdAt = 1_800_000_000_000;
   const now = createdAt + 8 * 86400000;
   const ctx = createTestAgent({ model, persistence: new InMemoryWireRecordPersistence([
-    ...(await agent.get(IWireService).readRestoreChains()).journal,
+    ...agent.get(IWireService).readRestoreChains().journal,
     { type: 'cron.add', task: { id: 'monthly', cron: '0 9 1 * *', prompt: 'retained report', createdAt } },
     { type: 'cron.execution_queued', taskId: 'monthly', executionId: 'run', trigger, requestedAt: now, idempotencyKey: 'key', promptId: 'p',
       ...(trigger === 'scheduled' ? { scheduledAt: now, occurrenceEnd: now, coalescedCount: 1 } : {}) },
@@ -789,7 +789,7 @@ test('delivers one due occurrence when manual compaction releases the original s
     expect(runs).toHaveLength(1);
     const run = runs[0]!;
     expect(run).toMatchObject({ taskId: task!.id, trigger: 'scheduled', state: 'finished' });
-    const history = (await agent.get(IWireService).readRestoreChains()).journal;
+    const history = agent.get(IWireService).readRestoreChains().journal;
     const prompts = history.filter(record => record.type === 'turn.prompt' && record['promptId'] === run.promptId);
     expect(prompts).toHaveLength(1);
     expect(run.turnIds).toEqual([String(prompts[0]!['turnId'])]);

@@ -5,6 +5,7 @@ import type { BootStage } from '@moonshot-ai/app-core/lib';
 import { isSessionAdminLocation, logError, logInfo, logWarn, readDashboardTargetFromLocation, readSessionIdFromLocation } from '@moonshot-ai/app-core/lib';
 import { traceKeyEvent } from '../lib/trace';
 import { authStore, type AuthCheckResult } from '../stores/auth';
+import { agentRunsSsoStore } from '../stores/agentrunsSso';
 import { configStore } from '../stores/config';
 import { modelsStore } from '../stores/models';
 import { modelSwitchConfirmStore } from '../stores/modelSwitchConfirm';
@@ -92,11 +93,11 @@ async function traceBootStep<T>(
 export interface WorkspaceBootDeps {
   connectEventsIfNeeded?: () => void;
   modelProvider: UseModelProviderState;
-  bindSessionRoute: () => void;
+  bindSessionRoute: () => Promise<void>;
   restoreTaskConversation: (source: TaskSessionSource) => Promise<number | undefined>;
-  writeSessionUrl: (sessionId: string | undefined, mode: 'push' | 'replace') => void;
-  unpinSessions: (ids: string[]) => void;
   setActiveSessionId: (id: string | undefined) => void;
+  leaveToDraft: () => void;
+  unpinSessions: (ids: string[]) => void;
   sessionSelection: UseSessionSelection;
   resumeObservationReads?: () => void;
 }
@@ -198,6 +199,11 @@ export function createWorkspaceBoot(rawState: ExtendedState, deps: WorkspaceBoot
         trace('server', 'models', (reportError) => deps.modelProvider.loadModels(reportError)),
       ]);
       options.signal.throwIfAborted();
+      if (configStore().experimentalFlags['agentruns_sso'] === true) {
+        void agentRunsSsoStore().refreshStatus();
+      } else {
+        agentRunsSsoStore().reset();
+      }
 
       if (!firstLoad) await trace('auth', 'check', (reportError) => authStore().checkAuth(reportError));
       options.signal.throwIfAborted();
@@ -239,8 +245,7 @@ export function createWorkspaceBoot(rawState: ExtendedState, deps: WorkspaceBoot
         const outcome = await trace(bootStage.value, 'fetch', () => deps.sessionSelection.fetchSessionIntoList(missingActiveId, options));
         options.signal.throwIfAborted();
         if (outcome === 'not-found' && sessionsStore().activeSessionId === missingActiveId) {
-          deps.setActiveSessionId(undefined);
-          deps.writeSessionUrl(undefined, 'replace');
+          deps.leaveToDraft();
         }
       }
       const statusActiveId = sessionsStore().activeSessionId;
@@ -261,7 +266,7 @@ export function createWorkspaceBoot(rawState: ExtendedState, deps: WorkspaceBoot
         workspacesStore().selectWorkspace(workspacesStore().workspaceIdForSession(mostRecent));
       }
 
-      deps.bindSessionRoute();
+      await deps.bindSessionRoute();
       const sessionAdminDeepLink =
         typeof window !== 'undefined' && isSessionAdminLocation(routeLocation());
       if (sessionAdminDeepLink) rawState.mainView = 'sessionAdmin';

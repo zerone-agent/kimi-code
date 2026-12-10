@@ -9,7 +9,7 @@ import { encodeWorkDirKey } from '#/_base/utils/workdir-slug';
 import { IAgentLoopService } from '#/agent/loop/loop';
 import { DEFAULT_AGENT_PROFILE_NAME } from '#/app/agentProfileCatalog/agentProfileCatalog';
 import { FileMarketCardStore } from '#/app/marketCards/fileMarketCardStore';
-import type { MarketSecurityBinding } from '#/app/marketCards/marketCard';
+import type { CreateMarketCardInput, MarketSecurityBinding } from '#/app/marketCards/marketCard';
 import { IMarketCardService, IMarketDataSource, type MarketDataSource } from '#/app/marketCards/marketCardService';
 import { IProjectService } from '#/app/project/project';
 import { CronExecutionFinished } from '#/features/cron/cronExecutionOps';
@@ -92,6 +92,33 @@ const test = base.extend<TestkitAgentFixtures & { home: TestHome }>({
 const toolName = 'CreateMarketCard';
 const toolCallId = 'call_market_card';
 const prompt = { input: [{ type: 'text' as const, text: 'Save my market card.' }] };
+
+async function createPersistedCard(service: IMarketCardService, workspaceId: string, input: CreateMarketCardInput) {
+  const completed = deferred();
+  const withLock = FileMarketCardStore.prototype.withLock;
+  const persistence = vi.spyOn(FileMarketCardStore.prototype, 'withLock').mockImplementation(async function (this: FileMarketCardStore, scope, cardId, operation) {
+    let terminal = false;
+    try {
+      const result = await withLock.call(this, scope, cardId, async tx => {
+        const value = await operation(tx);
+        const attempt = tx.view.lastAttempt;
+        terminal = scope === workspaceId && attempt?.idempotencyKey === input.idempotencyKey && attempt.state !== 'running';
+        return value;
+      });
+      if (terminal) completed.resolve();
+      return result;
+    } catch (error) {
+      if (scope === workspaceId) completed.reject(error);
+      throw error;
+    }
+  });
+  try {
+    const [saved] = await Promise.all([service.create(workspaceId, input), completed.promise]);
+    return saved;
+  } finally {
+    persistence.mockRestore();
+  }
+}
 
 test('does not save a card when its conversation is cancelled during security resolution', async ({ agent, model, home }) => {
   const service = agent.get(IMarketCardService);
@@ -268,15 +295,13 @@ for (const scenario of ['rejected', 'plan', 'injected workspace', 'unknown card'
   test(`does not publish a refresh artifact for ${scenario}`, async ({ agent, model }) => {
     const workspaceId = agent.get(ISessionContext).workspaceId;
     const service = agent.get(IMarketCardService);
-    const saved = await service.create(workspaceId, {
+    const saved = await createPersistedCard(service, workspaceId, {
       securityCode: input.security_code,
       requestedDate: input.requested_date,
       adjustment: input.adjustment,
       idempotencyKey: 'before-invalid-refresh',
     });
-    await vi.waitFor(async () => {
-      expect((await service.get(workspaceId, saved.card.cardId)).lastSuccess?.runId).toBe(saved.runId);
-    });
+    expect((await service.get(workspaceId, saved.card.cardId)).lastSuccess?.runId).toBe(saved.runId);
     await agent.rpc.setPermission({ mode: scenario === 'rejected' ? 'manual' : 'yolo' });
     if (scenario === 'plan') await agent.rpc.enterPlan({});
     const args = {
@@ -455,7 +480,7 @@ test.for(['empty', 'success'] as const)('tracks a manual refresh through approva
     const accepted = (await market.get(workspaceId, saved.card.cardId)).lastAttempt!;
     expect(accepted.runId).not.toBe(saved.runId);
     expect(current()?.resultRefs).toContainEqual({ kind: 'market', workspaceId, cardId: saved.card.cardId, runId: accepted.runId });
-    const journal = (await agent.get(IWireService).readRestoreChains()).journal;
+    const journal = agent.get(IWireService).readRestoreChains().journal;
     release.resolve();
     await vi.waitFor(() => expect(current()).toMatchObject(outcome === 'empty'
       ? { state: 'failed', failureKind: 'other', error: 'EMPTY_DATA' }
@@ -495,7 +520,7 @@ test('records a rejected scheduled approval without trusting the subsequent mode
   await vi.waitFor(() => expect(cron.getExecutionState().executions.get(run.executionId)).toMatchObject({
     state: 'failed', failureKind: 'permission',
   }));
-  const journal = (await agent.get(IWireService).readRestoreChains()).journal.filter((record) =>
+  const journal = agent.get(IWireService).readRestoreChains().journal.filter((record) =>
     record.type !== 'cron.execution_finished' && (record.type !== 'cron.execution_observed' || record['state'] === 'waiting_approval'));
   for (const invalid of ['none', 'request', 'tool']) {
     const records = journal.map((record) => {
@@ -569,11 +594,11 @@ test.for(['permission', 'quota'] as const)('retains the previous market quote an
   vi.stubEnv('KIMI_CODE_EXPERIMENTAL_WORKSPACE_TASK_CENTER', '1');
   const workspaceId = agent.get(ISessionContext).workspaceId;
   const market = agent.get(IMarketCardService);
-  const saved = await market.create(workspaceId, {
+  const saved = await createPersistedCard(market, workspaceId, {
     securityCode: input.security_code, requestedDate: input.requested_date, adjustment: input.adjustment, idempotencyKey: 'seed',
   });
   const cardId = saved.card.cardId;
-  await vi.waitUntil(async () => (await market.get(workspaceId, cardId)).lastSuccess?.runId === saved.runId);
+  expect((await market.get(workspaceId, cardId)).lastSuccess?.runId).toBe(saved.runId);
   const prior = (await market.get(workspaceId, cardId)).lastSuccess;
   const original = await market.getRun(workspaceId, cardId, saved.runId);
   const csv = await market.readArtifact(workspaceId, cardId, saved.runId, 'table');

@@ -1,4 +1,4 @@
-import { enableMapSet, produce } from 'immer';
+import { current, enableMapSet, isDraft, produce } from 'immer';
 
 import type { WireRecord } from '#/wire/record';
 import { Forked } from '#/session/agentLifecycle/forked';
@@ -14,7 +14,7 @@ export function createCronExecutionState(): CronExecutionModel {
 
 export function foldCronExecution(state: CronExecutionModel, record: WireRecord): CronExecutionModel {
   if (record.type === Forked.type) return createCronExecutionState();
-  return produce(state, (model) => {
+  return produce(isDraft(state) ? current(state) : state, (model) => {
     switch (record.type) {
       case CronAdd.type: {
         const { task } = CronAdd.schema.parse(record);

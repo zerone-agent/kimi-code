@@ -236,16 +236,25 @@ export function createSessionSelection(deps: SessionSelectionDeps) {
     return generation === navigationAttempt ? generation : undefined;
   }
 
+  function beginNavigation(): number {
+    return ++navigationAttempt;
+  }
+
+  function isCurrentNavigation(navigation: number): boolean {
+    return navigation === navigationAttempt;
+  }
+
   return {
     boundTaskSource: (sessionId?: string) => boundSource && boundSource.source.sessionId === sessionId ? boundSource : undefined,
     navigationGeneration: () => navigationAttempt,
-    invalidateNavigation: () => { navigationAttempt++; },
     refreshSessionSidecars,
     fetchSessionIntoList,
     backfillPinnedSession,
     selectSession,
     openSessionLink,
     openTaskSession,
+    beginNavigation,
+    isCurrentNavigation,
   };
 }
 

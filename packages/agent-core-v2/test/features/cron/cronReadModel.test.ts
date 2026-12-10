@@ -214,7 +214,7 @@ for (const corrupt of [false, true]) {
     const wire = agent.accessor.get(IWireService);
     const gate = session.accessor.get(ISessionRunGate);
     await wire.flush();
-    await wire.readRestoreChains();
+    wire.readRestoreChains();
     expect(wire.externallyModified()).toBe(false);
     await appendFile(host.file(sessionId), corrupt ? '{truncated' : JSON.stringify(add()) + '\n');
     expect(wire.externallyModified()).toBe(true);
@@ -237,6 +237,7 @@ for (const [label, fork, accepted] of [
     for (const record of records) await host.append(ref.sessionId, record);
     const agent = createTestAgent();
     try {
+      await agent.open();
       const cron = agent.get(IAgentCronService);
       await agent.restore(records);
       expect(cron.list().map(task => task.id)).toEqual(accepted ? [] : ['task']);

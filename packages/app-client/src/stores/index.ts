@@ -3,6 +3,7 @@ export { useSessionsStore, sessionsStore } from './sessions';
 export { useNotificationsStore, notificationsStore } from './notifications';
 export { useModelsStore, modelsStore } from './models';
 export { useAuthStore, authStore, type AuthCheckResult, type SwitchManagedWorkspaceOutcome } from './auth';
+export { useAgentRunsSsoStore, agentRunsSsoStore } from './agentrunsSso';
 export { useApprovalsStore, approvalsStore } from './approvals';
 export { useTasksStore, tasksStore } from './tasks';
 export { useAgentStatesStore, agentStatesStore } from './agentStates';
@@ -33,3 +34,4 @@ export { useNewSessionEnvironmentStore, newSessionEnvironmentStore, type NewSess
 export { useWorktreesStore, worktreesStore, type WorktreeRemovalItem, type WorktreeRemovalRequest, type WorktreeRemovalState, type WorktreeSessionRemovalFailure } from './worktrees';
 export { usePinnedOrderStore, pinnedOrderStore } from './pinnedOrder';
 export { useUiPreferencesStore, uiPreferencesStore } from './uiPreferences';
+export { useCliSessionImportStore, cliSessionImportStore } from './cliSessionImport';

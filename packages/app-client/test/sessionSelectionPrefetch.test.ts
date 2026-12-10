@@ -93,6 +93,56 @@ describe('session selection transcript prefetch', () => {
     },
   );
 
+  it.each(['prepare', 'list'] as const)('does not activate a task source after another navigation during %s', async stage => {
+    const source = { workspaceId: 'workspace', expectedHostId: 'dev', sessionId: 'b' };
+    const fresh = { ...session('b'), hostId: 'dev' };
+    sessionsStore().setSessions([session('a'), fresh]);
+    const entered = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    const bind = vi.fn(() => vi.fn());
+    const listSessions = vi.fn(async () => {
+      if (stage === 'list') {
+        entered.resolve();
+        await release.promise;
+      }
+      return { items: [fresh], nextPageToken: null };
+    });
+    initClientApi(Object.assign(createFakeKimiWebApi({ listSessions }), {
+      prepareTaskSource: async () => {
+        if (stage === 'prepare') {
+          entered.resolve();
+          await release.promise;
+        }
+        return bind;
+      },
+    }));
+    const prefetch = vi.fn();
+    const writeSessionUrl = vi.fn();
+    const selection = createSessionSelection({
+      modelProvider: { skillsBySession: ref({}), loadSkillsForSession: vi.fn() } as never,
+      appendSession: sessionsStore().appendSession,
+      setActiveSessionId: sessionsStore().setActiveSessionId,
+      markSessionStatusSettled: vi.fn(),
+      writeSessionUrl,
+      setMainView: vi.fn(),
+      setSessionLoading: vi.fn(),
+      hasLoadedMessages: () => false,
+      prefetchMainConversation: prefetch,
+    });
+
+    const opening = selection.openTaskSession(source, false, vi.fn());
+    await entered.promise;
+    const navigation = selection.beginNavigation();
+    release.resolve();
+
+    expect(await opening).toBeUndefined();
+    expect(selection.isCurrentNavigation(navigation)).toBe(true);
+    expect(sessionsStore().activeSessionId).toBe('a');
+    expect(bind).not.toHaveBeenCalled();
+    expect(prefetch).not.toHaveBeenCalled();
+    expect(writeSessionUrl).not.toHaveBeenCalled();
+  });
+
   it('subscribes the conversation before the active session flips', async () => {
     const order: string[] = [];
     const selection = createSessionSelection({
@@ -141,10 +191,11 @@ describe('session selection transcript prefetch', () => {
     });
     setWorkspacesHooks({
       selectSession: selection.selectSession,
-      setActiveSessionId,
-      setSessionLoading: setLoading,
-      setMainView: vi.fn(),
-      writeSessionUrl: vi.fn(),
+      openDraft: () => {
+        setActiveSessionId(undefined);
+        setLoading(false);
+      },
+      leaveToDraft: vi.fn(),
     });
 
     await selection.selectSession('a', { urlMode: 'none' });
