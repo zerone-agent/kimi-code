@@ -146,7 +146,8 @@ export function useWorkspaceTasks(context: Readonly<Ref<TaskPageContext>>, api =
     if (next.hostId !== previous?.hostId || next.target?.workspaceId !== previous?.target?.workspaceId ||
         next.target?.sessionId !== previous?.target?.sessionId || next.target?.taskId !== previous?.target?.taskId ||
         next.target?.executionId !== previous?.target?.executionId) {
-      for (const item of resources) item.reset();
+      const workspaceChanged = next.hostId !== previous?.hostId || next.target?.workspaceId !== previous?.target?.workspaceId;
+      for (const item of workspaceChanged ? resources : [task, history, execution]) item.reset();
     }
     pending.value = false;
     loading.value = false;

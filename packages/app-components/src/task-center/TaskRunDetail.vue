@@ -3,9 +3,11 @@ import type { AppWorkspaceTaskRun, AppWorkspaceTaskResultRef } from '@moonshot-a
 import { useKimiI18n } from '@moonshot-ai/app-i18n';
 import { computed } from 'vue';
 import { runStateText } from './runStateText';
+import { taskDate } from './taskPresentation';
 const props = defineProps<{ run: AppWorkspaceTaskRun; available: boolean; sourceLoaded?: boolean }>();
 const emit = defineEmits<{ result: [ref: AppWorkspaceTaskResultRef]; locate: [target: { turnNumber?: number; toolId?: string }] }>();
-const { t, locale } = useKimiI18n();
+const i18n = useKimiI18n();
+const { t } = i18n;
 const timeline = computed(() => Object.entries({
   scheduledAt: props.run.trigger === 'scheduled' ? props.run.scheduledAt : undefined,
   requestedAt: props.run.requestedAt, handedOffAt: props.run.handedOffAt, startedAt: props.run.startedAt, finishedAt: props.run.finishedAt,
@@ -21,11 +23,11 @@ function reference(result: AppWorkspaceTaskResultRef) {
 </script>
 
 <template>
-  <section>
-    <h2>{{ run.executionId }}</h2>
+  <section class="run-detail">
+    <p class="execution-id">{{ run.executionId }}</p>
     <p>{{ t('workspace.taskCenter.' + run.trigger) }} · {{ runStateText(t, run.state, available && sourceLoaded === true) }}</p>
-    <p v-if="run.trigger === 'scheduled'">{{ t('workspace.taskCenter.occurrences', { count: run.coalescedCount }) }} · {{ new Date(run.scheduledAt).toLocaleString(locale) }} – {{ new Date(run.occurrenceEnd).toLocaleString(locale) }}</p>
-    <ol><li v-for="event in timeline" :key="event.key">{{ t('workspace.taskCenter.' + event.key) }} · {{ new Date(event.value).toLocaleString(locale) }}</li></ol>
+    <p v-if="run.trigger === 'scheduled'">{{ t('workspace.taskCenter.occurrences', { count: run.coalescedCount }) }} · {{ taskDate(run.scheduledAt, i18n.locale) }} – {{ taskDate(run.occurrenceEnd, i18n.locale) }}</p>
+    <ol><li v-for="event in timeline" :key="event.key">{{ t('workspace.taskCenter.' + event.key) }} · {{ taskDate(event.value, i18n.locale) }}</li></ol>
     <p v-if="run.failureKind">{{ t('workspace.taskCenter.' + run.failureKind) }}</p>
     <p v-if="run.error" role="alert">{{ run.error }}</p>
     <p v-for="id in run.turnNumbers" :key="id"><button :disabled="!available" @click="emit('locate', { turnNumber: id })">{{ t('workspace.taskCenter.turn') }} · {{ id }}</button></p>
@@ -38,3 +40,15 @@ function reference(result: AppWorkspaceTaskResultRef) {
     </li></ul>
   </section>
 </template>
+
+<style scoped>
+.run-detail { font-size: 14px; line-height: 1.7; overflow-wrap: anywhere; }
+.execution-id { font-size: 12px; color: var(--color-text-muted); font-variant-numeric: tabular-nums; }
+ol { padding: 16px 20px 16px 38px; border-radius: 16px; background: var(--color-fill-1); }
+li + li { margin-top: 8px; }
+h3 { margin-top: 24px; font-size: 14px; font-weight: 500; }
+button { padding: 7px 12px; border: 1px solid var(--color-line); border-radius: 8px; background: var(--color-surface-raised); color: var(--color-text); font: inherit; text-align: left; overflow-wrap: anywhere; cursor: pointer; }
+button:hover { background: var(--color-hover); }
+button:focus-visible { outline: none; box-shadow: var(--p-focus-ring); }
+button:disabled { opacity: .5; cursor: default; }
+</style>

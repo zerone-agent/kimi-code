@@ -1,5 +1,6 @@
 import { effectScope, ref } from 'vue';
 import { expect, it, vi } from 'vitest';
+import type { TaskCenterTarget } from '@moonshot-ai/app-core/lib';
 import { DaemonKimiWebApi } from '@moonshot-ai/app-core/api';
 import { initClientApi, resetClientApi } from '../src/client/api';
 import { taskSessionPages, useWorkspaceTasks } from '../src/composables/useWorkspaceTasks';
@@ -79,4 +80,29 @@ it.each([false, 'all'] as const)('keeps every workspace session page on its owni
       { workspace_id: 'workspace', archived: String(archived), page_token: 'next' },
     ]);
   } finally { resetClientApi(); vi.unstubAllGlobals(); }
+});
+
+
+it('keeps the same workspace list behind task details but clears it before a host or workspace switch', async () => {
+  vi.useFakeTimers();
+  const context = ref<{ target: TaskCenterTarget; hostId: string; enabled: boolean }>({ target: { workspaceId: 'A' }, hostId: 'first', enabled: true });
+  const row = { taskId: 'task', workspaceId: 'A', sessionId: 'source' };
+  const pending = Promise.withResolvers<never>();
+  const list = vi.fn().mockResolvedValueOnce({ items: [row], incompleteSessionIds: [] }).mockReturnValue(pending.promise);
+  const scope = effectScope();
+  try {
+    const data = scope.run(() => useWorkspaceTasks(context, createFakeKimiWebApi({ listWorkspaceTasks: list })))!;
+    await vi.advanceTimersByTimeAsync(0);
+    expect(data.tasks.value).toEqual([row]);
+    context.value = { ...context.value, target: { workspaceId: 'A', sessionId: 'source', taskId: 'task' } };
+    expect(data.tasks.value).toEqual([row]);
+    context.value = { ...context.value, target: { workspaceId: 'A' } };
+    expect(data.tasks.value).toEqual([row]);
+    context.value = { ...context.value, hostId: 'second' };
+    expect(data.tasks.value).toEqual([]);
+    context.value = { ...context.value, target: { workspaceId: 'B' } };
+    expect(data.tasks.value).toEqual([]);
+    pending.reject(new Error('obsolete pending snapshot'));
+    await vi.advanceTimersByTimeAsync(0);
+  } finally { scope.stop(); vi.useRealTimers(); }
 });

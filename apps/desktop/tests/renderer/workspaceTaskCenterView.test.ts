@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { createApp, h, nextTick, ref } from 'vue';
 import { afterEach, expect, it, vi } from 'vitest';
-import { createKimiI18n } from '@moonshot-ai/app-i18n';
+import { createKimiI18n, KimiI18nKey } from '@moonshot-ai/app-i18n';
 import type { TaskCenterTarget } from '@moonshot-ai/app-core/lib';
 
 const api = vi.hoisted(() => ({ getMeta: vi.fn(), listSessions: vi.fn(), listWorkspaceTasks: vi.fn(), getWorkspaceTask: vi.fn(),
@@ -28,14 +28,17 @@ vi.mock('@moonshot-ai/app-components', async () => ({
 vi.mock('../../../../packages/app-components/src/FilePreview.vue', () => ({ default: {} }));
 import View from '../../src/renderer/components/WorkspaceTaskCenterView.vue';
 
-afterEach(() => { target.value = { workspaceId: 'w' }; client.activeSessionId.value = 's'; vi.useRealTimers(); vi.clearAllMocks(); });
-async function mount() {
+afterEach(() => { document.body.replaceChildren(); target.value = { workspaceId: 'w' }; client.activeSessionId.value = 's'; vi.useRealTimers(); vi.clearAllMocks(); });
+async function mount(locale = 'en') {
   const host = document.createElement('div');
   const conversation = vi.fn();
-  const app = createApp(View, { onConversation: conversation }).use(createKimiI18n({ locale: 'en' }));
+  const i18n = createKimiI18n({ locale });
+  const app = createApp(View, { onConversation: conversation }).use(i18n);
+  app.provide(KimiI18nKey, { t: (key, params) => i18n.global.t(key, params as never), get locale() { return i18n.global.locale.value; } });
+  document.body.append(host);
   app.mount(host);
   await vi.advanceTimersByTimeAsync(0);
-  return { host, conversation, app };
+  return { host: document.body, conversation, app, i18n };
 }
 it('checks the owner capability and does not poll an older remote host', async () => {
   vi.useFakeTimers();
@@ -95,6 +98,11 @@ it('opens source-session media and the referenced market run only after an expli
     expect(device).toHaveBeenLastCalledWith('remote');
     expect(api.getSessionMediaBlob).toHaveBeenCalledWith('s', 'source-file', { workspaceId: 'w', expectedHostId: 'remote', maxBytes: expect.any(Number), signal: expect.any(AbortSignal) });
     expect(host.textContent).toContain('Source text');
+    const previews = host.querySelectorAll('[role="dialog"]');
+    expect(previews).toHaveLength(2);
+    previews[1]!.querySelector<HTMLButtonElement>('[aria-label="Close"]')!.click();
+    await nextTick();
+    expect(host.querySelectorAll('[role="dialog"]')).toHaveLength(1);
     click('prior-run');
     await vi.advanceTimersByTimeAsync(0);
     expect(api.getMarketCardRun).toHaveBeenCalledWith('w', 'card', 'prior-run', { expectedHostId: 'remote', signal: expect.any(AbortSignal) });
@@ -118,12 +126,16 @@ it('names unloaded sources from owner summaries and refreshes after actions and 
     const row = host.querySelector('li')!;
     expect(row.textContent).toContain('Older conversation');
     expect(api.listSessions).toHaveBeenLastCalledWith({ workspaceId: 'w', archived: 'all', localOnly: true, pageToken: 'next' }, { expectedHostId: 'remote', signal: expect.any(AbortSignal) });
-    const click = (label: string) => [...row.querySelectorAll('button')].find(b => b.textContent === label)!.click();
-    click('Run now');
+    const click = async (label: string) => {
+      row.querySelector<HTMLButtonElement>('[aria-haspopup="menu"]')!.click();
+      await nextTick();
+      [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(b => b.textContent === label)!.click();
+    };
+    await click('Run now');
     await vi.advanceTimersByTimeAsync(0);
     expect(api.runWorkspaceTask).toHaveBeenCalledTimes(1);
     expect(host.textContent).toContain('Execution request accepted');
-    click('Cancel future schedule');
+    await click('Cancel future schedule');
     await vi.advanceTimersByTimeAsync(0);
     expect(api.cancelWorkspaceTask).toHaveBeenCalledTimes(1);
     expect(host.textContent).toContain('Work already handed off and manual requests continue');
@@ -163,7 +175,7 @@ it('shows a readable older run and its source even when the latest execution cor
     target.value = { workspaceId: 'w', sessionId: 's', taskId: 'task' };
     await vi.advanceTimersByTimeAsync(0);
     expect(host.textContent).toContain('Execution history');
-    expect(host.textContent).toContain('older');
+    expect(host.querySelector('button[title="older"]')).not.toBeNull();
     expect(host.textContent).toContain('Could not read these sessions');
     api.getWorkspaceTaskRun.mockRejectedValue(new Error('Execution unreadable'));
     target.value = { workspaceId: 'w', sessionId: 's', taskId: 'task', executionId: 'damaged' };
@@ -296,5 +308,66 @@ it('uses the current candidate title even when a cached session with the same ID
     [...host.querySelectorAll('button')].find(button => button.textContent === 'Create in conversation')!.click();
     await vi.advanceTimersByTimeAsync(0);
     expect(host.textContent).toContain('Current source name');
+  } finally { app.unmount(); }
+});
+
+
+it('opens a task dialog without losing the card, returns keyboard focus and formats the active language', async () => {
+  vi.useFakeTimers();
+  const task = { workspaceId: 'w', sessionId: 's', taskId: 'task', task: { id: 'task', prompt: 'Review notes\nKeep the full requirement here.', cron: '0 18 * * *', createdAt: 1 }, planState: 'active', nextFireAt: Date.UTC(2026, 11, 10, 10), hasUnresolvedExecution: false, staleThresholdAt: 604800001, runCondition: 'idle', sourceLoaded: true, timeZone: 'Asia/Shanghai', historyIncomplete: false };
+  const record = { executionId: 'run', taskId: 'task', trigger: 'manual', requestedAt: 1, state: 'finished', turnNumbers: [], toolCallIds: [], resultRefs: [] };
+  api.getMeta.mockResolvedValue({ capabilities: { workspace_task_center: true } });
+  api.listWorkspaceTasks.mockResolvedValue({ items: [task], incompleteSessionIds: [] });
+  api.getWorkspaceTask.mockResolvedValue(task);
+  api.listWorkspaceTaskRuns.mockResolvedValue({ items: [record], incompleteSessionIds: [] });
+  api.getWorkspaceTaskRun.mockResolvedValue(record);
+  const { host, app, i18n } = await mount('zh');
+  try {
+    const card = host.querySelector<HTMLButtonElement>('.instruction')!;
+    const scroll = host.querySelector<HTMLElement>('.task-scroll')!;
+    scroll.scrollTop = 150;
+    expect(card.textContent).toBe('Review notes');
+    expect(card.getAttribute('aria-label')).toBe(task.task.prompt);
+    expect(host.querySelector('.task-time')?.textContent).toContain('12月10日');
+    expect(host.querySelector('.task-time')?.textContent).toContain('18:00');
+    expect(host.textContent).not.toMatch(/AM|PM/);
+    i18n.global.locale.value = 'en';
+    await nextTick();
+    expect(host.querySelector('.task-time')?.textContent).toContain('Dec 10');
+    card.focus();
+    card.click();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(target.value).toEqual({ workspaceId: 'w', sessionId: 's', taskId: 'task', expectedHostId: 'remote' });
+    const dialog = host.querySelector('[role="dialog"]')!;
+    expect(dialog.textContent).toContain(task.task.prompt);
+    expect(dialog.textContent).toContain('0 18 * * *');
+    expect(dialog.textContent).toContain('Asia/Shanghai');
+    expect(host.querySelector('.instruction')).toBe(card);
+    expect(scroll.scrollTop).toBe(150);
+    dialog.querySelector<HTMLButtonElement>('.run-row')!.click();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(target.value.executionId).toBe('run');
+    expect(host.querySelector('[role="dialog"]')?.textContent).toContain('run');
+    host.querySelector<HTMLButtonElement>('.detail-back')!.click();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(target.value.executionId).toBeUndefined();
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(target.value).toEqual({ workspaceId: 'w', expectedHostId: 'remote' });
+    expect(host.querySelector('[role="dialog"]')).toBeNull();
+    expect(document.activeElement).toBe(card);
+    expect(scroll.scrollTop).toBe(150);
+    const more = host.querySelector<HTMLButtonElement>('[aria-haspopup="menu"]')!;
+    more.focus();
+    more.click();
+    await vi.advanceTimersByTimeAsync(0);
+    const menu = host.querySelector('[role="menu"]')!;
+    expect(document.activeElement?.textContent).toBe('Run now');
+    menu.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+    expect(document.activeElement?.textContent).toBe('Cancel future schedule');
+    menu.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    await nextTick();
+    expect(host.querySelector('[role="menu"]')).toBeNull();
+    expect(document.activeElement).toBe(more);
   } finally { app.unmount(); }
 });

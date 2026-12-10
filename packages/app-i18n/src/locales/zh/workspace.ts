@@ -1,5 +1,16 @@
 export default {
   taskCenter: {
+    description: '让任务按计划执行，结果留在原会话中。',
+    actions: '任务操作：{task}',
+    conversationResult: '按计划在原会话中执行，保留上下文和运行结果。',
+    status: '任务状态',
+    requirement: '任务内容',
+    schedule: '执行计划',
+    details: '任务详情',
+    executionDetails: '执行详情',
+    openConversation: '打开原会话',
+    emptyHint: '在已有会话中描述任务和执行时间，即可在这里查看。',
+
     title: '任务中心',
     create: '在会话中创建',
     empty: '暂无定时任务',

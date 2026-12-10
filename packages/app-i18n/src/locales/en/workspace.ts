@@ -1,5 +1,16 @@
 export default {
   taskCenter: {
+    description: 'Run work on a schedule and keep the results in the original conversation.',
+    actions: 'Task actions: {task}',
+    conversationResult: 'Run in the original conversation with its context and results kept together.',
+    status: 'Task status',
+    requirement: 'Requirement',
+    schedule: 'Schedule',
+    details: 'Task details',
+    executionDetails: 'Execution details',
+    openConversation: 'Open conversation',
+    emptyHint: 'Describe the task and when to run it in an existing conversation.',
+
     title: 'Task Center',
     create: 'Create in conversation',
     empty: 'No scheduled tasks',

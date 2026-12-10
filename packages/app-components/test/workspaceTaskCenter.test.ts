@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { createSSRApp, h } from 'vue';
 import { renderToString } from 'vue/server-renderer';
 import { expect, it } from 'vitest';
@@ -6,6 +7,7 @@ import { canRunWorkspaceTask } from '@moonshot-ai/app-client/composables';
 import type { AppWorkspaceTask, AppWorkspaceTaskRun } from '@moonshot-ai/app-core/api';
 import WorkspaceTaskCenter from '../src/task-center/WorkspaceTaskCenter.vue';
 import TaskRunDetail from '../src/task-center/TaskRunDetail.vue';
+import { taskDate } from '../src/task-center/taskPresentation';
 
 const run: AppWorkspaceTaskRun = { trigger: 'manual', executionId: 'r', taskId: 't', idempotencyKey: 'k', promptId: 'p', state: 'needs_review', turnNumbers: [7], toolCallIds: [], requestedAt: 1, resultRefs: [] };
 const task: AppWorkspaceTask = { workspaceId: 'w', sessionId: 's', taskId: 't', task: { id: 't', cron: '* * * * *', prompt: 'Summarize expenses', createdAt: 1 }, timeZone: 'UTC', planState: 'active', nextFireAt: 2, runCondition: 'busy', sourceLoaded: true, historyIncomplete: false, staleThresholdAt: 604800001, hasUnresolvedExecution: false };
@@ -16,8 +18,11 @@ it('shows the source and instruction together and distinguishes busy from unreso
   app.use(createKimiI18n({ locale: 'zh' }));
   const html = await renderToString(app);
   expect(html).toMatch(/<li[^>]*>(?:(?!<\/li>).)*Summarize expenses(?:(?!<\/li>).)*Source session(?:(?!<\/li>).)*<\/li>/s);
-  expect(html).toMatch(/<button disabled[^>]*>立即运行/);
-  expect(html).toContain('取消后续定时');
+  const detail = createSSRApp(() => h(WorkspaceTaskCenter, { tasks: [], taskRef: task, detail: { ...task, hasUnresolvedExecution: true }, runs: [], names: new Map(), pending: false, available: true, canRun: canRunWorkspaceTask }));
+  detail.use(createKimiI18n({ locale: 'zh' }));
+  const document = new DOMParser().parseFromString(await renderToString(detail), 'text/html');
+  expect([...document.querySelectorAll('button')].find(button => button.textContent === '立即运行')?.disabled).toBe(true);
+  expect(document.body.textContent).toContain('取消后续定时');
 });
 
 it('displays an unresolved execution and absence of evidence', async () => {
@@ -35,29 +40,32 @@ it('distinguishes one-time and recurring handoff rules and shows the coalesced o
     { ...task, taskId: 'repeat', staleThresholdAt: 604800001 },
     { ...task, taskId: 'unlimited', staleThresholdAt: null },
   ];
-  const app = createSSRApp(() => h(WorkspaceTaskCenter, { tasks: rows, runs: [], names: new Map(), pending: false, available: true, canRun: canRunWorkspaceTask }));
-  app.use(createKimiI18n({ locale: 'en' }));
-  const html = await renderToString(app);
-  const [first, repeat, unlimited] = html.match(/<li\b[^>]*>.*?<\/li>/gs) ?? [];
+  const contents = await Promise.all(rows.map(async row => {
+    const app = createSSRApp(() => h(WorkspaceTaskCenter, { tasks: [], taskRef: row, detail: row, runs: [], names: new Map(), pending: false, available: true, canRun: canRunWorkspaceTask }));
+    app.use(createKimiI18n({ locale: 'en' }));
+    return renderToString(app);
+  }));
+  const [first, repeat, unlimited] = contents;
   expect(first).toContain('One-time');
   expect(first).toContain('Ends on scheduled handoff');
   expect(repeat).toContain('Recurring');
-  expect(repeat).toContain('Ends on the next scheduled handoff at or after ' + new Date(604800001).toLocaleString('en', { timeZone: 'UTC' }));
+  expect(repeat).toContain('Ends on the next scheduled handoff at or after ' + taskDate(604800001, 'en', 'UTC'));
   expect(unlimited).toContain('Recurring');
   expect(unlimited).toContain('No age limit');
   const detail = createSSRApp(() => h(TaskRunDetail, { run: { ...run, trigger: 'scheduled', scheduledAt: 1, occurrenceEnd: 5000, coalescedCount: 3 }, available: true }));
   detail.use(createKimiI18n({ locale: 'en' }));
   const output = await renderToString(detail);
   expect(output).toContain('3 scheduled occurrences');
-  expect(output).toContain(new Date(5000).toLocaleString('en'));
+  expect(output).toContain(taskDate(5000, 'en'));
 });
 
 it.each([true, false])('offers cancellation with disabled scheduling only for a loaded source (%s)', async sourceLoaded => {
-  const app = createSSRApp(() => h(WorkspaceTaskCenter, { tasks: [{ ...task, sourceLoaded, runCondition: 'disabled' }],
+  const app = createSSRApp(() => h(WorkspaceTaskCenter, { tasks: [], taskRef: task, detail: { ...task, sourceLoaded, runCondition: 'disabled' },
     runs: [], names: new Map(), pending: false, available: true, canRun: canRunWorkspaceTask }));
   app.use(createKimiI18n({ locale: 'en' }));
   const html = await renderToString(app);
-  expect(html).toMatch(sourceLoaded ? /<button(?! disabled)[^>]*>Cancel future schedule/ : /<button disabled[^>]*>Cancel future schedule/);
+  const document = new DOMParser().parseFromString(html, 'text/html');
+  expect([...document.querySelectorAll('button')].find(button => button.textContent === 'Cancel future schedule')?.disabled).toBe(!sourceLoaded);
   expect(html.includes('Open the source conversation to')).toBe(!sourceLoaded);
 });
 
