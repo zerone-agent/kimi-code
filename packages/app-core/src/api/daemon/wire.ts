@@ -1140,6 +1140,7 @@ export interface WireWorkspaceTask {
   time_zone: string;
   run_condition: 'unloaded' | 'busy' | 'idle' | 'disabled';
   latest_execution?: WireWorkspaceTaskRun;
+  source_loaded: boolean;
   has_unresolved_execution: boolean;
   stale_threshold_at: number | null;
   history_incomplete: boolean;

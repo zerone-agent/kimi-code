@@ -2,6 +2,7 @@
 import type { AppWorkspaceTask, AppWorkspaceTaskRef, AppWorkspaceTaskRun } from '@moonshot-ai/app-core/api';
 import type { TaskCenterTarget } from '@moonshot-ai/app-core/lib';
 import { useKimiI18n } from '@moonshot-ai/app-i18n';
+import { runStateText } from './runStateText';
 
 defineProps<{ tasks: AppWorkspaceTask[]; taskRef?: AppWorkspaceTaskRef; detail?: AppWorkspaceTask; runs: AppWorkspaceTaskRun[];
   names: ReadonlyMap<string, string>; available: boolean; pending: boolean; canRun: (task: AppWorkspaceTask) => boolean }>();
@@ -25,16 +26,17 @@ function date(value: number, timeZone: string) {
       <p v-if="row.nextFireAt != null">{{ t('workspace.taskCenter.next') }} · {{ date(row.nextFireAt, row.timeZone) }}</p>
       <p v-if="row.endedAt != null">{{ t('workspace.taskCenter.end') }} · {{ date(row.endedAt, row.timeZone) }}</p>
       <p>{{ t('workspace.taskCenter.' + (row.runCondition === 'disabled' ? 'schedulingDisabled' : row.runCondition)) }}</p>
+      <p v-if="row.planState === 'active' && !row.sourceLoaded">{{ t('workspace.taskCenter.openSource') }}</p>
       <p v-if="row.historyIncomplete">{{ t('workspace.taskCenter.gap') }}</p>
-      <p v-if="row.latestExecution">{{ t('workspace.taskCenter.latest') }} · {{ t('workspace.taskCenter.' + row.latestExecution.state) }}</p>
+      <p v-if="row.latestExecution">{{ t('workspace.taskCenter.latest') }} · {{ runStateText(t, row.latestExecution.state, available && row.sourceLoaded) }}</p>
       <p v-else-if="!row.historyIncomplete">{{ t('workspace.taskCenter.noRuns') }}</p>
       <button :disabled="!available || pending || !canRun(row)" @click="emit('run', row)">{{ t('workspace.taskCenter.run') }}</button>
-      <button :disabled="!available || pending || row.planState !== 'active' || row.runCondition === 'unloaded'" @click="emit('cancel', row)">{{ t('workspace.taskCenter.cancel') }}</button>
+      <button :disabled="!available || pending || row.planState !== 'active' || !row.sourceLoaded" @click="emit('cancel', row)">{{ t('workspace.taskCenter.cancel') }}</button>
     </li>
   </ul>
   <section v-if="taskRef">
     <h2>{{ t('workspace.taskCenter.history') }}</h2>
-    <ul><li v-for="run in runs" :key="run.executionId"><button @click="emit('open', { ...taskRef, executionId: run.executionId })">{{ run.executionId }} · {{ t('workspace.taskCenter.' + run.state) }}</button></li></ul>
+    <ul><li v-for="run in runs" :key="run.executionId"><button @click="emit('open', { ...taskRef, executionId: run.executionId })">{{ run.executionId }} · {{ runStateText(t, run.state, available && detail?.sourceLoaded === true) }}</button></li></ul>
   </section>
 </template>
 

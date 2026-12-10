@@ -719,3 +719,48 @@ test.for(['answered', 'rejected'])('isolates a damaged attachment from verified 
     await restored.dispose();
   }
 });
+
+test('only the final scheduled handoff asks to renew a monthly task', async ({ agent, model, clockFile }) => {
+  model.script(call('CronCreate', { cron: '0 9 1 * *', prompt: 'monthly report', recurring: true }),
+    say('scheduled'), say('extra report'), say('final report'));
+  await agent.rpc.prompt({ input: [{ type: 'text', text: 'schedule a monthly report' }] });
+  await agent.untilTurnEnd();
+  const cron = agent.get(IAgentCronService);
+  const [task] = cron.list();
+  writeFileSync(clockFile, String(task!.createdAt + 8 * 86400000));
+  const extra = deferred();
+  agent.dispatcher.onDidDispatch(CronExecutionFinished, () => extra.resolve());
+  await cron.requestRun(task!.id, { idempotencyKey: 'extra' });
+  await extra.promise;
+  expect(cron.getTask(task!.id)).toEqual(task);
+  const final = deferred();
+  agent.dispatcher.onDidDispatch(CronExecutionFinished, () => final.resolve());
+  writeFileSync(clockFile, String(new Date(2027, 1, 1, 9).getTime()));
+  await cron.tick();
+  await final.promise;
+  expect(cron.getTask(task!.id)).toBeUndefined();
+  expect(model.requests()[3]?.texts('user').at(-1)).toContain('stale="true"');
+  expect(model.requests()[2]?.texts('user').at(-1)).not.toContain('stale="true"');
+});
+
+test.for(['manual', 'scheduled'] as const)('restores the renewal signal only for a final scheduled queued handoff (%s)', async (trigger, { agent, model, clockFile }) => {
+  const createdAt = 1_800_000_000_000;
+  const now = createdAt + 8 * 86400000;
+  const ctx = createTestAgent({ model, persistence: new InMemoryWireRecordPersistence([
+    ...(await agent.get(IWireService).readRestoreChains()).journal,
+    { type: 'cron.add', task: { id: 'monthly', cron: '0 9 1 * *', prompt: 'retained report', createdAt } },
+    { type: 'cron.execution_queued', taskId: 'monthly', executionId: 'run', trigger, requestedAt: now, idempotencyKey: 'key', promptId: 'p',
+      ...(trigger === 'scheduled' ? { scheduledAt: now, occurrenceEnd: now, coalescedCount: 1 } : {}) },
+  ]) });
+  try {
+    writeFileSync(clockFile, String(now));
+    ctx.kimiConfig = { ...ctx.kimiConfig, cron: { clock: 'file:' + clockFile, manualTick: true, noJitter: true } };
+    const done = deferred();
+    ctx.dispatcher.onDidDispatch(CronExecutionFinished, () => done.resolve());
+    model.script(say('report ready'));
+    await ctx.restorePersisted();
+    await done.promise;
+    expect(ctx.get(IAgentCronService).list()).toHaveLength(trigger === 'manual' ? 1 : 0);
+    expect(model.requests()[0]?.texts('user').at(-1)?.includes('stale="true"')).toBe(trigger === 'scheduled');
+  } finally { await ctx.dispose(); }
+});

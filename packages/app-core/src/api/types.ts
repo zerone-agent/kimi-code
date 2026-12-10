@@ -407,6 +407,8 @@ export interface SessionIdProjection {
 }
 
 export interface ListSessionIdsInput {
+  localOnly?: boolean;
+  query?: string;
   workspaceIds?: string[];
   busy?: boolean;
   activities?: SessionActivity[];
@@ -1270,6 +1272,8 @@ export interface FileMediaSource {
 }
 
 export interface FileDownloadOptions extends MediaBlobOptions {
+  expectedHostId?: string | null;
+  workspaceId?: string;
   maxBytes?: number;
 }
 
@@ -1369,6 +1373,7 @@ export interface AppWorkspaceTask extends AppWorkspaceTaskRef {
   timeZone: string;
   runCondition: 'unloaded' | 'busy' | 'idle' | 'disabled';
   latestExecution?: AppWorkspaceTaskRun;
+  sourceLoaded: boolean;
   hasUnresolvedExecution: boolean;
   staleThresholdAt: number | null;
   historyIncomplete: boolean;
@@ -1417,7 +1422,14 @@ export interface AppCreateMarketCardInput {
 
 export type AppMarketArtifactKind = 'raw' | 'table' | 'response';
 
+export interface TaskSessionSource {
+  workspaceId: string;
+  sessionId: string;
+  expectedHostId: string | null;
+}
+
 export interface ReadRequestOptions {
+  expectedHostId?: string | null;
   background?: boolean;
   signal?: AbortSignal;
 }

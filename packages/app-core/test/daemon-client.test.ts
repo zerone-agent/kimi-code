@@ -1805,7 +1805,7 @@ it('maps scheduled task resources and refuses unsupported target daemons before 
   const run = { execution_id: 'execution', task_id: 'task', state: 'finished', trigger: 'manual',
     turn_numbers: [4], result_refs: [{ kind: 'session', turn_number: 4 }, { kind: 'file', artifact_id: 'artifact' }] };
   const task = { workspace_id: 'ws/a', session_id: 'a/b', task_id: 'task', task: { id: 'task', created_at: 1 },
-    run_condition: 'busy', has_unresolved_execution: true, stale_threshold_at: 604800001, latest_execution: run };
+    run_condition: 'busy', source_loaded: true, has_unresolved_execution: true, stale_threshold_at: 604800001, latest_execution: run };
   const request = vi.fn()
     .mockResolvedValueOnce(meta()).mockResolvedValueOnce(envelope({ items: [task], incomplete_session_ids: ['cold'], next_cursor: 'cursor' }))
     .mockResolvedValueOnce(meta()).mockResolvedValueOnce(envelope(task))
@@ -1816,7 +1816,7 @@ it('maps scheduled task resources and refuses unsupported target daemons before 
     .mockResolvedValueOnce(envelope({ capabilities: { tasks: true } }));
   vi.stubGlobal('fetch', request);
   expect(await api.listWorkspaceTasks(ref.workspaceId, { limit: 2 }, options)).toMatchObject({
-    items: [{ ...ref, runCondition: 'busy', hasUnresolvedExecution: true, staleThresholdAt: 604800001, latestExecution: { executionId: 'execution', turnNumbers: [4] } }], incompleteSessionIds: ['cold'], nextCursor: 'cursor',
+    items: [{ ...ref, runCondition: 'busy', sourceLoaded: true, hasUnresolvedExecution: true, staleThresholdAt: 604800001, latestExecution: { executionId: 'execution', turnNumbers: [4] } }], incompleteSessionIds: ['cold'], nextCursor: 'cursor',
   });
   expect(await api.getWorkspaceTask(ref, options)).toMatchObject({ task: { createdAt: 1 }, hasUnresolvedExecution: true, staleThresholdAt: 604800001 });
   expect(await api.listWorkspaceTaskRuns(ref, { before: 'cursor' }, options)).toMatchObject({ items: [{ state: 'finished' }] });

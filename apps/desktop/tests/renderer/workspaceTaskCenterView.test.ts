@@ -8,21 +8,22 @@ const api = vi.hoisted(() => ({ getMeta: vi.fn(), listSessions: vi.fn(), listWor
   runWorkspaceTask: vi.fn(), cancelWorkspaceTask: vi.fn(), getWorkspaceTaskRun: vi.fn(), listWorkspaceTaskRuns: vi.fn(), getMarketCardRun: vi.fn(), getSessionMediaBlob: vi.fn() }));
 const device = vi.hoisted(() => vi.fn(() => api));
 const connection = ref('connected');
+const workspaceHost = ref<string | undefined>('remote');
 const session = { id: 's', workspaceId: 'w', hostId: 'remote', title: 'Source' };
 const target = ref<TaskCenterTarget>({ workspaceId: 'w' });
-const client = { taskCenterTarget: target, sessionsForView: ref([session]), activeSessionId: ref('s'), loadAllSessions: vi.fn(),
+const client = { taskCenterTarget: target, openTaskCenter: (page: TaskCenterTarget) => { target.value = page; }, sessionsForView: ref([session]), activeSessionId: ref('s'), loadAllSessions: vi.fn(),
   experimentalFlags: ref({ workspace_task_center: true }) };
 vi.mock('../../../../packages/app-client/src/client/api', () => ({ getClientApi: () => api, getDeviceApi: device }));
 vi.mock('@moonshot-ai/app-client/client', () => ({ useKimiWebClient: () => client, getClientApi: () => api, getDeviceApi: device }));
 vi.mock('@moonshot-ai/app-client/stores', () => ({ connectionStore: () => ({ get connection() { return connection.value; } }),
   sessionsStore: () => ({ sessions: [session] }),
   hostsStore: () => ({ displayState: () => 'ready' }),
-  workspacesStore: () => ({ workspaceById: new Map([['w', { id: 'w', hostId: 'remote' }]]), workspacesView: [], sessionBelongsToWorkspace: () => true }) }));
+  formatTime: () => 'now', workspacesStore: () => ({ get workspaceById() { return new Map([['w', { id: 'w', hostId: workspaceHost.value }]]); }, workspacesView: [], sessionBelongsToWorkspace: () => true }) }));
 vi.mock('@moonshot-ai/app-components', async () => ({
   WorkspaceTaskCenter: (await import('../../../../packages/app-components/src/task-center/WorkspaceTaskCenter.vue')).default,
   TaskRunDetail: (await import('../../../../packages/app-components/src/task-center/TaskRunDetail.vue')).default,
   MarketCardEvidence: (await import('../../../../packages/app-components/src/market-cards/MarketCardEvidence.vue')).default,
-  SearchSessionsDialog: {}, FilePreview: { props: ['file', 'documentBlob'], setup: (props: { file?: { content: string } }) => () => h('div', props.file?.content) },
+  SearchSessionsDialog: { props: ['sessions'], setup: (props: { sessions: { title: string }[] }) => () => h('div', props.sessions.map(row => row.title).join(', ')) }, FilePreview: { props: ['file', 'documentBlob'], setup: (props: { file?: { content: string } }) => () => h('div', props.file?.content) },
 }));
 vi.mock('../../../../packages/app-components/src/FilePreview.vue', () => ({ default: {} }));
 import View from '../../src/renderer/components/WorkspaceTaskCenterView.vue';
@@ -52,13 +53,15 @@ it('returns to the existing conversation and shows a timestamp for its disconnec
   vi.useFakeTimers();
   api.getMeta.mockResolvedValue({ capabilities: { workspace_task_center: true } });
   api.listWorkspaceTasks.mockResolvedValue({ items: [], incompleteSessionIds: [] });
+  api.listSessions.mockResolvedValue({ items: [session] });
   const { host, app, conversation } = await mount();
   try {
     expect(host.querySelector('main h1')?.textContent).toBe('Task Center');
     expect(host.textContent).toContain('No scheduled tasks');
     const button = [...host.querySelectorAll('button')].find(b => b.textContent === 'Create in conversation')!;
     button.click();
-    expect(conversation).toHaveBeenCalledWith('s', { compose: true });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(conversation).toHaveBeenCalledWith({ sessionId: 's', workspaceId: 'w', expectedHostId: 'remote' }, { compose: true });
     connection.value = 'disconnected';
     await nextTick();
     expect(host.textContent).toContain('Last updated');
@@ -90,11 +93,11 @@ it('opens source-session media and the referenced market run only after an expli
     click('source-file');
     await vi.advanceTimersByTimeAsync(0);
     expect(device).toHaveBeenLastCalledWith('remote');
-    expect(api.getSessionMediaBlob).toHaveBeenCalledWith('s', 'source-file', { maxBytes: expect.any(Number), signal: expect.any(AbortSignal) });
+    expect(api.getSessionMediaBlob).toHaveBeenCalledWith('s', 'source-file', { workspaceId: 'w', expectedHostId: 'remote', maxBytes: expect.any(Number), signal: expect.any(AbortSignal) });
     expect(host.textContent).toContain('Source text');
     click('prior-run');
     await vi.advanceTimersByTimeAsync(0);
-    expect(api.getMarketCardRun).toHaveBeenCalledWith('w', 'card', 'prior-run', { signal: expect.any(AbortSignal) });
+    expect(api.getMarketCardRun).toHaveBeenCalledWith('w', 'card', 'prior-run', { expectedHostId: 'remote', signal: expect.any(AbortSignal) });
     expect(revoke).toHaveBeenCalledWith('blob:source-file');
   } finally { app.unmount(); vi.unstubAllGlobals(); }
 });
@@ -103,7 +106,7 @@ it('names unloaded sources from owner summaries and refreshes after actions and 
   vi.useFakeTimers();
   api.getMeta.mockResolvedValue({ capabilities: { workspace_task_center: true } });
   const task = { workspaceId: 'w', sessionId: 'archived-source', taskId: 't', task: { prompt: 'Review notes', cron: '* * * * *' },
-    planState: 'active', nextFireAt: null, hasUnresolvedExecution: false, staleThresholdAt: null, runCondition: 'busy', timeZone: 'UTC' };
+    planState: 'active', nextFireAt: null, hasUnresolvedExecution: false, staleThresholdAt: null, runCondition: 'busy', sourceLoaded: true, timeZone: 'UTC' };
   api.listWorkspaceTasks.mockResolvedValue({ items: [task], incompleteSessionIds: [] });
   api.listSessions.mockResolvedValueOnce({ items: [], nextPageToken: 'next' })
     .mockResolvedValueOnce({ items: [{ id: 'archived-source', title: 'Older conversation' }], nextPageToken: null });
@@ -114,7 +117,7 @@ it('names unloaded sources from owner summaries and refreshes after actions and 
   try {
     const row = host.querySelector('li')!;
     expect(row.textContent).toContain('Older conversation');
-    expect(api.listSessions).toHaveBeenLastCalledWith({ workspaceId: 'w', archived: 'all', localOnly: true, pageToken: 'next' }, { signal: expect.any(AbortSignal) });
+    expect(api.listSessions).toHaveBeenLastCalledWith({ workspaceId: 'w', archived: 'all', localOnly: true, pageToken: 'next' }, { expectedHostId: 'remote', signal: expect.any(AbortSignal) });
     const click = (label: string) => [...row.querySelectorAll('button')].find(b => b.textContent === label)!.click();
     click('Run now');
     await vi.advanceTimersByTimeAsync(0);
@@ -156,7 +159,7 @@ it('shows a readable older run and its source even when the latest execution cor
     expect(host.textContent).toContain('older');
     const source = [...host.querySelectorAll('button')].find(b => b.textContent === 'Source')!;
     source.click();
-    expect(conversation).toHaveBeenCalledWith('s');
+    expect(conversation).toHaveBeenCalledWith({ sessionId: 's', workspaceId: 'w', expectedHostId: 'remote' }, undefined);
     target.value = { workspaceId: 'w', sessionId: 's', taskId: 'task' };
     await vi.advanceTimersByTimeAsync(0);
     expect(host.textContent).toContain('Execution history');
@@ -193,7 +196,7 @@ it('retries a failed candidate read and reports an empty workspace only after a 
     await vi.advanceTimersByTimeAsync(0);
     expect(host.textContent).toContain('No existing conversation');
     expect(host.textContent).not.toContain('Candidates unavailable');
-    expect(api.listSessions).toHaveBeenCalledWith({ workspaceId: 'w', archived: false, localOnly: true, pageToken: 'next' }, { signal: expect.any(AbortSignal) });
+    expect(api.listSessions).toHaveBeenCalledWith({ workspaceId: 'w', archived: false, localOnly: true, pageToken: 'next' }, { expectedHostId: 'remote', signal: expect.any(AbortSignal) });
     expect(device).toHaveBeenLastCalledWith('remote');
   } finally { app.unmount(); }
 });
@@ -217,4 +220,81 @@ it('suppresses stale resource retries offline and on an older host while allowin
     expect(host.textContent).toContain('This host does not support Task Center');
     expect(host.textContent).not.toContain('Reload');
   } finally { app.unmount(); connection.value = 'connected'; }
+});
+
+it('uses the latest candidate title and ignores a cached active session that moved away', async () => {
+  vi.useFakeTimers();
+  api.getMeta.mockResolvedValue({ capabilities: { workspace_task_center: true } });
+  api.listWorkspaceTasks.mockResolvedValue({ items: [], incompleteSessionIds: [] });
+  api.listSessions.mockResolvedValueOnce({ items: [], nextPageToken: null })
+    .mockResolvedValueOnce({ items: [{ ...session, title: 'Renamed conversation', archived: false }], nextPageToken: null });
+  const { host, app, conversation } = await mount();
+  try {
+    const create = [...host.querySelectorAll('button')].find(button => button.textContent === 'Create in conversation')!;
+    create.click();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(conversation).not.toHaveBeenCalled();
+    expect(host.textContent).toContain('No existing conversation');
+    client.activeSessionId.value = 'other';
+    create.click();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(host.textContent).toContain('Renamed conversation');
+  } finally { app.unmount(); }
+});
+
+it('keeps a selected row on its host until the user explicitly reselects the moved workspace', async () => {
+  vi.useFakeTimers();
+  api.getMeta.mockResolvedValue({ capabilities: { workspace_task_center: true } });
+  api.listWorkspaceTasks.mockResolvedValue({ items: [], incompleteSessionIds: [] });
+  const { host, app } = await mount();
+  try {
+    expect(target.value.expectedHostId).toBe('remote');
+    workspaceHost.value = undefined;
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(host.textContent).toContain('Select the workspace again');
+    expect(api.listWorkspaceTasks).toHaveBeenCalledTimes(1);
+    expect(target.value.expectedHostId).toBe('remote');
+    host.querySelector<HTMLButtonElement>('[role="alert"] button')!.click();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(target.value.expectedHostId).toBeNull();
+    expect(api.listWorkspaceTasks).toHaveBeenLastCalledWith('w', { before: undefined }, { expectedHostId: null, signal: expect.any(AbortSignal) });
+  } finally { app.unmount(); workspaceHost.value = 'remote'; }
+});
+
+it('keeps the run visible as a historical observation during delayed or failed source checks', async () => {
+  vi.useFakeTimers();
+  target.value = { workspaceId: 'w', sessionId: 's', taskId: 'task', executionId: 'run' };
+  api.getMeta.mockResolvedValue({ capabilities: { workspace_task_center: true } });
+  api.listWorkspaceTasks.mockResolvedValue({ items: [], incompleteSessionIds: [] });
+  api.listWorkspaceTaskRuns.mockResolvedValue({ items: [], incompleteSessionIds: [] });
+  let rejectSource!: (reason: Error) => void;
+  const delayed = new Promise<never>((_, reject) => { rejectSource = reject; });
+  api.getWorkspaceTask.mockReturnValueOnce(delayed).mockResolvedValueOnce({ sourceLoaded: true, task: { prompt: 'Report' } });
+  const record = { executionId: 'run', taskId: 'task', trigger: 'manual', requestedAt: 1, state: 'running', turnNumbers: [], toolCallIds: [], resultRefs: [] };
+  api.getWorkspaceTaskRun.mockResolvedValueOnce(record).mockResolvedValue({ ...record, state: 'needs_review' });
+  const { host, app } = await mount();
+  try {
+    expect(host.textContent).toContain('Last recorded as Running');
+    rejectSource(new Error('Source unavailable'));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(host.textContent).toContain('Source unavailable');
+    expect(host.textContent).toContain('Last recorded as Running');
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(host.textContent).toContain('Needs review');
+    expect(host.textContent).not.toContain('Last recorded');
+  } finally { app.unmount(); }
+});
+
+it('uses the current candidate title even when a cached session with the same ID has an older title', async () => {
+  vi.useFakeTimers();
+  client.activeSessionId.value = 'other';
+  api.getMeta.mockResolvedValue({ capabilities: { workspace_task_center: true } });
+  api.listWorkspaceTasks.mockResolvedValue({ items: [], incompleteSessionIds: [] });
+  api.listSessions.mockResolvedValue({ items: [{ ...session, title: 'Current source name' }] });
+  const { host, app } = await mount();
+  try {
+    [...host.querySelectorAll('button')].find(button => button.textContent === 'Create in conversation')!.click();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(host.textContent).toContain('Current source name');
+  } finally { app.unmount(); }
 });

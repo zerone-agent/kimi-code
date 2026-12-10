@@ -30,6 +30,7 @@ export interface CronTaskView extends CronTaskRef {
   readonly timeZone: string;
   readonly runCondition: 'unloaded' | 'busy' | 'idle' | 'disabled';
   readonly latestExecution?: CronExecution;
+  readonly sourceLoaded: boolean;
   readonly hasUnresolvedExecution: boolean;
   readonly staleThresholdAt: number | null;
   readonly historyIncomplete: boolean;

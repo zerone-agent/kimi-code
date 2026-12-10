@@ -49,6 +49,7 @@ import MobileSwitcherSheet from './components/mobile/MobileSwitcherSheet.vue';
 import MobileSettingsSheet from './components/mobile/MobileSettingsSheet.vue';
 import OnboardingWizard from './components/onboarding/OnboardingWizard.vue';
 import { GlobalLoading } from '@moonshot-ai/app-components';
+import type { TaskSessionSource } from '@moonshot-ai/app-core/api';
 import { getDeviceApi, useKimiWebClient, promptAttachmentToTurnAttachment, turnFileContentFetcher } from '@moonshot-ai/app-client/client';
 import { sessionViewsStore, workspacesStore, modelsStore, notificationsStore, authStore, sessionsStore, warningsStore, filesStore, permissionsStore, enableSessionRating, modelSwitchConfirmStore, effortSwitchStore, hostsStore } from '@moonshot-ai/app-client/stores';
 import { FetchTurnFileContentKey, InsertPathMentionKey, ModelDisplayKey, OpenWithDefaultAppKey, ResolveSwarmMembersKey, RevealInFolderKey, SelectionContextMenuKey, SessionRatingKey, SubagentEffortKey } from '@moonshot-ai/app-client/contracts';
@@ -217,10 +218,11 @@ const { confirm, confirmWithCheckbox, isConfirmOpen, settle: settleConfirm, busy
 const workspaces = workspacesStore();
 const taskCenterEnabled = computed(() => client.experimentalFlags.value.workspace_task_center === true && !!client.activeWorkspaceId.value);
 function openTaskCenter() {
-  if (client.activeWorkspaceId.value) client.openTaskCenter({ workspaceId: client.activeWorkspaceId.value });
+  if (client.activeWorkspaceId.value) client.openTaskCenter({ workspaceId: client.activeWorkspaceId.value, expectedHostId: workspaces.workspaceById.get(client.activeWorkspaceId.value)?.hostId ?? null });
 }
-async function openTaskConversation(sessionId: string, anchor?: { turnNumber?: number; toolId?: string; compose?: boolean }) {
-  const generation = await client.openSessionLink(sessionId, 'deep_link');
+async function openTaskConversation(source: TaskSessionSource, anchor?: { turnNumber?: number; toolId?: string; compose?: boolean }) {
+  const { sessionId } = source;
+  const generation = await client.openTaskConversation(source, anchor?.compose === true);
   if (!anchor || generation === undefined || client.mainView.value !== 'chat' || client.activeSessionId.value !== sessionId) return;
   const current = () => generation === client.sessionNavigationGeneration() && client.mainView.value === 'chat' && client.activeSessionId.value === sessionId;
   await client.whenMainConversationLoaded(sessionId);
@@ -628,7 +630,7 @@ function runShortcutAction(id: AppActionId, source: 'shortcut' | 'menu' | 'butto
       if (!showChatPanels.value) {
         if (mainView.value === 'taskCenter') {
           const target = client.taskCenterTarget.value;
-          if (target?.taskId) client.openTaskCenter({ workspaceId: target.workspaceId });
+          if (target?.taskId) client.openTaskCenter({ workspaceId: target.workspaceId, expectedHostId: target.expectedHostId });
           else if (client.activeSessionId.value) void client.selectSession(client.activeSessionId.value);
           else window.history.back();
           break;

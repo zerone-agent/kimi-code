@@ -13,6 +13,7 @@ import {
   type DashboardTarget,
   type SessionUrlMode,
 } from '@moonshot-ai/app-core/lib';
+import type { TaskSessionSource } from '@moonshot-ai/app-core/api';
 import { routeBase } from './deps';
 import type { ExtendedState } from './types';
 
@@ -37,8 +38,22 @@ export function showDashboard(rawState: ExtendedState, target: DashboardTarget |
   rawState.mainView = 'dashboard';
 }
 
+export function historyTaskSource(): TaskSessionSource | null | undefined {
+  if (typeof window === 'undefined') return;
+  const item: unknown = window.history?.state;
+  if (!item || typeof item !== 'object' || !('taskSource' in item)) return;
+  const source = item.taskSource;
+  if (!source || typeof source !== 'object' || !('workspaceId' in source) || typeof source.workspaceId !== 'string' || !source.workspaceId ||
+    !('sessionId' in source) || typeof source.sessionId !== 'string' || source.sessionId !== readSessionIdFromLocation(routeLocation()) ||
+    !('expectedHostId' in source) || !(source.expectedHostId === null || (typeof source.expectedHostId === 'string' && source.expectedHostId.length > 0))) return null;
+  return { sessionId: source.sessionId, workspaceId: source.workspaceId, expectedHostId: source.expectedHostId };
+}
+
 export function restoreTaskCenter(state: ExtendedState): boolean {
-  const target = typeof window === 'undefined' ? undefined : readTaskCenterTargetFromLocation(routeLocation());
+  const source = historyTaskSource();
+  const target = source === undefined
+    ? typeof window === 'undefined' ? undefined : readTaskCenterTargetFromLocation(routeLocation())
+    : source && { workspaceId: source.workspaceId, expectedHostId: source.expectedHostId };
   if (target === undefined) return false;
   state.mainView = 'taskCenter';
   state.taskCenterTarget = target;
@@ -51,6 +66,7 @@ export interface SessionRouteDeps {
     opts?: { urlMode?: SessionUrlMode; skipTrack?: boolean },
   ) => Promise<void>;
   fetchSessionIntoList: (sessionId: string) => Promise<'ok' | 'not-found' | 'error'>;
+  openTaskSession: (source: TaskSessionSource, compose: boolean, onConflict: () => void, mode: SessionUrlMode) => Promise<number | undefined>;
   invalidateNavigation: () => void;
   setActiveSessionId: (id: string | undefined) => void;
 }
@@ -62,11 +78,11 @@ export function createSessionRoute(rawState: ExtendedState, deps: SessionRouteDe
     deps.invalidateNavigation();
   }
 
-  function openTaskCenter(target: TaskCenterTarget): void {
+  function openTaskCenter(target: TaskCenterTarget, mode: SessionUrlMode = 'push'): void {
     invalidateNavigation();
     rawState.mainView = 'taskCenter';
     rawState.taskCenterTarget = target;
-    writeUrl(taskCenterUrl(target), 'push');
+    writeUrl(taskCenterUrl(target), mode);
   }
 
   function openDashboard(...args: [] | [workspaceId: string, cardId: string]): void {
@@ -78,21 +94,30 @@ export function createSessionRoute(rawState: ExtendedState, deps: SessionRouteDe
     writeUrl(dashboardUrl(target), 'push');
   }
 
-  function writeUrl(target: string, mode: SessionUrlMode): void {
+  function writeUrl(target: string, mode: SessionUrlMode, source?: TaskSessionSource): void {
     if (mode === 'none') return;
     if (typeof window === 'undefined' || !window.history) return;
-    if (routeLocation().pathname === target) return;
+    const samePage = routeLocation().pathname === target;
+    if (samePage && !source) return;
+    const state = source ? { taskSource: { ...source } } : null;
     const carried = withRcQuery(routePrefix() + target, window.location.search);
     try {
-      if (mode === 'push') window.history.pushState(null, '', carried);
-      else window.history.replaceState(null, '', carried);
+      if (mode === 'push' && !samePage) window.history.pushState(state, '', carried);
+      else window.history.replaceState(state, '', carried);
     } catch {
     }
   }
 
-  function writeSessionUrl(sessionId: string | undefined, mode: SessionUrlMode): void {
+  function writeSessionUrl(sessionId: string | undefined, mode: SessionUrlMode, source?: TaskSessionSource): void {
     if (rawState.mainView !== 'chat') return;
-    writeUrl(sessionUrl(sessionId), mode);
+    writeUrl(sessionUrl(sessionId), mode, source);
+  }
+
+  function openTaskConversation(source: TaskSessionSource, compose: boolean, mode: SessionUrlMode = 'push') {
+    const origin = rawState.taskCenterTarget ?? { workspaceId: source.workspaceId, expectedHostId: source.expectedHostId };
+    return deps.openTaskSession(source, compose, () => {
+      if (rawState.mainView === 'chat' && rawState.activeSessionId === source.sessionId) openTaskCenter(origin, 'replace');
+    }, mode);
   }
 
   function openSessionAdmin(): void {
@@ -111,7 +136,12 @@ export function createSessionRoute(rawState: ExtendedState, deps: SessionRouteDe
   function onSessionRoutePopState(): void {
     invalidateNavigation();
     const generation = routeGeneration;
-    if (restoreTaskCenter(rawState)) return;
+    if (restoreTaskCenter(rawState)) {
+      const source = historyTaskSource();
+      if (source !== undefined) deps.setActiveSessionId(undefined);
+      if (source) void openTaskConversation(source, false, 'replace');
+      return;
+    }
     const dashboard = readDashboardTargetFromLocation(routeLocation());
     if (dashboard !== undefined) {
       showDashboard(rawState, dashboard);
@@ -161,6 +191,7 @@ export function createSessionRoute(rawState: ExtendedState, deps: SessionRouteDe
     writeSessionUrl,
     openDashboard,
     openTaskCenter,
+    openTaskConversation,
     openSessionAdmin,
     closeSessionAdmin,
     onSessionRoutePopState,

@@ -9,6 +9,7 @@ import { createSessionSelection } from '../src/client/sessionSelection';
 import type { ConversationTurnsPage } from '@moonshot-ai/app-core/conversation';
 import { createConversationPool, findTaskConversationTurn } from '../src/composables/useConversations';
 import { noopProductTracker, setProductTracker } from '../src/contracts';
+import { warningsStore } from '../src/stores/warnings';
 import { sessionsStore } from '../src/stores/sessions';
 import { setWorkspacesHooks, workspacesStore } from '../src/stores/workspaces';
 
@@ -59,6 +60,38 @@ describe('session selection transcript prefetch', () => {
     setProductTracker(noopProductTracker);
     vi.restoreAllMocks();
   });
+
+  it.each(['cached-host', 'unowned-transcript', 'moved-workspace', 'archived-compose', 'valid'] as const)(
+    'checks task source identity before prefetch or focus (%s)', async situation => {
+      const source = { workspaceId: 'workspace', expectedHostId: 'dev', sessionId: 'b' };
+      const fresh = { ...session('b'), hostId: 'dev', archived: situation === 'archived-compose' };
+      sessionsStore().setSessions(situation === 'unowned-transcript' ? [] : [situation === 'cached-host' ? session('b') : fresh]);
+      const listSessions = vi.fn(async () => ({ items: situation === 'moved-workspace' ? [] : [fresh], nextPageToken: null }));
+      const prefetch = vi.fn();
+      const bind = vi.fn(() => vi.fn());
+      const genericGet = vi.fn();
+      const api = Object.assign(createFakeKimiWebApi({ listSessions, getSession: genericGet } as never), {
+        prepareTaskSource: async () => bind,
+      });
+      initClientApi(api);
+      const warning = vi.spyOn(warningsStore(), 'pushWarning');
+      const setMainView = vi.fn();
+      const selection = createSessionSelection({
+        modelProvider: { skillsBySession: ref({}), loadSkillsForSession: vi.fn() } as never,
+        appendSession: sessionsStore().appendSession, setActiveSessionId: sessionsStore().setActiveSessionId,
+        markSessionStatusSettled: vi.fn(), writeSessionUrl: vi.fn(), setMainView, setSessionLoading: vi.fn(),
+        hasLoadedMessages: () => situation === 'unowned-transcript', prefetchMainConversation: prefetch,
+      });
+      const generation = await selection.openTaskSession(source, situation === 'archived-compose', vi.fn());
+      const valid = situation === 'valid';
+      expect(generation).toBe(valid ? selection.navigationGeneration() : undefined);
+      expect(prefetch.mock.calls).toEqual(valid ? [['b']] : []);
+      expect(setMainView.mock.calls).toEqual(valid ? [['chat']] : []);
+      expect(sessionsStore().activeSessionId).toBe(valid ? 'b' : 'a');
+      expect(warning.mock.calls.map(([notice]) => typeof notice === 'string' ? notice : notice.title)).toEqual(valid ? [] : ['workspace.taskCenter.sourceChanged']);
+      expect(genericGet).not.toHaveBeenCalled();
+    },
+  );
 
   it('subscribes the conversation before the active session flips', async () => {
     const order: string[] = [];

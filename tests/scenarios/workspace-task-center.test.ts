@@ -141,12 +141,14 @@ test.for(['0', '1'])('reconciles a killed scheduled turn from its persisted hand
       expect(meta.capabilities['workspace_task_center'] === true).toBe(enabled);
       const taskEnvelope = await (await recovered.rest.raw(path)).json();
       const runEnvelope = await (await recovered.rest.raw(path + '/runs/' + run.execution_id)).json();
-      expect(taskEnvelope).toMatchObject(enabled ? { code: 0, data: { run_condition: 'unloaded' } } : { code: 40418 });
-      expect(runEnvelope).toMatchObject(enabled ? { code: 0, data: { prompt_id: run.prompt_id } } : { code: 40418 });
+      expect(taskEnvelope).toMatchObject(enabled ? { code: 0, data: { run_condition: 'unloaded', source_loaded: false } } : { code: 40418 });
+      expect(runEnvelope).toMatchObject(enabled ? { code: 0, data: { state: 'running', prompt_id: run.prompt_id } } : { code: 40418 });
       expect(model.requests('main')).toHaveLength(3);
       await (await recovered.connect()).subscribe(session.id);
       await until('interrupted handoff reconciled from disk', async () => (await records(wire)).some(r =>
         r.type === 'cron.execution_finished' && r.executionId === run.execution_id && r.state === 'needs_review'));
+      const afterRecovery = await (await recovered.rest.raw(path + '/runs/' + run.execution_id)).json();
+      expect(afterRecovery).toMatchObject(enabled ? { code: 0, data: { state: 'needs_review' } } : { code: 40418 });
       const reconciled = await records(wire);
       expect(reconciled.filter(r => r.type === 'turn.prompt' && r.origin?.jobId === task.task_id)).toMatchObject([{ promptId: run.prompt_id }]);
       expect(reconciled.filter(r => r.type === 'cron.execution_queued' && r.taskId === task.task_id)).toMatchObject([{ executionId: run.execution_id }]);

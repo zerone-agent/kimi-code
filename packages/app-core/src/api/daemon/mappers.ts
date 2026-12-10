@@ -1198,6 +1198,7 @@ export function toAppWorkspaceTask(value: WireWorkspaceTask): AppWorkspaceTask {
     timeZone: value.time_zone,
     runCondition: value.run_condition,
     latestExecution: value.latest_execution && toAppWorkspaceTaskRun(value.latest_execution),
+    sourceLoaded: value.source_loaded,
     hasUnresolvedExecution: value.has_unresolved_execution,
     staleThresholdAt: value.stale_threshold_at,
     historyIncomplete: value.history_incomplete,

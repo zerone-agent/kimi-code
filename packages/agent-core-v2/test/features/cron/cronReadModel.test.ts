@@ -13,6 +13,7 @@ import { IConfigService, ConfigTarget } from '#/app/config/config';
 import { IProjectService } from '#/app/project/project';
 import { IProjectAliases } from '#/app/projectAliases/projectAliases';
 import { ISessionIndex } from '#/app/sessionIndex/sessionIndex';
+import { ensureMainAgent } from '#/session/agentLifecycle/mainAgent';
 import { IAgentLifecycleService, MAIN_AGENT_ID } from '#/session/agentLifecycle/agentLifecycle';
 import { ISessionManager } from '#/app/sessionManager/sessionManager';
 import { CronHistoryIncompleteError, ICronReadModel } from '#/features/cron/cronReadModel';
@@ -248,6 +249,16 @@ for (const [label, fork, accepted] of [
     }
   });
 }
+
+test('reports whether the original agent is loaded even when scheduling is disabled', async ({ host }) => {
+  const ref = await host.seed('source');
+  await host.append('source', add());
+  await host.config.set('cron', { disabled: true }, ConfigTarget.Memory);
+  expect(await host.reader.getTask(ref)).toMatchObject({ runCondition: 'disabled', sourceLoaded: false });
+  const session = await host.sessions.resume(ref.sessionId);
+  await ensureMainAgent(session!);
+  expect(await host.reader.getTask(ref)).toMatchObject({ runCondition: 'disabled', sourceLoaded: true });
+});
 
 test('reads the host expiry rule for cold one-time and recurring plans', async ({ host }) => {
   const ref = await host.seed('source');

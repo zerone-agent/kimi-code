@@ -179,6 +179,7 @@ class CronReadModelService extends Disposable implements ICronReadModel {
         planState: entry.planState,
         endedAt: entry.endedAt,
         latestExecution,
+        sourceLoaded: agent !== undefined,
         hasUnresolvedExecution: unresolved.has(taskId),
         staleThresholdAt: entry.planState === 'active' ? cronStaleThresholdAt(entry.task, config.noStale) : null,
         runCondition,

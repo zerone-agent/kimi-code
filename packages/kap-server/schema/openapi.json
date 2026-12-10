@@ -4425,6 +4425,9 @@
           "session_id": {
             "type": "string"
           },
+          "source_loaded": {
+            "type": "boolean"
+          },
           "stale_threshold_at": {
             "nullable": true,
             "type": "number"
@@ -4484,6 +4487,7 @@
           "next_fire_at",
           "time_zone",
           "run_condition",
+          "source_loaded",
           "has_unresolved_execution",
           "stale_threshold_at",
           "history_incomplete"

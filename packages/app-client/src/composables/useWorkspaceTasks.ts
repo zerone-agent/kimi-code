@@ -38,8 +38,10 @@ export function useWorkspaceTasks(context: Readonly<Ref<TaskPageContext>>, api =
     const cached: Ref<T> = shallowRef(initial);
     const error = ref('');
     const updatedAt = ref<number>();
+    const refreshing = ref(false);
     const data = computed(() => error.value && context.value.enabled ? initial : cached.value);
     async function load(read: () => Promise<T>, signal: AbortSignal) {
+      refreshing.value = true;
       try {
         const value = await read();
         if (signal.aborted) return;
@@ -48,6 +50,8 @@ export function useWorkspaceTasks(context: Readonly<Ref<TaskPageContext>>, api =
         error.value = '';
       } catch (cause) {
         if (!signal.aborted) error.value = cause instanceof Error ? cause.message : String(cause);
+      } finally {
+        if (!signal.aborted) refreshing.value = false;
       }
     }
     function reset() {
@@ -55,7 +59,7 @@ export function useWorkspaceTasks(context: Readonly<Ref<TaskPageContext>>, api =
       updatedAt.value = undefined;
       error.value = '';
     }
-    return { load, reset, data, error, updatedAt };
+    return { load, reset, data, error, updatedAt, refreshing };
   }
 
   const list = resource<{ items: AppWorkspaceTask[]; incomplete: Set<string> }>({ items: [], incomplete: new Set() });
@@ -88,7 +92,7 @@ export function useWorkspaceTasks(context: Readonly<Ref<TaskPageContext>>, api =
     if (!enabled || !target || scope.signal.aborted) return;
     readController = new AbortController();
     const signal = AbortSignal.any([scope.signal, readController.signal]);
-    const options = { signal };
+    const options = { signal, expectedHostId: context.value.hostId ?? null };
     const executionId = target.executionId;
     loading.value = true;
     try {
@@ -110,15 +114,16 @@ export function useWorkspaceTasks(context: Readonly<Ref<TaskPageContext>>, api =
     const { enabled, target } = context.value;
     if (pending.value || !enabled || task.workspaceId !== target?.workspaceId) return;
     const { signal } = scope;
+    const options = { signal, expectedHostId: context.value.hostId ?? null };
     pending.value = true;
     notice.value = undefined;
     accepted.value = undefined;
     actionError.value = '';
     try {
       if (kind === 'run') {
-        const { executionId } = await api.runWorkspaceTask(task, { idempotencyKey: uuid() }, { signal });
+        const { executionId } = await api.runWorkspaceTask(task, { idempotencyKey: uuid() }, options);
         if (!signal.aborted) accepted.value = { workspaceId: task.workspaceId, sessionId: task.sessionId, taskId: task.taskId, executionId };
-      } else await api.cancelWorkspaceTask(task, { signal });
+      } else await api.cancelWorkspaceTask(task, options);
       if (!signal.aborted) notice.value = kind === 'run' ? 'accepted' : 'cancelled';
     } catch (cause) {
       if (!signal.aborted) actionError.value = cause instanceof Error ? cause.message : String(cause);
@@ -151,7 +156,7 @@ export function useWorkspaceTasks(context: Readonly<Ref<TaskPageContext>>, api =
     void reload();
   }, { immediate: true, flush: 'sync' });
   onScopeDispose(stop);
-  return { tasks: computed(() => list.data.value.items), detail: task.data, runs: computed(() => history.data.value.items),
+  return { tasks: computed(() => list.data.value.items), detail: task.data, sourceLoaded: computed(() => !task.refreshing.value && task.data.value?.sourceLoaded === true), runs: computed(() => history.data.value.items),
     run: execution.data, incomplete, updatedAt, loading, pending, notice, accepted, error, actionError, reload,
     runNow: (task: AppWorkspaceTaskRef) => act(task, 'run'), cancelSchedule: (task: AppWorkspaceTaskRef) => act(task, 'cancel') };
 }
@@ -191,12 +196,13 @@ export function useTaskResultPreview(
     file.value = undefined;
     url.value = '';
     fileError.value = '';
-    if (value?.kind !== 'file' || !context.value.target?.sessionId) return;
+    const { target, hostId } = context.value;
+    if (value?.kind !== 'file' || !target?.sessionId) return;
     const controller = new AbortController();
     let objectUrl: string | undefined;
     cleanup(() => { controller.abort(); if (objectUrl) URL.revokeObjectURL(objectUrl); });
     try {
-      const data = await getDeviceApi(context.value.hostId).getSessionMediaBlob(context.value.target.sessionId, value.artifactId, { signal: controller.signal, maxBytes: FILE_PREVIEW_MAX_BYTES });
+      const data = await getClientApi().getSessionMediaBlob(target.sessionId, value.artifactId, { workspaceId: target.workspaceId, expectedHostId: hostId ?? null, signal: controller.signal, maxBytes: FILE_PREVIEW_MAX_BYTES });
       controller.signal.throwIfAborted();
       if (data.size > FILE_PREVIEW_MAX_BYTES) throw new Error(sizeError());
       const mime = data.type.split(';')[0] || 'application/octet-stream';
@@ -215,21 +221,22 @@ export function useTaskResultPreview(
     const value = result.value;
     if (value?.kind !== 'market' || !sameHost(value.workspaceId)) return;
     const api = getClientApi();
+    const expectedHostId = context.value.hostId ?? null;
     return { ...value,
-      getRun: (card: string, id: string, signal?: AbortSignal) => api.getMarketCardRun(value.workspaceId, card, id, { signal }),
-      readArtifact: (card: string, id: string, kind: AppMarketArtifactKind, signal?: AbortSignal) => api.readMarketCardArtifact(value.workspaceId, card, id, kind, { signal }) };
+      getRun: (card: string, id: string, signal?: AbortSignal) => api.getMarketCardRun(value.workspaceId, card, id, { signal, expectedHostId }),
+      readArtifact: (card: string, id: string, kind: AppMarketArtifactKind, signal?: AbortSignal) => api.readMarketCardArtifact(value.workspaceId, card, id, kind, { signal, expectedHostId }) };
   });
   return { blob, file, url, fileError, market };
 }
 
 export async function* taskSessionPages(hostId: string | undefined, input: ListSessionsInput, signal: AbortSignal) {
-  const api = getDeviceApi(hostId);
+  const api = getClientApi();
   const seen = new Set<string>();
   let pageToken: string | undefined;
   do {
-    const page = await api.listSessions({ ...input, pageToken, localOnly: true }, { signal });
+    const page = await api.listSessions({ ...input, pageToken, localOnly: true }, { signal, expectedHostId: hostId ?? null });
     signal.throwIfAborted();
-    if (page.unavailableHosts?.length) throw new Error('Session list is incomplete');
+    if (page.unavailableHosts?.length || (page.hasMore && !page.nextPageToken)) throw new Error('Session list is incomplete');
     yield page.items;
     pageToken = page.nextPageToken ?? undefined;
     if (pageToken && seen.has(pageToken)) throw new Error('Session pagination did not advance');

@@ -137,7 +137,7 @@ kapTest('accepts a manual run during a foreground turn and returns the completed
   await kap.prompt(session.id, 'A foreground question');
   await model.hold('foreground').reached();
   try {
-    expect(await kap.rest.get(task)).toMatchObject({ run_condition: 'busy', has_unresolved_execution: false });
+    expect(await kap.rest.get(task)).toMatchObject({ run_condition: 'busy', source_loaded: true, has_unresolved_execution: false });
     const accepted = await kap.rest.post<{ execution_id: string }>(task + ':run', { idempotency_key: 'extra' });
     const execution = task + '/runs/' + accepted.execution_id;
     await kap.rest.post(task + ':cancel', {});

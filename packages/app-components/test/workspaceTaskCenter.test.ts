@@ -8,7 +8,7 @@ import WorkspaceTaskCenter from '../src/task-center/WorkspaceTaskCenter.vue';
 import TaskRunDetail from '../src/task-center/TaskRunDetail.vue';
 
 const run: AppWorkspaceTaskRun = { trigger: 'manual', executionId: 'r', taskId: 't', idempotencyKey: 'k', promptId: 'p', state: 'needs_review', turnNumbers: [7], toolCallIds: [], requestedAt: 1, resultRefs: [] };
-const task: AppWorkspaceTask = { workspaceId: 'w', sessionId: 's', taskId: 't', task: { id: 't', cron: '* * * * *', prompt: 'Summarize expenses', createdAt: 1 }, timeZone: 'UTC', planState: 'active', nextFireAt: 2, runCondition: 'busy', historyIncomplete: false, staleThresholdAt: 604800001, hasUnresolvedExecution: false };
+const task: AppWorkspaceTask = { workspaceId: 'w', sessionId: 's', taskId: 't', task: { id: 't', cron: '* * * * *', prompt: 'Summarize expenses', createdAt: 1 }, timeZone: 'UTC', planState: 'active', nextFireAt: 2, runCondition: 'busy', sourceLoaded: true, historyIncomplete: false, staleThresholdAt: 604800001, hasUnresolvedExecution: false };
 
 it('shows the source and instruction together and distinguishes busy from unresolved work', async () => {
   expect(canRunWorkspaceTask(task)).toBe(true);
@@ -50,4 +50,20 @@ it('distinguishes one-time and recurring handoff rules and shows the coalesced o
   const output = await renderToString(detail);
   expect(output).toContain('3 scheduled occurrences');
   expect(output).toContain(new Date(5000).toLocaleString('en'));
+});
+
+it.each([true, false])('offers cancellation with disabled scheduling only for a loaded source (%s)', async sourceLoaded => {
+  const app = createSSRApp(() => h(WorkspaceTaskCenter, { tasks: [{ ...task, sourceLoaded, runCondition: 'disabled' }],
+    runs: [], names: new Map(), pending: false, available: true, canRun: canRunWorkspaceTask }));
+  app.use(createKimiI18n({ locale: 'en' }));
+  const html = await renderToString(app);
+  expect(html).toMatch(sourceLoaded ? /<button(?! disabled)[^>]*>Cancel future schedule/ : /<button disabled[^>]*>Cancel future schedule/);
+  expect(html.includes('Open the source conversation to')).toBe(!sourceLoaded);
+});
+
+it.each([true, false, undefined])('qualifies an in-progress record until its source is known to be loaded (%s)', async sourceLoaded => {
+  const app = createSSRApp(() => h(TaskRunDetail, { run: { ...run, state: 'running' }, available: true, sourceLoaded }));
+  app.use(createKimiI18n({ locale: 'en' }));
+  const html = await renderToString(app);
+  expect(html.includes('Last recorded')).toBe(sourceLoaded !== true);
 });

@@ -3099,6 +3099,7 @@ const mainUndoTarget = (sessionId: string, turnId?: string): { turnId: string; t
 const { sessionSelection, sessionRoute } = createSessionNavigation(rawState, {
   modelProvider,
   hasLoadedMessages,
+  hasCachedConversation: sessionId => mainConversationOf(sessionId) !== undefined,
   whenMainConversationLoaded,
   prefetchMainConversation: (sessionId) => {
     mainConversations.prefetch(sessionId, MAIN_AGENT_ID);
@@ -3198,6 +3199,7 @@ const workspaceBoot = createWorkspaceBoot(rawState, {
   connectEventsIfNeeded,
   modelProvider,
   bindSessionRoute: sessionRoute.bindSessionRoute,
+  restoreTaskConversation: source => sessionRoute.openTaskConversation(source, false, 'replace'),
   writeSessionUrl: sessionRoute.writeSessionUrl,
   unpinSessions,
   setActiveSessionId,
@@ -3795,6 +3797,7 @@ export function useKimiWebClient() {
     load: workspaceBoot.load,
     selectSession: sessionSelection.selectSession,
     openSessionLink: sessionSelection.openSessionLink,
+    openTaskConversation: sessionRoute.openTaskConversation,
     clearActiveSession: workspacesStore().clearActiveSession,
     openSessionAdmin: (workspaceId?: string) => {
       if (workspaceId !== undefined) {

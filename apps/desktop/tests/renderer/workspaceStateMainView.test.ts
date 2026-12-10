@@ -26,6 +26,7 @@ afterEach(() => {
 function stubWindow(initialPath: string) {
   let current = initialPath;
   const entries: string[] = [initialPath];
+  const states = new Map<string, unknown>();
   const win = {
     location: {
       get pathname() {
@@ -35,11 +36,14 @@ function stubWindow(initialPath: string) {
       origin: 'https://example.test',
     },
     history: {
-      pushState: (_state: unknown, _title: string, url: string) => {
+      get state() { return states.get(current); },
+      pushState: (state: unknown, _title: string, url: string) => {
+        states.set(url, state);
         entries.push(url);
         current = url;
       },
-      replaceState: (_state: unknown, _title: string, url: string) => {
+      replaceState: (state: unknown, _title: string, url: string) => {
+        states.set(url, state);
         entries[entries.length - 1] = url;
         current = url;
       },
@@ -514,4 +518,62 @@ it('keeps a task deep link when boot discovers the previous chat has been delete
   ws.onSessionRoutePopState();
   expect(rawState.mainView).toBe('chat');
   expect(rawState.activeSessionId).toBe('available');
+});
+
+it.each(['ssh/a', null])('restores the selected task host from history (%s)', async expectedHostId => {
+  const { rawState, win, ws } = createState({ initialPath: '/?rc=1' });
+  const target = { workspaceId: 'work', sessionId: 'source', taskId: 'task', expectedHostId };
+  ws.openTaskCenter(target);
+  const pinned = win.path();
+  ws.openTaskCenter({ workspaceId: 'another' });
+  win.land(pinned);
+  ws.onSessionRoutePopState();
+  expect(rawState).toHaveProperty('taskCenterTarget', target);
+});
+
+it.each(['reload', 'history'])('checks the stored task conversation source before reopening a same-ID chat (%s)', async mode => {
+  const source = { workspaceId: 'ws1', sessionId: 'shared', expectedHostId: 'dev' };
+  const path = '/sessions/shared';
+  const { rawState, win, ws } = createState({ initialPath: path, sessions: [pooledSession('shared')] });
+  window.history.replaceState({ taskSource: source }, '', path);
+  if (mode === 'reload') await ws.load();
+  else {
+    ws.openTaskCenter({ workspaceId: 'other' });
+    win.land(path);
+    ws.onSessionRoutePopState();
+  }
+  expect(rawState.mainView).toBe('taskCenter');
+  expect(rawState.activeSessionId).toBeUndefined();
+  expect(getClientApi().getSession).not.toHaveBeenCalledWith('shared', expect.anything());
+});
+
+it.each(['reload', 'history'])('records and revalidates the source when reopening the original task conversation (%s)', async mode => {
+  const row = pooledSession('shared');
+  const source = { workspaceId: row.workspaceId, sessionId: row.id, expectedHostId: null };
+  const { rawState, ws, win } = createState({ sessions: [row] });
+  const prepareTaskSource = vi.fn(async () => vi.fn(() => vi.fn()));
+  Object.assign(getClientApi(), { prepareTaskSource });
+  ws.openTaskCenter({ workspaceId: row.workspaceId, expectedHostId: null });
+  await ws.openTaskConversation(source, true);
+  expect(rawState.activeSessionId).toBe(row.id);
+  expect(window.history.state).toEqual({ taskSource: source });
+  if (mode === 'reload') await ws.load();
+  else {
+    const chat = win.path();
+    ws.openTaskCenter({ workspaceId: row.workspaceId, expectedHostId: null });
+    win.land(chat);
+    ws.onSessionRoutePopState();
+  }
+  await vi.waitFor(() => expect(rawState.mainView).toBe('chat'));
+  expect(prepareTaskSource.mock.calls).toEqual([[source], [source]]);
+  expect(window.history.state).toEqual({ taskSource: source });
+});
+
+it('keeps a damaged task source history marker out of chat on boot', async () => {
+  const { rawState, ws } = createState({ initialPath: '/sessions/shared', sessions: [pooledSession('shared')] });
+  window.history.replaceState({ taskSource: { sessionId: 'shared', workspaceId: 'ws1' } }, '', '/sessions/shared');
+  await ws.load();
+  expect(rawState.mainView).toBe('taskCenter');
+  expect(rawState).toHaveProperty('taskCenterTarget', null);
+  expect(rawState.activeSessionId).toBeUndefined();
 });

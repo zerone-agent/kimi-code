@@ -2,7 +2,8 @@
 import type { AppWorkspaceTaskRun, AppWorkspaceTaskResultRef } from '@moonshot-ai/app-core/api';
 import { useKimiI18n } from '@moonshot-ai/app-i18n';
 import { computed } from 'vue';
-const props = defineProps<{ run: AppWorkspaceTaskRun; available: boolean }>();
+import { runStateText } from './runStateText';
+const props = defineProps<{ run: AppWorkspaceTaskRun; available: boolean; sourceLoaded?: boolean }>();
 const emit = defineEmits<{ result: [ref: AppWorkspaceTaskResultRef]; locate: [target: { turnNumber?: number; toolId?: string }] }>();
 const { t, locale } = useKimiI18n();
 const timeline = computed(() => Object.entries({
@@ -22,7 +23,7 @@ function reference(result: AppWorkspaceTaskResultRef) {
 <template>
   <section>
     <h2>{{ run.executionId }}</h2>
-    <p>{{ t('workspace.taskCenter.' + run.trigger) }} · {{ t('workspace.taskCenter.' + run.state) }}</p>
+    <p>{{ t('workspace.taskCenter.' + run.trigger) }} · {{ runStateText(t, run.state, available && sourceLoaded === true) }}</p>
     <p v-if="run.trigger === 'scheduled'">{{ t('workspace.taskCenter.occurrences', { count: run.coalescedCount }) }} · {{ new Date(run.scheduledAt).toLocaleString(locale) }} – {{ new Date(run.occurrenceEnd).toLocaleString(locale) }}</p>
     <ol><li v-for="event in timeline" :key="event.key">{{ t('workspace.taskCenter.' + event.key) }} · {{ new Date(event.value).toLocaleString(locale) }}</li></ol>
     <p v-if="run.failureKind">{{ t('workspace.taskCenter.' + run.failureKind) }}</p>

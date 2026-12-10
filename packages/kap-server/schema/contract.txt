@@ -1571,6 +1571,7 @@ GET /api/v1/workspaces/{workspace_id}/scheduled-tasks response 200<code=0>.data.
 GET /api/v1/workspaces/{workspace_id}/scheduled-tasks response 200<code=0>.data.items[].plan_state: enum "active"|"cancelled"|"expired"|"legacy_ended"|"one_shot_fired"
 GET /api/v1/workspaces/{workspace_id}/scheduled-tasks response 200<code=0>.data.items[].run_condition: enum "busy"|"disabled"|"idle"|"unloaded"
 GET /api/v1/workspaces/{workspace_id}/scheduled-tasks response 200<code=0>.data.items[].session_id: string
+GET /api/v1/workspaces/{workspace_id}/scheduled-tasks response 200<code=0>.data.items[].source_loaded: boolean
 GET /api/v1/workspaces/{workspace_id}/scheduled-tasks response 200<code=0>.data.items[].stale_threshold_at: number nullable
 GET /api/v1/workspaces/{workspace_id}/scheduled-tasks response 200<code=0>.data.items[].task.created_at: number
 GET /api/v1/workspaces/{workspace_id}/scheduled-tasks response 200<code=0>.data.items[].task.cron: string
@@ -1612,6 +1613,7 @@ GET /api/v1/workspaces/{workspace_id}/scheduled-tasks/sessions/{session_id}/task
 GET /api/v1/workspaces/{workspace_id}/scheduled-tasks/sessions/{session_id}/tasks/{task_id} response 200<code=0>.data.plan_state: enum "active"|"cancelled"|"expired"|"legacy_ended"|"one_shot_fired"
 GET /api/v1/workspaces/{workspace_id}/scheduled-tasks/sessions/{session_id}/tasks/{task_id} response 200<code=0>.data.run_condition: enum "busy"|"disabled"|"idle"|"unloaded"
 GET /api/v1/workspaces/{workspace_id}/scheduled-tasks/sessions/{session_id}/tasks/{task_id} response 200<code=0>.data.session_id: string
+GET /api/v1/workspaces/{workspace_id}/scheduled-tasks/sessions/{session_id}/tasks/{task_id} response 200<code=0>.data.source_loaded: boolean
 GET /api/v1/workspaces/{workspace_id}/scheduled-tasks/sessions/{session_id}/tasks/{task_id} response 200<code=0>.data.stale_threshold_at: number nullable
 GET /api/v1/workspaces/{workspace_id}/scheduled-tasks/sessions/{session_id}/tasks/{task_id} response 200<code=0>.data.task.created_at: number
 GET /api/v1/workspaces/{workspace_id}/scheduled-tasks/sessions/{session_id}/tasks/{task_id} response 200<code=0>.data.task.cron: string

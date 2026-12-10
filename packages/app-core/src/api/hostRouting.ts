@@ -7,6 +7,7 @@ import type {
   KimiEventHandlers,
   KimiWebApi,
   ReadRequestOptions,
+  TaskSessionSource,
   BatchSessionResponse,
 } from './types';
 import type { DaemonKimiWebApi } from './daemon/client';
@@ -210,6 +211,7 @@ interface HostTagged {
 
 export interface HostRoutingControls {
   deviceApi(hostId: string | undefined): KimiWebApi;
+  prepareTaskSource(source: TaskSessionSource): Promise<(conflict: () => void, hasCachedConversation?: boolean) => () => void>;
 }
 
 function isRoutedMethod(method: string): method is keyof typeof ROUTES {
@@ -229,15 +231,29 @@ function waitForDiscovery<T>(work: Promise<T>, signal?: AbortSignal): Promise<T>
 export class HostRouter implements HostRoutingControls {
   private readonly hosts = new Map<string, HostClient>();
   private readonly sessionHost = new Map<string, string | null>();
+  private taskSource?: { source: TaskSessionSource; conflict: () => void; blocked: boolean };
+  private readonly conflictingSessionIds = new Set<string>();
   private readonly onSessionHostChanged = new Set<(sessionId: string, hostId: string | null) => void>();
 
   private setSessionHost(sessionId: string, hostId: string | null): void {
     const previous = this.sessionHost.get(sessionId);
+    if (this.rejectTaskSourceHost(sessionId, hostId)) return;
+    if (previous !== undefined && previous !== hostId) this.conflictingSessionIds.add(sessionId);
     this.sessionHost.set(sessionId, hostId);
     if (previous !== hostId) {
       for (const listener of this.onSessionHostChanged) listener(sessionId, hostId);
     }
   }
+  private rejectTaskSourceHost(sessionId: string, hostId: string | null): boolean {
+    const binding = this.taskSource;
+    if (!binding || binding.source.sessionId !== sessionId) return false;
+    if (binding.source.expectedHostId !== hostId && !binding.blocked) {
+      binding.blocked = true;
+      binding.conflict();
+    }
+    return binding.blocked;
+  }
+
   private readonly lookups = new Map<string, Promise<AppSession>>();
   private readonly workspaceOwners = new Map<string, (string | undefined)[]>();
   private workspaceEpoch = 0;
@@ -257,6 +273,7 @@ export class HostRouter implements HostRoutingControls {
   createApi(): KimiWebApi & HostRoutingControls {
     return new Proxy({} as KimiWebApi & HostRoutingControls, {
       get: (_target, property) => {
+        if (property === 'prepareTaskSource') return this.prepareTaskSource.bind(this);
         if (property === 'deviceApi') return this.deviceApi.bind(this);
         if (typeof property !== 'string' || !isRoutedMethod(property)) return undefined;
         return (...args: unknown[]) => this.invoke(property, args);
@@ -305,7 +322,13 @@ export class HostRouter implements HostRoutingControls {
     if (removed.size > 0) {
       this.workspaceEpoch++;
       for (const [id, hostId] of this.sessionHost) {
-        if (hostId !== null && removed.has(hostId)) this.sessionHost.delete(id);
+        if (hostId !== null && removed.has(hostId)) {
+          this.sessionHost.delete(id);
+          if (this.taskSource?.source.sessionId === id && !this.taskSource.blocked) {
+            this.taskSource.blocked = true;
+            this.taskSource.conflict();
+          }
+        }
       }
       for (const [id, hostId] of this.fileHost) {
         if (removed.has(hostId)) this.fileHost.delete(id);
@@ -352,7 +375,22 @@ export class HostRouter implements HostRoutingControls {
 
   private dispatch(method: string, route: Exclude<Route, 'custom'>, args: unknown[]): unknown {
     const key = args[0] as string;
-    if (route === 'strictWorkspace') return this.dispatchStrictWorkspace(method, args);
+    const options = args.at(-1) as ReadRequestOptions & { workspaceId?: string } | undefined;
+    if (method === 'getSessionMediaBlob' && options?.expectedHostId !== undefined && options.workspaceId) {
+      return this.dispatchStrictWorkspace(method, args, options.workspaceId);
+    }
+    if (route === 'strictWorkspace') {
+      const target = args[0] as string | { workspaceId: string };
+      return this.dispatchStrictWorkspace(method, args, typeof target === 'string' ? target : target.workspaceId);
+    }
+    if (this.taskSource?.source.sessionId === key && ['session', 'localSession', 'sessionSync'].includes(route)) {
+      if (this.taskSource.blocked) {
+        const error = new Error('The source conversation has conflicting hosts');
+        if (route === 'sessionSync') throw error;
+        return Promise.reject(error);
+      }
+      return this.dispatchSession(method, route === 'localSession' ? route : 'session', args, this.taskSource.source.expectedHostId ?? undefined);
+    }
     if (route === 'workspace') return this.dispatchWorkspace(method, key, args);
     if (route === 'session' || route === 'localSession') {
       const owner = this.sessionHost.get(key);
@@ -375,13 +413,9 @@ export class HostRouter implements HostRoutingControls {
     return api[method]!(...args);
   }
 
-  private async dispatchStrictWorkspace(method: string, args: unknown[]): Promise<unknown> {
-    const { signal } = (args.at(-1) ?? {}) as ReadRequestOptions;
+  private async strictWorkspaceOwner(workspaceId: string, { signal, expectedHostId }: ReadRequestOptions): Promise<string | undefined> {
     signal?.throwIfAborted();
     await waitForDiscovery(this.ready ? this.refreshHosts() : this.whenReady(), signal);
-    signal?.throwIfAborted();
-    const target = args[0] as string | { workspaceId: string };
-    const workspaceId = typeof target === 'string' ? target : target.workspaceId;
     for (;;) {
       const topology = this.hostDiscovery ?? this.refreshHosts();
       await waitForDiscovery(topology, signal);
@@ -394,8 +428,47 @@ export class HostRouter implements HostRoutingControls {
     const owners = this.workspaceOwners.get(workspaceId);
     if (!owners) throw new Error('Unknown workspace');
     if (owners.length !== 1) throw new Error('Ambiguous workspace');
-    const api = this.apiFor(owners[0]);
+    if (expectedHostId !== undefined && expectedHostId !== (owners[0] ?? null)) {
+      throw new Error('Workspace host changed. Select the workspace again.');
+    }
+    return owners[0];
+  }
+
+  private async dispatchStrictWorkspace(method: string, args: unknown[], workspaceId: string): Promise<unknown> {
+    const options = (args.at(-1) ?? {}) as ReadRequestOptions;
+    const hostId = await this.strictWorkspaceOwner(workspaceId, options);
+    options.signal?.throwIfAborted();
+    const api = this.apiFor(hostId);
     return api[method]!(...args);
+  }
+
+  async prepareTaskSource(source: TaskSessionSource): Promise<(conflict: () => void, hasCachedConversation?: boolean) => () => void> {
+    const { sessionId, expectedHostId, workspaceId } = source;
+    const owner = await this.strictWorkspaceOwner(workspaceId, source);
+    const peers = [undefined, ...this.hosts.keys()].filter(hostId => hostId !== owner);
+    await Promise.all(peers.map(async hostId => {
+      const seen = new Set<string>();
+      let pageToken: string | undefined;
+      do {
+        const page = await this.deviceApi(hostId).listSessionIds({ query: sessionId, localOnly: true, archived: 'all', pageToken });
+        if (page.unavailableHosts?.length || (page.hasMore && !page.nextPageToken) || page.items.some(item => item.id === sessionId)) throw new Error('Cannot verify the source conversation');
+        pageToken = page.nextPageToken ?? undefined;
+        if (pageToken && seen.has(pageToken)) throw new Error('Session pagination did not advance');
+        if (pageToken) seen.add(pageToken);
+      } while (pageToken);
+    }));
+    await this.strictWorkspaceOwner(workspaceId, source);
+    if (peers.length !== this.hosts.size || peers.some(id => id !== undefined && !this.hosts.has(id))) throw new Error('Host discovery changed');
+    return (conflict, hasCachedConversation = false) => {
+      const current = this.sessionHost.get(sessionId);
+      if (this.conflictingSessionIds.has(sessionId) || ((current !== undefined || hasCachedConversation) && current !== expectedHostId)) {
+        throw new Error('The source conversation has conflicting hosts');
+      }
+      const binding = { source, conflict, blocked: false };
+      this.taskSource = binding;
+      this.setSessionHost(sessionId, expectedHostId);
+      return () => { if (this.taskSource === binding) this.taskSource = undefined; };
+    };
   }
 
   private async dispatchUnknownSession(method: string, route: 'session' | 'localSession', args: unknown[]): Promise<unknown> {
@@ -403,6 +476,8 @@ export class HostRouter implements HostRoutingControls {
     await this.whenReady();
     if (this.hosts.size === 0) return this.dispatchSession(method, route, args, undefined);
     const session = await this.lookUp(sessionId);
+    if (this.taskSource?.source.sessionId === sessionId &&
+      (this.taskSource.blocked || (session.hostId ?? null) !== this.taskSource.source.expectedHostId)) throw new Error('The source conversation has conflicting hosts');
     if (method === 'getSession') return session;
     return this.dispatchSession(method, route, args, session.hostId);
   }
@@ -501,8 +576,30 @@ export class HostRouter implements HostRoutingControls {
     }
   }
 
+  private taskSourceHandlers(hostId: string | null, handlers: KimiEventHandlers): KimiEventHandlers {
+    const guard = <Args extends unknown[]>(callback?: (id: string, ...args: Args) => void) =>
+      (id: string, ...args: Args) => { if (!this.rejectTaskSourceHost(id, hostId)) callback?.(id, ...args); };
+    return {
+      ...handlers,
+      onEvent: (event, meta) => {
+        const id = event.type === 'sessionCreated' ? event.session.id : 'sessionId' in event ? event.sessionId : meta.sessionId;
+        if (!this.rejectTaskSourceHost(id, hostId)) handlers.onEvent(event, meta);
+      },
+      onConversation: guard(handlers.onConversation?.bind(handlers)),
+      onConversationFailed: guard(handlers.onConversationFailed?.bind(handlers)),
+      onTaskList: guard(handlers.onTaskList?.bind(handlers)),
+      onTask: guard(handlers.onTask?.bind(handlers)),
+      onAgentState: guard(handlers.onAgentState?.bind(handlers)),
+      onAgentUsage: guard(handlers.onAgentUsage?.bind(handlers)),
+      onAgentGoal: guard(handlers.onAgentGoal?.bind(handlers)),
+      onAgentTodos: guard(handlers.onAgentTodos?.bind(handlers)),
+      onTaskOutput: guard(handlers.onTaskOutput?.bind(handlers)),
+      onTaskOutputFailed: guard(handlers.onTaskOutputFailed?.bind(handlers)),
+    };
+  }
+
   private fanOut(handlers: KimiEventHandlers): KimiEventConnection {
-    const local = this.local.connectEvents({
+    const local = this.local.connectEvents(this.taskSourceHandlers(null, {
       ...handlers,
       onEvent: (event, meta) => {
         if (event.type === 'workspaceDeleted') this.forgetWorkspace(event.workspaceId, undefined);
@@ -511,7 +608,7 @@ export class HostRouter implements HostRoutingControls {
         }
         handlers.onEvent(event, meta);
       },
-    });
+    }));
     const remote = new Map<string, KimiEventConnection>();
     const subscriptions = new Map<string, Set<string>>();
     const taskWatches = new Map<string, { sessionId: string; agentId: string; taskId: string }>();
@@ -538,14 +635,14 @@ export class HostRouter implements HostRoutingControls {
       }
       for (const [id, host] of this.hosts) {
         if (host.record.status !== 'ready' || remote.has(id)) continue;
-        const connection = host.api.connectEvents(this.hostHandlers(id, handlers));
+        const connection = host.api.connectEvents(this.taskSourceHandlers(id, this.hostHandlers(id, handlers)));
         remote.set(id, connection);
         for (const [sessionId, agents] of subscriptions) {
-          if (this.sessionHost.get(sessionId) !== id) continue;
+          if (this.sessionHost.get(sessionId) !== id || (this.taskSource?.source.sessionId === sessionId && this.taskSource.blocked)) continue;
           for (const agentId of agents) connection.subscribeConversation(sessionId, agentId);
         }
         for (const watch of taskWatches.values()) {
-          if (this.sessionHost.get(watch.sessionId) === id) {
+          if (this.sessionHost.get(watch.sessionId) === id && !(this.taskSource?.source.sessionId === watch.sessionId && this.taskSource.blocked)) {
             connection.watchTaskOutput(watch.sessionId, watch.agentId, watch.taskId);
           }
         }
@@ -554,9 +651,16 @@ export class HostRouter implements HostRoutingControls {
     this.streamSyncs.add(sync);
     this.onSessionHostChanged.add(onOwnerChanged);
     sync();
-    const forSession = (sessionId: string): KimiEventConnection | undefined =>
-      connectionFor(this.sessionHost.get(sessionId));
-    const requireForSession = (sessionId: string): KimiEventConnection => forSession(sessionId) ?? local;
+    const forSession = (sessionId: string): KimiEventConnection | undefined => {
+      const binding = this.taskSource;
+      if (binding?.source.sessionId === sessionId) return binding.blocked ? undefined : connectionFor(binding.source.expectedHostId);
+      return connectionFor(this.sessionHost.get(sessionId));
+    };
+    const requireForSession = (sessionId: string): KimiEventConnection => {
+      const connection = forSession(sessionId);
+      if (!connection && this.taskSource?.source.sessionId === sessionId) throw new Error('Source conversation unavailable');
+      return connection ?? local;
+    };
     return {
       subscribeConversation: (sessionId, agentId) => {
         let agents = subscriptions.get(sessionId);
@@ -800,7 +904,12 @@ export class HostRouter implements HostRoutingControls {
     return page;
   }
 
-  protected async route_listSessions(input?: Parameters<KimiWebApi['listSessions']>[0]): ReturnType<KimiWebApi['listSessions']> {
+  protected async route_listSessions(input?: Parameters<KimiWebApi['listSessions']>[0], options?: ReadRequestOptions): ReturnType<KimiWebApi['listSessions']> {
+    if (options?.expectedHostId !== undefined && input?.workspaceId !== undefined) {
+      const owner = await this.strictWorkspaceOwner(input.workspaceId, options);
+      const page = await this.deviceApi(owner).listSessions({ ...input, localOnly: true }, options);
+      return { ...page, items: page.items.map(item => ({ ...item, hostId: owner })) };
+    }
     const hostId = input?.workspaceId === undefined ? undefined : this.workspaceOwner(input.workspaceId);
     const page = await this.deviceApi(hostId).listSessions(input);
     return { ...page, items: this.rememberSessions(hostId, page.items) };

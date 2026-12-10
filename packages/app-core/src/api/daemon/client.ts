@@ -583,10 +583,11 @@ export class DaemonKimiWebApi implements KimiWebApi {
       archived: input?.archived === undefined ? undefined : String(input.archived),
       has_prompt: input?.hasPrompt,
       fields: 'id,archived',
+      query: input?.query,
       workspace_id: input?.workspaceIds,
       busy: input?.busy,
       activity: input?.activities,
-      hosts: this.hostsQuery(),
+      hosts: input?.localOnly ? undefined : this.hostsQuery(),
     };
     const data = await this.http.get<WireSessionIdsPage>('/sessions', query);
     return {

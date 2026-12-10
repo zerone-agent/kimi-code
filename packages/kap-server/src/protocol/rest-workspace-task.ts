@@ -53,6 +53,7 @@ export const workspaceTaskSchema = z.object({
   time_zone: z.string(),
   run_condition: z.enum(['unloaded', 'busy', 'idle', 'disabled']),
   latest_execution: workspaceTaskRunSchema.optional(),
+  source_loaded: z.boolean(),
   has_unresolved_execution: z.boolean(),
   stale_threshold_at: z.number().nullable(),
   history_incomplete: z.boolean(),

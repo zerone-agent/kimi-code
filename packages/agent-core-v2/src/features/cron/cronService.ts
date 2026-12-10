@@ -332,7 +332,7 @@ async function handOffNext(runtime: AgentActorContext<CronModelState>, observer:
   const origin: CronJobOrigin = {
     kind: 'cron_job', jobId: task.id, executionId: execution.executionId, trigger: execution.trigger,
     cron: task.cron, recurring: task.recurring !== false, coalescedCount: execution.coalescedCount ?? 1,
-    stale: isStaleAt(runtime, task, now),
+    stale: execution.trigger === 'scheduled' && isStaleAt(runtime, task, now),
   };
   const dispatcher = runtime.get(IEventDispatcher);
   const executionId = execution.executionId;
