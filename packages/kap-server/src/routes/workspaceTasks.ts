@@ -7,7 +7,7 @@ import { IFlagService } from '@moonshot-ai/agent-core-v2/app/flag/flag';
 import { z } from 'zod';
 import { errEnvelope, okEnvelope } from '../envelope';
 import { callerClientKind } from '../lib/requestClientKind';
-import { defineRoute, type GetRouteHost, type PostRouteHost } from '../middleware/defineRoute';
+import { defineRoute, registerRouteGroup, type GetRouteHost, type PostRouteHost } from '../middleware/defineRoute';
 import { ErrorCode } from '../protocol/error-codes';
 import { workspaceIdParamSchema } from '../protocol/rest-workspace';
 import { taskPage, taskQuery, workspaceTaskRunSchema, workspaceTaskSchema } from '../protocol/rest-workspace-task';
@@ -144,18 +144,12 @@ export function registerWorkspaceTaskRoutes(app: GetRouteHost & PostRouteHost, c
       reply.send(okEnvelope({}, req.id));
     }),
   ];
-  for (const route of routes) {
-    const register = route.method === 'GET' ? app.get.bind(app) : app.post.bind(app);
-    register(route.path, route.options, async (req, reply) => {
-      try {
-        if (!core.accessor.get(IFlagService).enabled(WORKSPACE_TASK_CENTER_FLAG)) {
-          throw new TaskResourceError(ErrorCode.CAPABILITY_NOT_FOUND, 'Workspace task center is disabled');
-        }
-        const handle = route.handler as (request: typeof req, response: typeof reply) => Promise<void> | void;
-        await handle(req, reply);
-      } catch (error) {
-        reply.send(errorResponse(error, req.id));
+  registerRouteGroup(app, routes, {
+    beforeHandle: () => {
+      if (!core.accessor.get(IFlagService).enabled(WORKSPACE_TASK_CENTER_FLAG)) {
+        throw new TaskResourceError(ErrorCode.CAPABILITY_NOT_FOUND, 'Workspace task center is disabled');
       }
-    });
-  }
+    },
+    errorResponse,
+  });
 }
