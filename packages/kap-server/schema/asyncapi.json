@@ -2496,13 +2496,6 @@
                       "type": "string"
                     },
                     "cwd": {
-                      "deprecated": true,
-                      "type": "string"
-                    },
-                    "environment_cwd": {
-                      "type": "string"
-                    },
-                    "environment_id": {
                       "type": "string"
                     },
                     "git": {

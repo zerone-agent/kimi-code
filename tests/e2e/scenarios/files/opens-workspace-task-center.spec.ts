@@ -20,7 +20,7 @@ scenario('finds a scheduled task in its workspace and continues the original con
   await product.approve();
   await product.waitIdle();
   await product.expectReply('Reminder saved.');
-  expect(model.requests('main')).toHaveLength(4);
-  expect(model.request(2).texts('assistant')).toContain('Reminder scheduled.');
+  expect(model.requests('main'), '创建任务并继续原会话应完成四次模型请求').toHaveLength(4);
+  expect(model.request(2).texts('assistant'), '继续原会话应保留任务创建时的上下文').toContain('Reminder scheduled.');
   await workspace.expectFile('reminder.txt', instruction);
 });
