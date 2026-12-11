@@ -1107,7 +1107,7 @@ defineExpose({ loadComposerForEdit, insertSecuritiesPrompt, insertComposerQuote,
               <div class="securities-context">
                 <button type="button" @click="emit('addWorkspace')"><Icon name="folder-plus" aria-hidden="true" />新建项目</button>
                 <button type="button" @click="client.openCapabilities()"><Icon name="plugin" aria-hidden="true" />插件</button>
-                <button type="button" :disabled="!activeWorkspaceId" @click="emit('openWorkspaceFiles')"><Icon name="file-text" aria-hidden="true" />资料库</button>
+                <button type="button" @click="activeWorkspaceId ? emit('openWorkspaceFiles') : emit('addWorkspace')"><Icon name="file-text" aria-hidden="true" />资料库</button>
                 <button
                   class="securities-context-summary"
                   type="button"

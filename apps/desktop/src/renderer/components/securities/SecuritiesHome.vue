@@ -172,8 +172,8 @@ function chooseTask(skill: SecuritiesSkill): void {
   border-color: #b1c1a6;
 }
 .home-recommendation.primary {
-  background: #f6f9f5;
-  border-color: #dae5d8;
+  background: #fbfcfa;
+  border-color: #e7ece5;
 }
 .home-rec-icon {
   display: grid;

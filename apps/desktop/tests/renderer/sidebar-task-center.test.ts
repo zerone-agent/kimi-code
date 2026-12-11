@@ -6,8 +6,9 @@ import { createKimiI18n } from '@moonshot-ai/app-i18n';
 const mainView = ref('chat');
 const experimentalFlags = ref<Record<string, boolean>>({});
 const openCapabilities = vi.fn();
+const widths = ref({ sidebar: 320 });
 vi.mock('@moonshot-ai/app-client/client', () => ({
-  useKimiWebClient: () => ({ mainView, experimentalFlags, openCapabilities, flatSessions: ref([]), doneSessions: ref([]), backend: ref('local') }),
+  useKimiWebClient: () => ({ mainView, experimentalFlags, openCapabilities, widths, flatSessions: ref([]), doneSessions: ref([]), backend: ref('local') }),
 }));
 vi.mock('@moonshot-ai/app-client/stores', () => ({
   sessionViewsStore: () => ({ sessionsForView: [], pinnedSessions: [], pendingBySession: {}, unreadBySession: {}, workspaceGroups: [] }),

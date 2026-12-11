@@ -195,6 +195,7 @@ function sshHost(id: string, extra: Partial<AppHost> = {}): AppHost {
 function mountPane(component: unknown, options: { panel?: PanelApi; mobile?: boolean; mainView?: Ref<'chat' | 'taskCenter'> } = {}) {
   const onSelectWorkspace = vi.fn();
   const onAddWorkspace = vi.fn();
+  const onOpenWorkspaceFiles = vi.fn();
   const onInterrupt = vi.fn();
   const onSubmit = vi.fn();
   host = document.createElement('div');
@@ -210,6 +211,7 @@ function mountPane(component: unknown, options: { panel?: PanelApi; mobile?: boo
         sessionId: mockActiveSessionId.value,
         onSelectWorkspace,
         onAddWorkspace,
+        onOpenWorkspaceFiles,
         onInterrupt,
         onSubmit,
       }),
@@ -220,7 +222,7 @@ function mountPane(component: unknown, options: { panel?: PanelApi; mobile?: boo
   app.provide(SubagentEffortKey, () => undefined);
   if (options.panel !== undefined) app.provide(panelApiKey, options.panel);
   app.mount(host);
-  return { el: host, onSelectWorkspace, onAddWorkspace, onInterrupt, onSubmit };
+  return { el: host, onSelectWorkspace, onAddWorkspace, onOpenWorkspaceFiles, onInterrupt, onSubmit };
 }
 
 it('switches pending approval shortcuts with the active main view', async () => {
@@ -298,7 +300,7 @@ it.each([false, true])('sends a securities recommendation on click with workspac
   if (withWorkspace) showLocalProject();
   mockExperimentalFlags.value = { securities_workspace: true };
   useSecurities().selectRole('research');
-  const { el, onSubmit } = mountPane(DesktopConversationPane);
+  const { el, onSubmit, onAddWorkspace, onOpenWorkspaceFiles } = mountPane(DesktopConversationPane);
   await nextTick();
   el.querySelector<HTMLButtonElement>('.home-recommendation')!.click();
   await nextTick();
@@ -311,6 +313,16 @@ it.each([false, true])('sends a securities recommendation on click with workspac
     '新建项目', '插件', '资料库', '证券分析师 · 晨会简报',
   ]);
   expect(el.querySelector('.ws-pill-row')).toBeNull();
+  const materials = [...el.querySelectorAll<HTMLButtonElement>('.securities-context button')].find(button => button.textContent?.includes('资料库'))!;
+  expect(materials.disabled).toBe(false);
+  materials.click();
+  if (withWorkspace) {
+    expect(onOpenWorkspaceFiles).toHaveBeenCalledOnce();
+    expect(onAddWorkspace).not.toHaveBeenCalled();
+  } else {
+    expect(onAddWorkspace).toHaveBeenCalledOnce();
+    expect(onOpenWorkspaceFiles).not.toHaveBeenCalled();
+  }
   el.querySelector<HTMLButtonElement>('[aria-label="查看工作上下文"]')!.click();
   await nextTick();
   expect(document.querySelector('[role="dialog"]')?.textContent).toContain('当前工作台与已添加材料');
