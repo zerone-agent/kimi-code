@@ -4,8 +4,10 @@ import { expect, it, vi } from 'vitest';
 import { createKimiI18n } from '@moonshot-ai/app-i18n';
 
 const mainView = ref('chat');
+const experimentalFlags = ref<Record<string, boolean>>({});
+const openCapabilities = vi.fn();
 vi.mock('@moonshot-ai/app-client/client', () => ({
-  useKimiWebClient: () => ({ mainView, flatSessions: ref([]), doneSessions: ref([]), backend: ref('local') }),
+  useKimiWebClient: () => ({ mainView, experimentalFlags, openCapabilities, flatSessions: ref([]), doneSessions: ref([]), backend: ref('local') }),
 }));
 vi.mock('@moonshot-ai/app-client/stores', () => ({
   sessionViewsStore: () => ({ sessionsForView: [], pinnedSessions: [], pendingBySession: {}, unreadBySession: {}, workspaceGroups: [] }),
@@ -50,5 +52,33 @@ it('offers the task center without a project or conversation and marks the globa
     app.unmount();
     host.remove();
     mainView.value = 'chat';
+  }
+});
+
+it('adds only the gated plugins entry while retaining the original sidebar identity and actions', async () => {
+  const host = document.createElement('div');
+  const app = createApp({ render: () => h(Sidebar) }).use(createKimiI18n({ locale: 'en' }));
+  document.body.append(host);
+  experimentalFlags.value = { securities_workspace: true };
+  app.mount(host);
+  try {
+    const actions = host.querySelector('.sidebar-actions')!;
+    expect(host.querySelector('.ch-name')?.textContent).toBe('Kimi Code');
+    expect(host.querySelector('.securities-brand-name')).toBeNull();
+    expect(host.querySelector('.securities-side')).toBeNull();
+    expect(actions.textContent).toContain('New Session');
+    expect(actions.textContent).toContain('Search');
+    expect(actions.textContent).toContain('插件');
+    const plugins = [...actions.querySelectorAll('button')].find(
+      item => item.textContent?.trim() === '插件',
+    );
+    expect(plugins).toBeDefined();
+    plugins!.click();
+    expect(openCapabilities).toHaveBeenCalledOnce();
+  } finally {
+    app.unmount();
+    host.remove();
+    experimentalFlags.value = {};
+    openCapabilities.mockReset();
   }
 });

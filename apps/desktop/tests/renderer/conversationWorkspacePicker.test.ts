@@ -32,6 +32,7 @@ vi.mock('@moonshot-ai/app-client/client', () => ({
   turnFileChangesFetcher: () => async () => [],
   useKimiWebClient: () => ({
     onboarded: ref(true),
+    mainView: ref('chat'),
     dangerousBypassAuth: ref(false),
     turns: mockTurns,
     pendingApprovals: mockPendingApprovals,
@@ -71,6 +72,7 @@ vi.mock('@moonshot-ai/app-client/client', () => ({
     pendingTaskCancellations: ref({}),
     respondApproval: mockRespondApproval,
   }),
+  getClientApi: () => ({ listWorkspaceDirectory: async () => ({ items: [], truncated: false }) }),
 }));
 
 vi.mock('@moonshot-ai/app-client/composables', async (importOriginal) => {
@@ -114,9 +116,15 @@ vi.mock('@moonshot-ai/app-components', async (importOriginal) => {
       setup(props: { sessionSubmitBlockedReason?: string; beforeSubmit?: () => boolean }, { emit, expose }: { emit: (event: 'submit', payload: unknown) => void; expose: (api: unknown) => void }) {
         const draft = ref('');
         const input = ref<HTMLTextAreaElement | null>(null);
+        const submit = () => {
+          if (props.sessionSubmitBlockedReason || props.beforeSubmit?.() === false) return;
+          emit('submit', { text: draft.value, attachments: [] });
+        };
         expose({
           focus: () => input.value?.focus(),
           loadForEdit: (value: string) => { draft.value = value; },
+          insertPrompt: (value: string) => { draft.value += value; return true; },
+          submit,
           clearAfterDispatch: () => { draft.value = ''; },
           isEmpty: () => draft.value.length === 0,
           anyPopupOpen: false,
@@ -125,8 +133,7 @@ vi.mock('@moonshot-ai/app-components', async (importOriginal) => {
           'data-test-composer': '',
           onSubmit: (event: Event) => {
             event.preventDefault();
-            if (props.sessionSubmitBlockedReason || props.beforeSubmit?.() === false) return;
-            emit('submit', { text: draft.value, attachments: [] });
+            submit();
           },
         }, [
           props.sessionSubmitBlockedReason,
@@ -145,6 +152,7 @@ vi.mock('@moonshot-ai/app-components', async (importOriginal) => {
 });
 
 import DesktopConversationPane from '../../src/renderer/components/chat/ConversationPane.vue';
+import { useSecurities } from '../../src/renderer/components/securities/useSecurities';
 
 let app: App | undefined;
 let host: HTMLDivElement | undefined;
@@ -187,6 +195,7 @@ function sshHost(id: string, extra: Partial<AppHost> = {}): AppHost {
 function mountPane(component: unknown, options: { panel?: PanelApi; mobile?: boolean; mainView?: Ref<'chat' | 'taskCenter'> } = {}) {
   const onSelectWorkspace = vi.fn();
   const onAddWorkspace = vi.fn();
+  const onOpenWorkspaceFiles = vi.fn();
   const onInterrupt = vi.fn();
   const onSubmit = vi.fn();
   host = document.createElement('div');
@@ -202,6 +211,7 @@ function mountPane(component: unknown, options: { panel?: PanelApi; mobile?: boo
         sessionId: mockActiveSessionId.value,
         onSelectWorkspace,
         onAddWorkspace,
+        onOpenWorkspaceFiles,
         onInterrupt,
         onSubmit,
       }),
@@ -212,7 +222,7 @@ function mountPane(component: unknown, options: { panel?: PanelApi; mobile?: boo
   app.provide(SubagentEffortKey, () => undefined);
   if (options.panel !== undefined) app.provide(panelApiKey, options.panel);
   app.mount(host);
-  return { el: host, onSelectWorkspace, onAddWorkspace, onInterrupt, onSubmit };
+  return { el: host, onSelectWorkspace, onAddWorkspace, onOpenWorkspaceFiles, onInterrupt, onSubmit };
 }
 
 it('switches pending approval shortcuts with the active main view', async () => {
@@ -285,6 +295,34 @@ function createPreviewPanel() {
   };
   return { api, expanded, tab, target };
 }
+
+it.each([false, true])('sends a securities recommendation on click with workspace selected %s', async (withWorkspace) => {
+  if (withWorkspace) showLocalProject();
+  mockExperimentalFlags.value = { securities_workspace: true };
+  useSecurities().selectRole('research');
+  const { el, onSubmit, onAddWorkspace, onOpenWorkspaceFiles } = mountPane(DesktopConversationPane);
+  await nextTick();
+  el.querySelector<HTMLButtonElement>('.home-recommendation')!.click();
+  await nextTick();
+  expect(document.querySelector('[role="dialog"]')).toBeNull();
+  expect(onSubmit).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+    text: expect.stringContaining('根据已选行情准备一份晨会简报'),
+  }));
+  expect(el.querySelector('.securities-context')?.textContent).toContain('晨会简报');
+  expect([...el.querySelectorAll('.securities-context button')].map((item) => item.textContent?.trim())).toEqual([
+    '新建项目', '插件', '资料库', '证券分析师 · 晨会简报',
+  ]);
+  expect(el.querySelector('.ws-pill-row')).toBeNull();
+  const materials = [...el.querySelectorAll<HTMLButtonElement>('.securities-context button')].find(button => button.textContent?.includes('资料库'))!;
+  expect(materials.disabled).toBe(false);
+  materials.click();
+  expect(onOpenWorkspaceFiles).toHaveBeenCalledTimes(withWorkspace ? 1 : 0);
+  expect(onAddWorkspace).toHaveBeenCalledTimes(withWorkspace ? 0 : 1);
+  el.querySelector<HTMLButtonElement>('[aria-label="查看工作上下文"]')!.click();
+  await nextTick();
+  expect(document.querySelector('[role="dialog"]')?.textContent).toContain('当前工作台与已添加材料');
+  expect(document.querySelector('[role="dialog"]')?.textContent).toContain('晨会简报');
+});
 
 describe.each([['desktop', DesktopConversationPane]])('%s ConversationPane project picker with SSH hosts', (_platform, Pane) => {
   it('passes the pending project trust reason to the new-session composer only while trust is being checked', async () => {
