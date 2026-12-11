@@ -107,8 +107,8 @@ const sessions = computed(() => sessionViews.sessionsForView);
 const pinnedSessions = computed(() => sessionViews.pinnedSessions);
 const pendingBySession = computed(() => sessionViews.pendingBySession);
 const unreadBySession = computed(() => sessionViews.unreadBySession);
-const activeWorkspaceId = computed(() => ['dashboard', 'taskCenter'].includes(client.mainView.value) ? null : workspaces.activeWorkspaceId);
-const activeId = computed(() => ['dashboard', 'taskCenter'].includes(client.mainView.value) ? '' : sessionStore.activeSessionId ?? '');
+const activeWorkspaceId = computed(() => ['dashboard', 'taskCenter', 'capabilities'].includes(client.mainView.value) ? null : workspaces.activeWorkspaceId);
+const activeId = computed(() => ['dashboard', 'taskCenter', 'capabilities'].includes(client.mainView.value) ? '' : sessionStore.activeSessionId ?? '');
 const flatSessions = client.flatSessions;
 const doneSessions = client.doneSessions;
 const backend = client.backend;
@@ -438,6 +438,9 @@ function onLogoClick(): void {
         <button class="dashboard-entry" type="button" :aria-current="client.mainView.value === 'library' ? 'page' : undefined" @click="emit('openLibrary')">
           <Icon name="ft-database" />
           <span>{{ t('library.title') }}</span>
+        </button>
+        <button v-if="client.experimentalFlags.value['securities_workspace']" class="dashboard-entry" type="button" :aria-current="client.mainView.value === 'capabilities' ? 'page' : undefined" @click="client.openCapabilities()">
+          <Icon name="plugin" /><span>插件</span>
         </button>
       </div>
 
