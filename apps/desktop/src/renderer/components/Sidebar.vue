@@ -83,6 +83,8 @@ const emit = defineEmits<{
   create: [];
   openDashboard: [];
   openTaskCenter: [];
+  openMeetings: [];
+  openLibrary: [];
   createInWorkspace: [workspaceId: string];
   addWorkspace: [];
   editWorkspace: [workspace: WorkspaceView];
@@ -428,6 +430,14 @@ function onLogoClick(): void {
         <button class="dashboard-entry" type="button" :aria-current="client.mainView.value === 'dashboard' ? 'page' : undefined" @click="emit('openDashboard')">
           <Icon name="folder-tree" />
           <span>{{ t('workspace.market.dashboard') }}</span>
+        </button>
+        <button class="dashboard-entry" type="button" :aria-current="client.mainView.value === 'meetings' ? 'page' : undefined" @click="emit('openMeetings')">
+          <Icon name="microphone" />
+          <span>{{ t('meeting.title') }}</span>
+        </button>
+        <button class="dashboard-entry" type="button" :aria-current="client.mainView.value === 'library' ? 'page' : undefined" @click="emit('openLibrary')">
+          <Icon name="ft-database" />
+          <span>{{ t('library.title') }}</span>
         </button>
       </div>
 

@@ -326,6 +326,16 @@ export function createSessionRoute(rawState: ExtendedState, deps: SessionRouteDe
     writeUrl(SESSION_ADMIN_PATH, 'push');
   }
 
+  function openMeetings(): void {
+    rawState.dashboardTarget = null;
+    rawState.mainView = 'meetings';
+  }
+
+  function openLibrary(): void {
+    rawState.dashboardTarget = null;
+    rawState.mainView = 'library';
+  }
+
   function closeSessionAdmin(opts?: { urlMode?: 'push' | 'replace' }): void {
     if (rawState.mainView !== 'sessionAdmin') return;
     rawState.mainView = 'chat';
@@ -353,6 +363,8 @@ export function createSessionRoute(rawState: ExtendedState, deps: SessionRouteDe
     watchDraftEntry,
     openSessionAdmin,
     closeSessionAdmin,
+    openMeetings,
+    openLibrary,
     bindSessionRoute,
     sessionRouter,
   };

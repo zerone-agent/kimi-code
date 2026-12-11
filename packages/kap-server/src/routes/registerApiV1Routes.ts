@@ -25,6 +25,7 @@ import { registerInteractionsRoutes } from './interactions';
 import { registerDebugRoutes } from '../transport/registerDebugRoutes';
 import { registerWorkspaceTaskRoutes } from './workspaceTasks';
 import { registerMarketCardRoutes } from './marketCards';
+import { registerMeetingServiceRoutes } from './meetingService';
 import { registerMetaRoute } from './meta';
 import { registerMcpRoutes } from './mcp';
 import { registerModelCatalogRoutes } from './modelCatalog';
@@ -238,6 +239,7 @@ export async function registerApiV1Routes(
       );
       registerWorkspaceTaskRoutes(apiV1 as unknown as Parameters<typeof registerWorkspaceTaskRoutes>[0], core);
       registerMarketCardRoutes(apiV1 as unknown as Parameters<typeof registerMarketCardRoutes>[0], core);
+      registerMeetingServiceRoutes(apiV1 as unknown as Parameters<typeof registerMeetingServiceRoutes>[0]);
       registerWorkspacesRoutes(
         apiV1 as unknown as Parameters<typeof registerWorkspacesRoutes>[0],
         core,
