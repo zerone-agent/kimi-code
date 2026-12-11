@@ -1,6 +1,6 @@
 # Using Kimi Code in the browser
 
-Kimi Code Web is the browser-based graphical interface built into Kimi Code CLI: run `kimi web` in a terminal, and you can start sessions, chat, handle approvals, and review file changes in a browser — a friendlier interface, while sessions and data still live entirely on your machine.
+Kimi Code Web is the browser-based graphical interface built into Kimi Code CLI: run `kimi web` in a terminal, and you can start sessions, chat, handle approvals, and review file changes in a browser — a friendlier interface, while regular sessions and their data still live entirely on your machine. Experimental Hosted Chat sessions run in Kimi Hosted Agents.
 
 ![Kimi Code Web UI](../../media/kimi-web-ui.jpg)
 
@@ -61,6 +61,14 @@ The web UI and the CLI share the same login state, configuration (`config.toml`)
 Sidebar pins, order and layout, and whether you finished onboarding are kept in `ui-preferences.json` in your data directory (`~/.kimi-code/ui-preferences.json` by default) rather than in the browser, so Web on another port, Desktop, and Remote Control all show the same ones. Settings a browser already had are carried over the first time it connects.
 
 The web UI supports only a subset of the CLI's slash commands — see [Common slash commands](#common-slash-commands) above. Everything else usually has a point-and-click equivalent in the UI (the settings page, the model picker, the account menu, the task panel).
+
+### Hosted Chat (experimental) {#hosted-chat}
+
+Set `KIMI_CODE_EXPERIMENTAL_HOSTED_CHAT=1` and `KIMI_HOSTED_AGENTS_API_KEY=YOUR_API_KEY` in the environment of the Kimi Code server, then restart it. The API key must have access to Kimi Hosted Agents. **New Chat** appears below **New Session** in the sidebar. Select an agent and cloud environment from the account's live lists, create a Chat, and send a message. Chat does not ask for a local working directory and does not use the regular session's model or project checks.
+
+Chat history and messages come from the remote KHA session. The message draft and edits to text output files are saved in this browser's local storage. At creation, you can add skills and plugins visible to the KHA account to the selected agent's existing capabilities. If their catalog is unavailable, the page reports the error. You can attach a file of up to 20 MiB to an existing Chat, stop a running task remotely, and explicitly resubmit the last message after a failure. The output panel lists delivered, versioned KHA artifacts and files in the remote `output` directory: text files can be edited as a local copy and exported, PDF and images can be previewed, and other formats can be downloaded. Edits do not change the remote artifact or file.
+
+The selected agent supplies its configured skills, plugins, and tools. This page does not yet offer per-session capability selection, workspace document references, or a structured citation panel. Links in the agent's response appear only when the response itself contains them. Remote file availability and account permissions are determined by KHA.
 
 How the two sides compare:
 

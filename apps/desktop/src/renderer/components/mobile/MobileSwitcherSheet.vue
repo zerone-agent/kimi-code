@@ -2,6 +2,7 @@
 import { computed, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import type { Session, WorkspaceGroup, WorkspaceView } from '../../types';
+import type { HostedSession } from '../../hostedChat/api';
 import type { SessionCreatedSource } from '../../../shared/track-events';
 import {
   copyTextToClipboard,
@@ -23,6 +24,8 @@ const props = withDefaults(
     groups: WorkspaceGroup[];
     flatSessions: Session[];
     pinnedSessions: Session[];
+    hostedChatEnabled?: boolean;
+    hostedSessions?: HostedSession[];
     flatHasMore?: boolean;
     flatLoadingMore?: boolean;
     activeWorkspaceId: string | null;
@@ -33,6 +36,8 @@ const props = withDefaults(
   {
     flatHasMore: false,
     flatLoadingMore: false,
+    hostedChatEnabled: false,
+    hostedSessions: () => [],
     activeWorkspaceId: null,
     attentionBySession: () => ({}),
     attentionByWorkspace: () => ({}),
@@ -43,6 +48,7 @@ const emit = defineEmits<{
   'update:modelValue': [open: boolean];
   select: [selection: { sessionId: string; source: SessionCreatedSource }];
   create: [];
+  openHostedChat: [id?: string];
   openDashboard: [];
   openTaskCenter: [];
   createInWorkspace: [workspaceId: string];
@@ -72,6 +78,11 @@ function onCreateInWorkspace(id: string): void {
 
 function onCreate(): void {
   emit('create');
+  close();
+}
+
+function onOpenHostedChat(id?: string): void {
+  emit('openHostedChat', id);
   close();
 }
 
@@ -229,10 +240,18 @@ function onDeleteWorkspace(ws: WorkspaceView): void {
         <Icon name="chat-new" size="sm" />
         {{ t('sidebar.newChat') }}
       </button>
+      <button v-if="hostedChatEnabled" type="button" class="newrow secondary" @click="onOpenHostedChat()">
+        <Icon name="chat-new" size="sm" />
+        {{ t('hostedChat.newChat') }}
+      </button>
       <button type="button" class="newrow secondary" @click="onAddWorkspace">
         <Icon name="folder" size="sm" />
         {{ t('sidebar.newWorkspace') }}
       </button>
+    </div>
+    <div v-if="hostedChatEnabled && hostedSessions.length" class="hosted-chat-mobile-history">
+      <span>{{ t('hostedChat.history') }}</span>
+      <button v-for="session in hostedSessions" :key="session.id" type="button" @click="onOpenHostedChat(session.id)">{{ session.title }}</button>
     </div>
 
     <div class="view-tabs">
@@ -420,6 +439,10 @@ function onDeleteWorkspace(ws: WorkspaceView): void {
   font-weight: var(--weight-regular);
 }
 .newrow.secondary:active { color: var(--color-text); }
+.hosted-chat-mobile-history{display:flex;flex-direction:column;gap:2px;padding:4px var(--space-3) 10px;max-height:180px;overflow:auto}
+.hosted-chat-mobile-history span{font-size:var(--text-xs);color:var(--color-text-muted);padding:4px 8px}
+.hosted-chat-mobile-history button{border:0;background:transparent;color:inherit;text-align:left;padding:8px;border-radius:var(--radius-md);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.hosted-chat-mobile-history button:active{background:var(--color-hover)}
 
 .view-tabs { padding: var(--space-1) var(--space-3) var(--space-2); }
 .view-tabs :deep(.ui-seg) { display: flex; width: 100%; }

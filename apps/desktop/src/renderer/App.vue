@@ -23,6 +23,8 @@ import WorkspaceTaskCenterView from './components/WorkspaceTaskCenterView.vue';
 import WorkspaceTaskProject from './components/WorkspaceTaskProject.vue';
 import WorkspaceDashboardView from './components/WorkspaceDashboardView.vue';
 import Sidebar from './components/Sidebar.vue';
+import HostedChatView from './hostedChat/HostedChatView.vue';
+import { hostedSessions, refreshHostedSessions } from './hostedChat/api';
 import { ResizeHandle } from '@moonshot-ai/app-components';
 import ConversationPane from './components/chat/ConversationPane.vue';
 import PanelTabs from './components/panel/PanelTabs.vue';
@@ -249,7 +251,8 @@ async function openTaskConversation(source: TaskSessionSource, anchor?: { turnNu
     client.notify({ severity: 'warning', title: t('workspace.taskCenter.notFound') });
   }
 }
-const showChatPanels = computed(() => (client.mainView.value !== 'dashboard' && client.mainView.value !== 'taskCenter'));
+const showChatPanels = computed(() => !['dashboard', 'taskCenter', 'hostedChat'].includes(client.mainView.value));
+watch(() => client.experimentalFlags.value['hosted_chat'], (enabled) => { if (enabled) void refreshHostedSessions().catch(() => undefined); }, { immediate: true });
 provide(OpenMarketCardKey, (workspaceId, cardId) => {
   if (!workspaces.visibleWorkspaceIds.has(workspaceId) || client.activeWorkspaceId.value !== workspaceId) {
     client.notify({ severity: 'warning', title: t('workspace.market.unavailable') });
@@ -2710,6 +2713,7 @@ function openPr(url: string): void {
         :col-width="sideWidth"
         @select="handleSelectSession($event)"
         @create="runShortcutAction('newSession', 'button')"
+        @open-hosted-chat="client.openHostedChat($event)"
         @open-task-center="client.openTaskCenter()"
         @open-dashboard="client.openDashboard"
         @create-in-workspace="handleCreateSessionInWorkspace($event)"
@@ -2740,7 +2744,7 @@ function openPr(url: string): void {
     <MobileTopBar
       v-else
       :workspace="showChatPanels ? visibleWorkspace : null"
-      :label="showChatPanels ? '' : t(mainView === 'taskCenter' ? 'workspace.taskCenter.title' : 'workspace.market.dashboard')"
+      :label="showChatPanels ? '' : t(mainView === 'taskCenter' ? 'workspace.taskCenter.title' : mainView === 'hostedChat' ? 'hostedChat.newChat' : 'workspace.market.dashboard')"
       :session-title="showChatPanels ? sessionViews.activeSessionTitle : ''"
       :status="showChatPanels ? activeDisplayStatus : 'idle'"
       @open-switcher="showMobileSwitcher = true"
@@ -2787,6 +2791,8 @@ function openPr(url: string): void {
       @quote-action="handleQuoteAction"
       @screenshot="handleScreenshot"
     />
+
+    <HostedChatView v-if="mainView === 'hostedChat'" :id="client.hostedChatId.value" @open="client.openHostedChat($event)" />
 
     <!-- Session admin page (/admin/sessions): a full-pane main view switched
          with ConversationPane via v-show so the chat keeps its state. -->
@@ -3063,6 +3069,8 @@ function openPr(url: string): void {
       :groups="mobileWorkspaceGroups"
       :flat-sessions="flatSessions"
       :pinned-sessions="pinnedSessions"
+      :hosted-chat-enabled="client.experimentalFlags.value['hosted_chat'] === true"
+      :hosted-sessions="hostedSessions"
       :flat-has-more="flatSessionsHasMore"
       :flat-loading-more="flatSessionsLoadingMore"
       @open-task-center="client.openTaskCenter()"
@@ -3073,6 +3081,7 @@ function openPr(url: string): void {
       :attention-by-workspace="attentionByWorkspace"
       @select="handleSelectSession($event)"
       @create="runShortcutAction('newSession', 'button')"
+      @open-hosted-chat="client.openHostedChat($event)"
       @create-in-workspace="handleCreateSessionInWorkspace($event)"
       @add-workspace="requestWorkspaceDialog()"
       @rename="(id, title) => renameSession(id, title)"
@@ -3241,6 +3250,8 @@ function openPr(url: string): void {
 .app > .side { grid-column: 1; grid-row: 1 / -1; }
 .side-handle { grid-column: 2; grid-row: 1 / -1; }
 .app:not(.mobile) > .con { grid-column: 3; grid-row: 1; }
+.app:not(.mobile) > .hosted-chat { grid-column: 3; grid-row: 1; }
+.app.mobile > .hosted-chat { grid-column: 1; grid-row: 1; }
 
 .right-panel-live {
   position: absolute;

@@ -34,6 +34,7 @@ import { sessionViewsStore, sessionsStore, workspacesStore } from '@moonshot-ai/
 import { track } from '@moonshot-ai/app-client/contracts';
 import type { SessionCreatedSource } from '../../shared/track-events';
 import { Icon, IconButton, Kbd, Menu, MenuItem, Pill, SegmentedControl } from '@moonshot-ai/app-ui';
+import { hostedSessions } from '../hostedChat/api';
 
 const { t } = useI18n();
 
@@ -81,6 +82,7 @@ withDefaults(
 const emit = defineEmits<{
   select: [selection: { sessionId: string; source: SessionCreatedSource }];
   create: [];
+  openHostedChat: [id?: string];
   openDashboard: [];
   openTaskCenter: [];
   createInWorkspace: [workspaceId: string];
@@ -97,6 +99,7 @@ const emit = defineEmits<{
 }>();
 
 const client = useKimiWebClient();
+const hostedChatEnabled = computed(() => client.experimentalFlags.value['hosted_chat'] === true);
 const sessionViews = sessionViewsStore();
 const workspaces = workspacesStore();
 const sessionStore = sessionsStore();
@@ -417,6 +420,10 @@ function onLogoClick(): void {
           <span>{{ t('sidebar.newChat') }}</span>
           <Kbd :keys="newChatKeys" />
         </button>
+        <button v-if="hostedChatEnabled" class="btn-new-chat" type="button" :aria-current="client.mainView.value === 'hostedChat' && !client.hostedChatId.value ? 'page' : undefined" @click.stop="emit('openHostedChat')">
+          <Icon name="chat-new" />
+          <span>{{ t('hostedChat.newChat') }}</span>
+        </button>
         <button class="search" type="button" @click="onSearchButtonClick">
           <Icon class="search-icon" name="search" />
           <span class="search-input">{{ t('sidebar.search') }}</span>
@@ -429,6 +436,11 @@ function onLogoClick(): void {
           <Icon name="folder-tree" />
           <span>{{ t('workspace.market.dashboard') }}</span>
         </button>
+      </div>
+
+      <div v-if="hostedChatEnabled" class="hosted-chat-sidebar-history">
+        <span>{{ t('hostedChat.history') }}</span>
+        <button v-for="session in hostedSessions" :key="session.id" type="button" :aria-current="client.mainView.value === 'hostedChat' && client.hostedChatId.value === session.id ? 'page' : undefined" @click="emit('openHostedChat', session.id)">{{ session.title }}</button>
       </div>
 
       <!-- The 进行中 / 已完成 / 工作空间 tabs are the sidebar's top level when
@@ -696,6 +708,10 @@ function onLogoClick(): void {
 }
 .btn-new-chat:hover,
 .dashboard-entry:hover { background: var(--sb-hover); }
+.hosted-chat-sidebar-history{display:flex;flex-direction:column;gap:3px;padding:8px var(--sb-inset);max-height:190px;overflow:auto}
+.hosted-chat-sidebar-history>span{padding:4px 10px;font-size:11px;color:var(--color-text-secondary,#777)}
+.hosted-chat-sidebar-history button{border:0;border-radius:var(--radius-sm);background:transparent;text-align:left;padding:6px 10px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;cursor:pointer;color:inherit}
+.hosted-chat-sidebar-history button:hover,.hosted-chat-sidebar-history button[aria-current="page"]{background:var(--sb-hover)}
 .btn-new-chat svg,
 .dashboard-entry svg { flex: none; }
 .btn-new-chat span,

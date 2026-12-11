@@ -1,5 +1,7 @@
 import {
   dashboardUrl,
+  hostedChatUrl,
+  readHostedChatIdFromLocation,
   taskCenterUrl,
   readTaskCenterTargetFromLocation,
   type TaskCenterPage,
@@ -95,7 +97,7 @@ export function restoreTaskCenter(state: ExtendedState): boolean {
 function onDraftPath(): boolean {
   if (typeof window === 'undefined') return false;
   const location = routeLocation();
-  return !isSessionAdminLocation(location) && readDashboardTargetFromLocation(location) === undefined && readTaskCenterTargetFromLocation(location) === undefined && readSessionIdFromLocation(location) === undefined;
+  return readHostedChatIdFromLocation(location) === undefined && !isSessionAdminLocation(location) && readDashboardTargetFromLocation(location) === undefined && readTaskCenterTargetFromLocation(location) === undefined && readSessionIdFromLocation(location) === undefined;
 }
 
 export interface SessionRouteDeps {
@@ -134,6 +136,7 @@ export function createSessionRoute(rawState: ExtendedState, deps: SessionRouteDe
     r.beforeResolve(async (to) => {
       if (!listening) return true;
       const id = readSessionIdFromLocation({ pathname: stripRcDevicePrefix(to.path) });
+      if (readHostedChatIdFromLocation({ pathname: stripRcDevicePrefix(to.path) }) !== undefined) return true;
       if (id === undefined || historyTaskSource() !== undefined || deps.boundTaskSource(id) || rawState.sessions.some((s) => s.id === id)) return true;
       if (goneSessions.delete(id)) return replaceWith(rawState.sessions[0]?.id);
       const step = stepNavigation;
@@ -201,6 +204,12 @@ export function createSessionRoute(rawState: ExtendedState, deps: SessionRouteDe
     }
     if (isSessionAdminLocation(location)) {
       rawState.mainView = 'sessionAdmin';
+      return;
+    }
+    const hostedChatId = readHostedChatIdFromLocation(location);
+    if (hostedChatId !== undefined) {
+      rawState.hostedChatId = hostedChatId ?? undefined;
+      rawState.mainView = 'hostedChat';
       return;
     }
     const returningFromWorkspaceView = rawState.mainView === 'dashboard' || rawState.mainView === 'taskCenter';
@@ -326,6 +335,12 @@ export function createSessionRoute(rawState: ExtendedState, deps: SessionRouteDe
     writeUrl(SESSION_ADMIN_PATH, 'push');
   }
 
+  function openHostedChat(id?: string): void {
+    rawState.hostedChatId = id;
+    rawState.mainView = 'hostedChat';
+    writeUrl(hostedChatUrl(id), 'push');
+  }
+
   function closeSessionAdmin(opts?: { urlMode?: 'push' | 'replace' }): void {
     if (rawState.mainView !== 'sessionAdmin') return;
     rawState.mainView = 'chat';
@@ -345,6 +360,7 @@ export function createSessionRoute(rawState: ExtendedState, deps: SessionRouteDe
   return {
     writeSessionUrl,
     openDashboard,
+    openHostedChat,
     openTaskCenter,
     openTaskConversation,
     openDraft,

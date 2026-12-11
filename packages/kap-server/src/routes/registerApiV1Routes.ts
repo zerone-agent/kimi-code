@@ -40,6 +40,7 @@ import { registerSessionsRoutes } from './sessions';
 import type { HostBridgeManager } from '../services/hosts/hostBridgeManager';
 import { registerImportProvidersRoute } from '../services/hosts/hostProviders';
 import { registerHostsRoutes } from './hosts';
+import { registerHostedChatRoutes } from './hostedChat';
 import { registerShutdownRoutes } from './shutdown';
 import { registerSkillsRoutes } from './skills';
 import { registerToolsRoutes } from './tools';
@@ -153,6 +154,7 @@ export async function registerApiV1Routes(
       });
 
       registerAuthRoute(apiV1 as unknown as Parameters<typeof registerAuthRoute>[0], core);
+      registerHostedChatRoutes(apiV1 as unknown as Parameters<typeof registerHostedChatRoutes>[0], core);
       registerOAuthRoutes(
         apiV1 as unknown as Parameters<typeof registerOAuthRoutes>[0],
         core,

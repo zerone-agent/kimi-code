@@ -60,7 +60,7 @@ export interface QueuedPrompt extends PromptEnvelope {
 
 export type ManagedMembership = 'member' | 'free' | null;
 
-export type MainView = 'chat' | 'sessionAdmin' | 'dashboard' | 'taskCenter';
+export type MainView = 'chat' | 'hostedChat' | 'sessionAdmin' | 'dashboard' | 'taskCenter';
 
 export interface ExtendedState extends KimiClientState {
   sessionStatusSettledBySession: Record<string, true>;
@@ -101,6 +101,7 @@ export interface ExtendedState extends KimiClientState {
   doneSessionsLoadingMore: boolean;
   doneSessionsSeeded: boolean;
   mainView: MainView;
+  hostedChatId?: string;
   taskCenterTarget: import('@moonshot-ai/app-core/lib').TaskCenterPage | null;
   dashboardTarget: import('@moonshot-ai/app-core/lib').DashboardTarget | null;
 }

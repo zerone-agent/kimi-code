@@ -2,10 +2,10 @@
 
 Kimi Code CLI uses environment variables to control a small number of runtime behaviors: relocating the data directory, turning off telemetry, and temporarily switching models without touching the config file.
 
-::: warning Important: API keys are not configured here
+::: warning Important: regular provider API keys are not configured here
 Credential variables such as `KIMI_API_KEY`, `ANTHROPIC_API_KEY`, and `OPENAI_API_KEY` are **not** read automatically from shell environment variables. Running `export KIMI_API_KEY=xxx` in the terminal does not give any provider its key. They must be written in `config.toml` under `[providers.<name>]` or the `[providers.<name>.env]` sub-table.
 
-The exceptions are the `KIMI_MODEL_*` family, a provider's `api_key_env` field, and a small set of credentials read from the shell directly by the vendor SDKs (`GOOGLE_APPLICATION_CREDENTIALS`, and the AWS credential chain for Amazon Bedrock). See [Define a model from environment variables](#define-a-model-from-environment-variables-kimi_model_) and [Provider credential key names](#provider-credential-key-names-written-in-configtoml).
+The exceptions are the `KIMI_MODEL_*` family, a provider's `api_key_env` field, the experimental Hosted Chat credential `KIMI_HOSTED_AGENTS_API_KEY`, and a small set of credentials read from the shell directly by the vendor SDKs (`GOOGLE_APPLICATION_CREDENTIALS`, and the AWS credential chain for Amazon Bedrock). See [Define a model from environment variables](#define-a-model-from-environment-variables-kimi_model_) and [Provider credential key names](#provider-credential-key-names-written-in-configtoml).
 
 For background, see [Config overrides: provider credentials](./overrides.md#provider-credentials).
 :::
@@ -96,6 +96,10 @@ All other key names must be placed in the `[providers.<name>.env]` sub-table to 
 :::
 
 For the full provider type and field reference, see [Providers and models](./providers.md).
+
+## Hosted Chat
+
+`KIMI_HOSTED_AGENTS_API_KEY` gives the experimental [Hosted Chat](../guides/web.md#hosted-chat) server access to Kimi Hosted Agents. Set it alongside `KIMI_CODE_EXPERIMENTAL_HOSTED_CHAT=1` in the server process environment. It does not configure regular model providers. `KIMI_API_KEY` in the shell continues to have no effect on regular providers or Hosted Chat.
 
 ## OAuth and managed services
 

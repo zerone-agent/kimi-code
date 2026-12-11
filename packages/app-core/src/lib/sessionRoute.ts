@@ -2,6 +2,23 @@
 export type SessionUrlMode = 'push' | 'replace' | 'none';
 
 const SESSION_PATH_PREFIX = '/sessions/';
+const HOSTED_CHAT_PATH = '/hosted-chats';
+
+export function hostedChatUrl(id?: string): string {
+  return id ? `${HOSTED_CHAT_PATH}/${encodeURIComponent(id)}` : HOSTED_CHAT_PATH;
+}
+
+export function readHostedChatIdFromLocation(loc: Pick<Location, 'pathname'>): string | null | undefined {
+  if (loc.pathname === HOSTED_CHAT_PATH) return null;
+  if (!loc.pathname.startsWith(`${HOSTED_CHAT_PATH}/`)) return undefined;
+  const suffix = loc.pathname.slice(HOSTED_CHAT_PATH.length + 1);
+  if (!suffix || suffix.includes('/')) return undefined;
+  try {
+    return decodeURIComponent(suffix);
+  } catch {
+    return undefined;
+  }
+}
 
 export const SESSION_LINK_PREFIX = 'kimi-code://sessions/';
 

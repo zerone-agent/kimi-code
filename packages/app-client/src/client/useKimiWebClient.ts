@@ -454,6 +454,7 @@ const rawState: ExtendedState = reactive({
     sessionListStore().doneSessionsSeeded = next;
   },
   mainView: 'chat',
+  hostedChatId: undefined,
   dashboardTarget: null,
   taskCenterTarget: null,
 });
@@ -3673,6 +3674,8 @@ export function useKimiWebClient() {
     taskSourceForSession: sessionSelection.taskSourceForSession,
     openTaskCenter: sessionRoute.openTaskCenter,
     openDashboard: sessionRoute.openDashboard,
+    openHostedChat: sessionRoute.openHostedChat,
+    hostedChatId: computed(() => rawState.hostedChatId),
     mainView: computed(() => rawState.mainView),
     pendingBySession,
     unreadBySession,
