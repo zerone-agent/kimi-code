@@ -316,13 +316,8 @@ it.each([false, true])('sends a securities recommendation on click with workspac
   const materials = [...el.querySelectorAll<HTMLButtonElement>('.securities-context button')].find(button => button.textContent?.includes('资料库'))!;
   expect(materials.disabled).toBe(false);
   materials.click();
-  if (withWorkspace) {
-    expect(onOpenWorkspaceFiles).toHaveBeenCalledOnce();
-    expect(onAddWorkspace).not.toHaveBeenCalled();
-  } else {
-    expect(onAddWorkspace).toHaveBeenCalledOnce();
-    expect(onOpenWorkspaceFiles).not.toHaveBeenCalled();
-  }
+  expect(onOpenWorkspaceFiles).toHaveBeenCalledTimes(withWorkspace ? 1 : 0);
+  expect(onAddWorkspace).toHaveBeenCalledTimes(withWorkspace ? 0 : 1);
   el.querySelector<HTMLButtonElement>('[aria-label="查看工作上下文"]')!.click();
   await nextTick();
   expect(document.querySelector('[role="dialog"]')?.textContent).toContain('当前工作台与已添加材料');
