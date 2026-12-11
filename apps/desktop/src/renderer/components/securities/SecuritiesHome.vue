@@ -1,26 +1,17 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import { Icon } from '@moonshot-ai/app-ui';
-import { WorkspaceRecentSessions } from '@moonshot-ai/app-components';
 import { useKimiWebClient } from '@moonshot-ai/app-client/client';
-import { resolveLocalPath } from '@moonshot-ai/app-core/lib';
-import type { FsEntry } from '@moonshot-ai/app-core/api';
 import {
   securitiesRoles,
   securitiesTaskPrompt,
   type SecuritiesRole,
   type SecuritiesSkill,
 } from './catalog';
-import { useRecentSecuritiesFiles } from './useRecentSecuritiesFiles';
 import { useSecurities } from './useSecurities';
 
 const emit = defineEmits<{
   prompt: [skill: SecuritiesSkill, text: string];
-  capabilities: [];
-  dashboard: [];
-  files: [];
-  file: [path: string];
-  addWorkspace: [];
 }>();
 const client = useKimiWebClient();
 const { role, skills, error, selectRole, bindWorkspace, workspaceByRole } =
@@ -32,20 +23,10 @@ const taskIcons: Record<string, string> = {
   followup: 'clock',
   account: 'histogram',
 };
-const { recentFiles, filesLoading, filesError, refreshFiles } =
-  useRecentSecuritiesFiles(client.activeWorkspaceId, client.mainView);
-
-function openFile(file: FsEntry): void {
-  const root = client.visibleWorkspace.value?.root;
-  if (root) emit('file', resolveLocalPath(root, file.path));
-}
 const tasks = computed(() =>
   skills.value.filter(
     (skill) => skill.role === role.value && skill.source === 'org',
   ),
-);
-const recent = computed(() =>
-  client.recentSessionsForWorkspace(client.activeWorkspaceId.value),
 );
 const activeRole = computed(
   () => securitiesRoles.find((item) => item.id === role.value)!,
@@ -61,11 +42,6 @@ function changeRole(next: SecuritiesRole): void {
     )
   )
     client.openWorkspaceDraft(workspaceId);
-}
-
-function chooseWorkspace(event: Event): void {
-  const workspaceId = (event.target as HTMLSelectElement).value;
-  if (client.openWorkspaceDraft(workspaceId)) bindWorkspace(workspaceId);
 }
 
 function chooseTask(skill: SecuritiesSkill): void {
@@ -130,78 +106,6 @@ function chooseTask(skill: SecuritiesSkill): void {
     <p class="conversation-note">
       点击推荐即可开始对话，按需补充公司、时间与资料。
     </p>
-    <div class="continue-heading">
-      <h2>继续已有工作</h2>
-      <button type="button" @click="emit('dashboard')">工作台 ↗</button>
-    </div>
-    <div class="workspace-shortcuts">
-      <label
-        >常用工作台<select
-          :value="client.activeWorkspaceId.value ?? ''"
-          aria-label="岗位工作台"
-          @change="chooseWorkspace"
-        >
-          <option disabled value="">选择工作台</option>
-          <option
-            v-for="workspace in client.workspacesView.value"
-            :key="workspace.id"
-            :value="workspace.id"
-          >
-            {{ workspace.name }}
-          </option>
-        </select></label
-      ><button type="button" @click="emit('addWorkspace')">
-        <Icon name="plus" size="sm" aria-hidden="true" /> 新建工作台
-      </button>
-    </div>
-    <WorkspaceRecentSessions v-if="recent.length" :sessions="recent" />
-    <p v-else class="recent-empty">还没有最近对话，从一项证券工作开始。</p>
-    <div class="continue-heading">
-      <h2 title="按修改时间展示工作台前两级目录中的文稿与资料">
-        最近文稿与资料
-      </h2>
-      <button
-        type="button"
-        :disabled="!client.activeWorkspaceId.value"
-        @click="emit('files')"
-      >
-        全部文件与产物 ↗
-      </button>
-    </div>
-    <p v-if="filesLoading" class="recent-empty" role="status">
-      正在读取工作台文件…
-    </p>
-    <p v-else-if="filesError" class="error" role="alert">
-      文件读取失败 · {{ filesError }}
-      <button class="browse-skills" type="button" @click="refreshFiles">
-        重新读取
-      </button>
-    </p>
-    <div v-else-if="recentFiles.length" class="recent-files">
-      <button
-        v-for="file in recentFiles"
-        :key="file.path"
-        type="button"
-        :title="file.path"
-        @click="openFile(file)"
-      >
-        <Icon name="file-text" size="sm" aria-hidden="true" /><span>{{
-          file.name
-        }}</span
-        ><small>{{ file.modifiedAt.slice(0, 10) }}</small
-        ><Icon name="arrow-up-right" size="sm" aria-hidden="true" />
-      </button>
-    </div>
-    <p v-else class="recent-empty">
-      {{
-        client.activeWorkspaceId.value
-          ? '工作台前两级目录中还没有文稿，生成后可从这里继续。'
-          : '选择工作台后查看文稿与资料。'
-      }}
-    </p>
-    <button class="browse-skills" type="button" @click="emit('capabilities')">
-      浏览证券插件与业务技能 →
-    </button>
   </section>
 </template>
 
@@ -212,8 +116,7 @@ function chooseTask(skill: SecuritiesSkill): void {
   color: #3d4d40;
   text-align: left;
 }
-.home-rec-heading,
-.continue-heading {
+.home-rec-heading {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -308,95 +211,11 @@ function chooseTask(skill: SecuritiesSkill): void {
   margin-left: auto;
   color: #a1aaa1;
 }
-.conversation-note,
-.recent-empty {
+.conversation-note {
   margin: 12px 0;
   color: #9aa199;
   font-size: 10px;
   line-height: 1.8;
-}
-.continue-heading {
-  margin: 28px 0 12px;
-}
-.continue-heading h2 {
-  font-size: 12px;
-  font-weight: 550;
-  margin: 0;
-}
-.continue-heading button,
-.browse-skills {
-  border: 0;
-  background: none;
-  color: #657d63;
-  font-size: 11px;
-  cursor: pointer;
-}
-.browse-skills {
-  padding: 12px 0;
-}
-.workspace-shortcuts {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 12px;
-  margin-bottom: 12px;
-  font-size: 11px;
-}
-.workspace-shortcuts label {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-}
-.workspace-shortcuts select {
-  max-width: 240px;
-  padding: 7px 12px;
-  border: 1px solid #e3e8df;
-  border-radius: 6px;
-  background: #fff;
-  color: #52654a;
-  font: inherit;
-}
-.workspace-shortcuts button {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  border: 0;
-  background: none;
-  color: #657d63;
-  font: inherit;
-  cursor: pointer;
-}
-.recent-files {
-  display: grid;
-  gap: 4px;
-}
-.recent-files button {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  min-width: 0;
-  padding: 10px 12px;
-  border: 1px solid #e6e9e5;
-  border-radius: 6px;
-  background: #fff;
-  color: #52654a;
-  text-align: left;
-  font-size: 12px;
-  cursor: pointer;
-}
-.recent-files button > span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.recent-files small {
-  margin-left: auto;
-  color: #8b958b;
-  white-space: nowrap;
-  font-size: 10px;
-}
-.recent-files button:hover {
-  background: #f8faf7;
 }
 .error {
   color: #a85d48;

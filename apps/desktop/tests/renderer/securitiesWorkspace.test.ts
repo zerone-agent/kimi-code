@@ -9,23 +9,16 @@ const fakes = vi.hoisted(() => ({
   client: null as unknown,
   plugins: null as unknown,
   authorization: null as unknown,
-  files: vi.fn(),
 }));
 vi.mock('@moonshot-ai/app-client/client', () => ({
   useKimiWebClient: () => fakes.client,
   connectEventsIfNeeded: vi.fn(),
-  getClientApi: () => ({ listWorkspaceDirectory: fakes.files }),
 }));
 vi.mock('@moonshot-ai/app-client/composables', () => ({
   usePlugins: () => fakes.plugins,
   useMcpAuthorization: () => fakes.authorization,
 }));
 vi.mock('@moonshot-ai/app-components', async () => ({
-  WorkspaceRecentSessions: (
-    await import(
-      '../../../../packages/app-components/src/chat/WorkspaceRecentSessions.vue'
-    )
-  ).default,
   PluginsPanel: {
     props: ['initialPluginId'],
     setup: (props: { initialPluginId?: string }) => () =>
@@ -44,22 +37,12 @@ import { useSecurities } from '../../src/renderer/components/securities/useSecur
 let app: App | undefined;
 let host: HTMLElement;
 const client = {
-  mainView: ref('chat'),
   activeWorkspaceId: ref('research-workspace'),
-  visibleWorkspace: ref({
-    id: 'research-workspace',
-    name: '研究工作台',
-    root: 'D:\\example\\research',
-  }),
   workspacesView: ref([
     { id: 'research-workspace', name: '研究工作台' },
     { id: 'wealth-workspace', name: '客户服务工作台' },
   ]),
-  recentSessionsForWorkspace: vi.fn(() => [
-    { id: 'recent-session', title: '行业跟踪', time: '刚刚' },
-  ]),
   openWorkspaceDraft: vi.fn(() => true),
-  selectSession: vi.fn(),
 };
 const rows = ref<PluginViewModel[]>([]);
 const state = reactive({
@@ -86,7 +69,6 @@ beforeEach(() => {
     refresh: vi.fn(async () => {}),
   };
   rows.value = [];
-  fakes.files.mockReset().mockResolvedValue({ items: [], truncated: false });
   loadPluginCapabilities.mockReset().mockResolvedValue({
     skills: [],
     mcpServers: [{ runtimeName: 'market-server', enabled: true }],
@@ -98,7 +80,6 @@ beforeEach(() => {
   for (const id of securities.installed.value) securities.uninstall(id);
   securities.bindWorkspace('research-workspace');
   client.openWorkspaceDraft.mockClear();
-  client.selectSession.mockClear();
 });
 
 afterEach(() => {
@@ -127,47 +108,12 @@ function button(text: string, root: ParentNode = document): HTMLButtonElement {
 }
 
 describe('证券办公入口', () => {
-  it('按更新时间展示当前工作台文稿，点击后打开真实文件', async () => {
-    fakes.files.mockResolvedValue({
-      items: [
-        {
-          kind: 'file',
-          name: '已有资料.pdf',
-          path: '已有资料.pdf',
-          modifiedAt: '2026-12-09T08:00:00Z',
-        },
-      ],
-      childrenByPath: {
-        outputs: [
-          {
-            kind: 'file',
-            name: '晨会简报.md',
-            path: 'outputs/晨会简报.md',
-            modifiedAt: '2026-12-11T08:00:00Z',
-          },
-        ],
-      },
-      truncated: false,
-    });
-    const file = vi.fn();
-    const files = vi.fn();
-    await mount(Home, { onFile: file, onFiles: files });
-    await vi.waitFor(() =>
-      expect(host.querySelectorAll('.recent-files button')).toHaveLength(2),
-    );
-    expect(fakes.files).toHaveBeenCalledWith('research-workspace', {
-      depth: 2,
-    });
-    const latest = host.querySelector<HTMLButtonElement>(
-      '.recent-files button',
-    )!;
-    expect(latest.textContent).toContain('晨会简报.md');
-    latest.click();
-    expect(file).toHaveBeenCalledWith(
-      'D:\\example\\research\\outputs\\晨会简报.md',
-    );
-    button('全部文件与产物 ↗').click();
-    expect(files).toHaveBeenCalledOnce();
+  it('只保留证券工作推荐，不渲染继续工作与最近文稿区域', async () => {
+    await mount(Home);
+    expect(host.querySelectorAll('.home-recommendation')).toHaveLength(3);
+    expect(host.textContent).not.toContain('继续已有工作');
+    expect(host.textContent).not.toContain('最近文稿与资料');
+    expect(host.textContent).not.toContain('浏览证券插件与业务技能');
   });
 
   it('点击岗位推荐立即发起对应工作台任务', async () => {
@@ -193,25 +139,20 @@ describe('证券办公入口', () => {
     expect(host.textContent).toContain('智能客户回访');
     expect(host.textContent).toContain('客户账户解释');
     expect(host.textContent).not.toContain('研究报告检查');
-    host.querySelector<HTMLButtonElement>('.wrs-row')!.click();
-    expect(client.selectSession).toHaveBeenCalledWith('recent-session');
   });
 
-  it('为岗位选择工作台并在切换回来时恢复该工作台', async () => {
+  it('切换岗位时恢复为该岗位关联的工作台', async () => {
+    const securities = useSecurities();
+    securities.selectRole('wealth');
+    securities.bindWorkspace('wealth-workspace');
+    securities.selectRole('research');
     await mount(Home);
     button('投资顾问').click();
     await nextTick();
-    const picker = host.querySelector<HTMLSelectElement>(
-      '[aria-label="岗位工作台"]',
-    )!;
-    picker.value = 'wealth-workspace';
-    picker.dispatchEvent(new Event('change', { bubbles: true }));
     expect(client.openWorkspaceDraft).toHaveBeenLastCalledWith(
       'wealth-workspace',
     );
-    expect(useSecurities().workspaceByRole.value.wealth).toBe(
-      'wealth-workspace',
-    );
+    expect(securities.workspaceByRole.value.wealth).toBe('wealth-workspace');
     button('证券分析师').click();
     await nextTick();
     expect(client.openWorkspaceDraft).toHaveBeenLastCalledWith(

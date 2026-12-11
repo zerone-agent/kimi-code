@@ -113,9 +113,8 @@ CSV files can switch between table and source views; file links with line number
 
 Enable **证券办公** (Securities workspace) under experimental features in Settings to open the Yanxu new-chat page and the **插件** (Plugins) sidebar entry. Both desktop and web support this feature, with Chinese interface text.
 
-1. Select **证券分析师** (Securities analyst) or **投资顾问** (Investment advisor) on the new-chat page, then choose a workspace under **常用工作台** (Frequent workspaces). Switching roles restores the workspace previously selected for that role.
+1. Select **证券分析师** (Securities analyst) or **投资顾问** (Investment advisor) on the new-chat page. Use the work-context control below the composer to choose a workspace. Switching roles restores the workspace previously selected for that role.
 2. Select a morning brief, daily industry intelligence, research-report review, client follow-up or account explanation to send the task and start a conversation. The current draft and attached materials are included. The conversation requests any missing company or client scope, dates and materials.
-3. Continue a recent conversation or open a workspace under **继续已有工作** (Continue existing work). **最近文稿与资料** (Recent documents and materials) lists documents from the first two directory levels by modification time. Select one to open the actual file, or choose **全部文件与产物** (All files and outputs) to open the current workspace file panel.
 
 Below the composer, **新建项目** (New project), **插件** (Plugins) and **资料库** (Materials) open their corresponding tools. Select the role summary on the right to inspect the work context, switch workspaces and execution environments, and review material scope and selected capabilities.
 
