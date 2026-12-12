@@ -330,7 +330,7 @@ function pickWorkspace(id: string): void {
 
 function selectSecuritiesWorkspace(event: Event): void {
   const id = (event.target as HTMLSelectElement).value;
-  client.openWorkspaceDraft(id);
+  pickWorkspace(id);
 }
 
 safeRemove(STORAGE_KEYS.contentAlign);
