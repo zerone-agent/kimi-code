@@ -2,6 +2,7 @@ import { v4 as uuid } from 'uuid';
 import { z } from 'zod';
 
 export const dashboardIdSchema = z.uuid();
+export const dashboardWidgetStateSchema = z.record(z.string().max(100), z.json()).meta({ additionalProperties: {} });
 export const securitySymbolSchema = z.string().regex(/^(?:(?:sh|sz|bj)\d{6}|hk(?:\d{5}|HSI|HSCEI|HSTECH)|us(?:\.(?:DJI|IXIC|INX)|[A-Z][A-Z0-9.-]{0,24}))$/u);
 export const widgetKindSchema = z.enum(['indices', 'watchlist', 'candles', 'heatmap', 'clock', 'note', 'todo', 'html']);
 export const widgetConfigSchema = z.strictObject({
@@ -30,7 +31,7 @@ export const dashboardWidgetSchema = z.strictObject({
   title: z.string().trim().min(1).max(120),
   revision: z.number().int().nonnegative(),
   config: widgetConfigSchema,
-  state: z.record(z.string().max(100), z.json()).default({}),
+  state: dashboardWidgetStateSchema.default({}),
   previous: z.strictObject({ kind: widgetKindSchema, title: z.string().trim().min(1).max(120), config: widgetConfigSchema, revision: z.number().int().nonnegative() }).optional(),
 });
 export const dashboardGridRectSchema = z.strictObject({

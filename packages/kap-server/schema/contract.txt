@@ -228,7 +228,7 @@ GET /api/v1/dashboards param query:workspace_id: string minLength=1 maxLength=20
 GET /api/v1/dashboards response 200: oneOf
 GET /api/v1/dashboards response 200<code=0>.code: enum 0
 GET /api/v1/dashboards response 200<code=0>.data.items: array
-GET /api/v1/dashboards response 200<code=0>.data.items[]: shape 24d2ee12
+GET /api/v1/dashboards response 200<code=0>.data.items[]: shape abd27210
 GET /api/v1/dashboards response 200<code=0>.data: object closed
 GET /api/v1/dashboards response 200<code=0>.details: any optional
 GET /api/v1/dashboards response 200<code=0>.msg: string
@@ -243,7 +243,7 @@ GET /api/v1/dashboards response 200<code=50001>: shape c8fef53e
 GET /api/v1/dashboards response 200<code=50003>: shape 77edd9d5
 GET /api/v1/dashboards/{dashboard_id} param path:dashboard_id: string format uuid pattern="^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
 GET /api/v1/dashboards/{dashboard_id} response 200: oneOf
-GET /api/v1/dashboards/{dashboard_id} response 200<code=0>: shape 3112c62a
+GET /api/v1/dashboards/{dashboard_id} response 200<code=0>: shape 20803055
 GET /api/v1/dashboards/{dashboard_id} response 200<code=40001>: shape a642160a
 GET /api/v1/dashboards/{dashboard_id} response 200<code=40304>: shape 58302a01
 GET /api/v1/dashboards/{dashboard_id} response 200<code=40425>: shape 840a1474
@@ -2318,7 +2318,7 @@ POST /api/v1/dashboards request.title: string minLength=1 maxLength=120
 POST /api/v1/dashboards request.workspace_id: string minLength=1 maxLength=200 optional
 POST /api/v1/dashboards request: object closed
 POST /api/v1/dashboards response 200: oneOf
-POST /api/v1/dashboards response 200<code=0>: shape 3112c62a
+POST /api/v1/dashboards response 200<code=0>: shape 20803055
 POST /api/v1/dashboards response 200<code=40001>: shape a642160a
 POST /api/v1/dashboards response 200<code=40304>: shape 58302a01
 POST /api/v1/dashboards response 200<code=40425>: shape 840a1474
@@ -2387,7 +2387,7 @@ POST /api/v1/dashboards/{dashboard_id} request.dashboard: object closed
 POST /api/v1/dashboards/{dashboard_id} request.expected_revision: integer minimum=0 maximum=9007199254740991
 POST /api/v1/dashboards/{dashboard_id} request: object closed
 POST /api/v1/dashboards/{dashboard_id} response 200: oneOf
-POST /api/v1/dashboards/{dashboard_id} response 200<code=0>: shape 3112c62a
+POST /api/v1/dashboards/{dashboard_id} response 200<code=0>: shape 20803055
 POST /api/v1/dashboards/{dashboard_id} response 200<code=40001>: shape a642160a
 POST /api/v1/dashboards/{dashboard_id} response 200<code=40304>: shape 58302a01
 POST /api/v1/dashboards/{dashboard_id} response 200<code=40425>: shape 840a1474
@@ -2501,7 +2501,7 @@ POST /api/v1/dashboards/{dashboard_id}/widgets/{widget_id}/state request.state: 
 POST /api/v1/dashboards/{dashboard_id}/widgets/{widget_id}/state request.state{*}: any optional
 POST /api/v1/dashboards/{dashboard_id}/widgets/{widget_id}/state request: object closed
 POST /api/v1/dashboards/{dashboard_id}/widgets/{widget_id}/state response 200: oneOf
-POST /api/v1/dashboards/{dashboard_id}/widgets/{widget_id}/state response 200<code=0>: shape 3112c62a
+POST /api/v1/dashboards/{dashboard_id}/widgets/{widget_id}/state response 200<code=0>: shape 20803055
 POST /api/v1/dashboards/{dashboard_id}/widgets/{widget_id}/state response 200<code=40001>: shape a642160a
 POST /api/v1/dashboards/{dashboard_id}/widgets/{widget_id}/state response 200<code=40304>: shape 58302a01
 POST /api/v1/dashboards/{dashboard_id}/widgets/{widget_id}/state response 200<code=40425>: shape 840a1474
@@ -6089,14 +6089,6 @@ shape 0efcbe14.plugin.id: string
 shape 0efcbe14.plugin.name: string
 shape 0efcbe14.plugin: object closed optional
 shape 0efcbe14.source: enum "caller"|"global"|"plugin"
-shape 104e5204.config: shape d3d48974
-shape 104e5204.id: string format uuid pattern="^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-shape 104e5204.kind: enum "candles"|"clock"|"heatmap"|"html"|"indices"|"note"|"todo"|"watchlist"
-shape 104e5204.previous: shape 6571a64a optional
-shape 104e5204.revision: integer minimum=0 maximum=9007199254740991
-shape 104e5204.state: object default={}
-shape 104e5204.state{*}: any optional
-shape 104e5204.title: string minLength=1 maxLength=120
 shape 15719d42.error: string optional
 shape 15719d42.finished_at: string optional
 shape 15719d42.idempotency_key: string
@@ -6122,6 +6114,11 @@ shape 1a42e90c.request_id: string
 shape 1b0e86ef.number: integer minimum=-9007199254740991 maximum=9007199254740991
 shape 1b0e86ef.state: enum "closed"|"merged"|"open"
 shape 1b0e86ef.url: string
+shape 20803055.code: enum 0
+shape 20803055.data: shape abd27210
+shape 20803055.details: any optional
+shape 20803055.msg: string
+shape 20803055.request_id: string
 shape 2128f315.id: string minLength=1 optional
 shape 2128f315.kind: enum "url"
 shape 2128f315.url: string minLength=1
@@ -6144,22 +6141,6 @@ shape 23333c2a.source<#4>.kind: enum "path"
 shape 23333c2a.source<#4>.path: string minLength=1
 shape 23333c2a.source<#4>: object
 shape 23333c2a.type: enum "video"
-shape 24d2ee12.created_at: string format date-time pattern="^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?::[0-5]\\d(?:\\.\\d+)?)?(?:Z))$"
-shape 24d2ee12.description: string maxLength=2000
-shape 24d2ee12.execution_workspace_id: string minLength=1 maxLength=200 optional
-shape 24d2ee12.id: string format uuid pattern="^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-shape 24d2ee12.layout: enum "free"|"grid"
-shape 24d2ee12.placements: array maxItems=100
-shape 24d2ee12.placements[]: shape efca6a97
-shape 24d2ee12.preset.id: enum "securities"
-shape 24d2ee12.preset.version: enum 1
-shape 24d2ee12.preset: object closed optional
-shape 24d2ee12.revision: integer minimum=0 maximum=9007199254740991
-shape 24d2ee12.title: string minLength=1 maxLength=120
-shape 24d2ee12.updated_at: string format date-time pattern="^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?::[0-5]\\d(?:\\.\\d+)?)?(?:Z))$"
-shape 24d2ee12.widgets: array maxItems=60
-shape 24d2ee12.widgets[]: shape 104e5204
-shape 24d2ee12.workspace_id: string minLength=1 maxLength=200 optional
 shape 2a2cb87a.input: any
 shape 2a2cb87a.tool_call_id: string minLength=1
 shape 2a2cb87a.tool_name: string minLength=1
@@ -6173,11 +6154,6 @@ shape 2bda561c.data: enum null nullable
 shape 2bda561c.details: any optional
 shape 2bda561c.msg: string
 shape 2bda561c.request_id: string
-shape 3112c62a.code: enum 0
-shape 3112c62a.data: shape 24d2ee12
-shape 3112c62a.details: any optional
-shape 3112c62a.msg: string
-shape 3112c62a.request_id: string
 shape 334778dd.content: array
 shape 334778dd.content[]: oneOf
 shape 334778dd.content[]<file>: shape 89bafe20
@@ -6496,6 +6472,14 @@ shape 9526339b.data: object closed
 shape 9526339b.details: any optional
 shape 9526339b.msg: string
 shape 9526339b.request_id: string
+shape 95d3e5a0.config: shape d3d48974
+shape 95d3e5a0.id: string format uuid pattern="^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+shape 95d3e5a0.kind: enum "candles"|"clock"|"heatmap"|"html"|"indices"|"note"|"todo"|"watchlist"
+shape 95d3e5a0.previous: shape 6571a64a optional
+shape 95d3e5a0.revision: integer minimum=0 maximum=9007199254740991
+shape 95d3e5a0.state: object default={}
+shape 95d3e5a0.state{*}: any optional
+shape 95d3e5a0.title: string minLength=1 maxLength=120
 shape 95ff1d55.ended_at: number optional
 shape 95ff1d55.has_unresolved_execution: boolean
 shape 95ff1d55.history_incomplete: boolean
@@ -6584,6 +6568,22 @@ shape ab3381f2.conflict_files[]: string
 shape ab3381f2.kind: enum "conflict"|"create_failed"|"disk_full"|"fetch_failed"|"fetch_timeout"
 shape ab3381f2.remote_ref: string optional
 shape ab3381f2.timeout_seconds: integer maximum=9007199254740991 exclusiveMinimum=true optional
+shape abd27210.created_at: string format date-time pattern="^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?::[0-5]\\d(?:\\.\\d+)?)?(?:Z))$"
+shape abd27210.description: string maxLength=2000
+shape abd27210.execution_workspace_id: string minLength=1 maxLength=200 optional
+shape abd27210.id: string format uuid pattern="^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+shape abd27210.layout: enum "free"|"grid"
+shape abd27210.placements: array maxItems=100
+shape abd27210.placements[]: shape efca6a97
+shape abd27210.preset.id: enum "securities"
+shape abd27210.preset.version: enum 1
+shape abd27210.preset: object closed optional
+shape abd27210.revision: integer minimum=0 maximum=9007199254740991
+shape abd27210.title: string minLength=1 maxLength=120
+shape abd27210.updated_at: string format date-time pattern="^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?::[0-5]\\d(?:\\.\\d+)?)?(?:Z))$"
+shape abd27210.widgets: array maxItems=60
+shape abd27210.widgets[]: shape 95d3e5a0
+shape abd27210.workspace_id: string minLength=1 maxLength=200 optional
 shape abe2bf45.args: string optional
 shape abe2bf45.name: string minLength=1
 shape abe2bf45.path: string optional

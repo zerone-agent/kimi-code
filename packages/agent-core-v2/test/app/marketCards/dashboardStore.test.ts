@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { readFile, writeFile } from 'node:fs/promises';
 import { createTestHome } from '@moonshot-ai/testkit/fixtures';
 import { expect, it, onTestFinished } from 'vitest';
-import { createDashboard, createDashboardWidget, securitySymbolSchema } from '#/app/dashboard/dashboard';
+import { createDashboard, createDashboardWidget, dashboardWidgetStateSchema, securitySymbolSchema } from '#/app/dashboard/dashboard';
 import { DashboardStore } from '#/app/dashboard/dashboardStore';
 import { JsonAtomicDocumentStore } from '#/persistence/backends/node-fs/atomicDocumentStore';
 import { FileStorageService } from '#/persistence/backends/node-fs/fileStorageService';
@@ -145,4 +145,21 @@ it('clears chart view overrides when the granted widget changes symbols or perio
 
 it.each(['bj920001', 'hkHSCEI', 'hkHSTECH'])('accepts supported market search symbols in saved widgets: %s', symbol => {
   expect(securitySymbolSchema.safeParse(symbol).success).toBe(true);
+});
+
+it('accepts nested JSON widget state and enforces its key length limit', () => {
+  const state = { ['x'.repeat(100)]: [null, true, 12.5, 'text', { nested: ['value'] }] };
+  expect(dashboardWidgetStateSchema.parse(state)).toEqual(state);
+  expect(dashboardWidgetStateSchema.safeParse({ ['x'.repeat(101)]: null }).success).toBe(false);
+});
+
+it.each([
+  { name: 'undefined', value: undefined },
+  { name: 'NaN', value: Number.NaN },
+  { name: 'infinity', value: Number.POSITIVE_INFINITY },
+  { name: 'bigint', value: 1n },
+  { name: 'function', value: () => 1 },
+  { name: 'nested undefined', value: { nested: [undefined] } },
+])('rejects non-JSON widget state: $name', ({ value }) => {
+  expect(dashboardWidgetStateSchema.safeParse({ value }).success).toBe(false);
 });

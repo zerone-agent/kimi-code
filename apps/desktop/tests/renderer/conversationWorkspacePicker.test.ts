@@ -505,7 +505,7 @@ describe('desktop ConversationPane expanded preview conversation', () => {
     expect(el.querySelector('[data-preview-chat-open]')).toBeNull();
   });
 
-  it.each<PanelTabType>(['browser', 'term', 'diff', 'turn-diff', 'dashboard', 'agent', 'compaction', 'inspector', 'context'])(
+  it.each<PanelTabType>(['browser', 'term', 'diff', 'turn-diff', 'agent', 'compaction', 'inspector', 'context'])(
     'keeps the main conversation and draft available in the expanded %s preview', async (type) => {
       showLocalProject();
       mockActiveSessionId.value = 'session-example';
@@ -551,6 +551,52 @@ describe('desktop ConversationPane expanded preview conversation', () => {
       expect(input.value).toBe('请继续处理当前预览');
     },
   );
+
+  it.each([undefined, false, true])('keeps dashboard previews free of chat while preserving the main conversation with custom dashboard flag %s', async enabled => {
+    showLocalProject();
+    mockExperimentalFlags.value = enabled === undefined ? {} : { custom_dashboard: enabled };
+    mockActiveSessionId.value = 'session-example';
+    mockTurns.value = [{ id: 'earlier-reply', role: 'assistant', no: 1, text: '之前的回复' }];
+    const panel = createPreviewPanel();
+    panel.tab.value = { id: 'project-dashboard', type: 'dashboard' };
+    const { el, onSubmit } = mountPane(DesktopConversationPane, { panel: panel.api });
+    await nextTick();
+    const input = el.querySelector<HTMLTextAreaElement>('textarea[aria-label="Test prompt"]')!;
+    input.value = '请继续修改看板';
+    input.dispatchEvent(new Event('input'));
+    const chat = el.querySelector('[data-test-chat]');
+
+    panel.expanded.value = true;
+    await nextTick();
+    expect(panel.target.querySelector('.preview-chat-overlay')).toBeNull();
+    expect(panel.target.querySelector('.preview-chat-launcher')).toBeNull();
+    expect(panel.target.querySelector('textarea')).toBeNull();
+    expect(el.querySelector('textarea')).toBe(input);
+    expect(el.querySelector('[data-test-chat]')).toBe(chat);
+    expect(chat?.textContent).toContain('之前的回复');
+    expect(input.value).toBe('请继续修改看板');
+    expect(onSubmit).not.toHaveBeenCalled();
+
+    panel.tab.value = { id: 'file-preview', type: 'file' };
+    await nextTick();
+    panel.target.querySelector<HTMLButtonElement>('.preview-chat-launcher')!.click();
+    await nextTick();
+    expect(panel.target.querySelector('[data-preview-chat-open="true"] textarea')).toBe(input);
+    expect(input.value).toBe('请继续修改看板');
+
+    panel.tab.value = { id: 'project-dashboard', type: 'dashboard' };
+    await nextTick();
+    expect(panel.target.querySelector('.preview-chat-overlay')).toBeNull();
+    expect(panel.target.querySelector('.preview-chat-launcher')).toBeNull();
+    expect(el.querySelector('textarea')).toBe(input);
+    panel.expanded.value = false;
+    await nextTick();
+    expect(el.querySelector('[data-test-chat]')).toBe(chat);
+    expect(document.querySelectorAll('textarea[aria-label="Test prompt"]')).toHaveLength(1);
+    el.querySelector<HTMLButtonElement>('button[aria-label="Send test prompt"]')!.click();
+    await nextTick();
+    expect(onSubmit).toHaveBeenCalledExactlyOnceWith({ text: '请继续修改看板', attachments: [] });
+  });
 
   it('leaves the main conversation outside an expanded side chat', async () => {
     showLocalProject();

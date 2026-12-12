@@ -3216,9 +3216,7 @@
                   "type": "integer"
                 },
                 "state": {
-                  "additionalProperties": {
-                    "$ref": "#/components/schemas/__schema0"
-                  },
+                  "additionalProperties": {},
                   "default": {},
                   "type": "object"
                 },
@@ -10114,9 +10112,7 @@
                               "type": "integer"
                             },
                             "state": {
-                              "additionalProperties": {
-                                "$ref": "#/components/schemas/__schema0"
-                              },
+                              "additionalProperties": {},
                               "default": {},
                               "propertyNames": {
                                 "maxLength": 100,
@@ -10722,9 +10718,7 @@
                     "type": "integer"
                   },
                   "state": {
-                    "additionalProperties": {
-                      "$ref": "#/components/schemas/__schema0"
-                    },
+                    "additionalProperties": {},
                     "propertyNames": {
                       "maxLength": 100,
                       "type": "string"

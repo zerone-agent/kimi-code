@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { dashboardIdSchema, dashboardSchema, securitySymbolSchema } from '@moonshot-ai/agent-core-v2/app/dashboard/dashboard';
+import { dashboardIdSchema, dashboardSchema, dashboardWidgetStateSchema, securitySymbolSchema } from '@moonshot-ai/agent-core-v2/app/dashboard/dashboard';
 import { dashboardEditTargetSchema } from '@moonshot-ai/agent-core-v2/app/dashboard/dashboardStore';
 
 export { dashboardSchema };
@@ -9,7 +9,7 @@ export const createDashboardSchema = z.strictObject({ title: z.string().trim().m
 export const dashboardRevisionSchema = z.strictObject({ expected_revision: z.number().int().nonnegative() });
 export const saveDashboardSchema = dashboardRevisionSchema.extend({ dashboard: dashboardSchema });
 export const grantDashboardSchema = z.strictObject({ session_id: z.string().min(1).max(200), workspace_id: z.string().min(1).max(200), target: dashboardEditTargetSchema });
-export const saveDashboardStateSchema = dashboardRevisionSchema.extend({ state: z.record(z.string().max(100), z.json()) });
+export const saveDashboardStateSchema = dashboardRevisionSchema.extend({ state: dashboardWidgetStateSchema });
 export const dashboardQuotesSchema = z.strictObject({ symbols: z.array(securitySymbolSchema).min(1).max(50) });
 export const dashboardSeriesQuerySchema = z.strictObject({ symbol: securitySymbolSchema, days: z.number().int().min(1).max(300), adjustment: z.enum(['none', 'forward', 'backward']) });
 
