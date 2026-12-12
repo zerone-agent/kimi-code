@@ -8,6 +8,7 @@ import {
   makeId,
   openSession,
   securities,
+  storageError,
   selectCustomer,
   type DemoMode,
   type Material,
@@ -1054,6 +1055,7 @@ function visibleShared(item: Material): boolean {
 <template>
   <main class="workbench" aria-label="证券工作台演示">
     <section v-if="securities.selecting || !desk || !session" class="presets">
+      <p v-if="storageError" class="error" role="alert">{{ storageError }}</p>
       <div class="eyebrow">按岗位开始工作</div>
       <h1>你的工作，从这里展开。</h1>
       <p class="subtle">选择一个预设，确认后在「我的工作台」中继续对话。</p>
@@ -1100,6 +1102,7 @@ function visibleShared(item: Material): boolean {
 
     <template v-else>
       <section class="conversation">
+        <p v-if="storageError" class="error" role="alert">{{ storageError }}</p>
         <template v-if="$slots.conversation">
           <header class="conversation-head">
             <div><strong>{{ desk.name }}</strong><span> / {{ session.name }}</span></div>

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
 import { newSession, openSession, securities, type Desk, type Session } from './state';
+import WorkbenchSessionRow from './WorkbenchSessionRow.vue';
 
 const showArchived = ref(false);
 const expandedCustomer = ref<{ deskId: string; name: string } | null>(null);
@@ -92,31 +93,15 @@ function rename(session: Session): void {
         </button>
       </div>
       <template v-if="securities.expanded.includes(desk.id)">
-        <div
+        <WorkbenchSessionRow
           v-for="session in sessions(desk, '')"
           :key="session.id"
-          class="session-line"
-          :class="{
-            selected: securities.active && securities.sessionId === session.id,
-          }"
-        >
-          <button class="session" type="button" @click="openSession(desk, session)">
-            {{ session.name }}
-            <small v-if="session.status === 'loading'">演示中</small>
-            <small v-else-if="session.status === 'waiting'">待回答</small>
-          </button>
-          <button class="icon small" type="button" aria-label="重命名会话" @click="rename(session)">
-            ⋯
-          </button>
-          <button
-            class="icon small"
-            type="button"
-            :aria-label="session.archived ? '恢复会话' : '归档会话'"
-            @click="session.archived = !session.archived"
-          >
-            {{ session.archived ? '↶' : '⌑' }}
-          </button>
-        </div>
+          :session="session"
+          :selected="securities.active && securities.sessionId === session.id"
+          @open="openSession(desk, session)"
+          @rename="rename(session)"
+          @archive="session.archived = !session.archived"
+        />
         <div v-for="customer in customers(desk)" :key="customer" class="customer">
           <div class="customer-head">
             <button type="button" class="customer-toggle" @click="toggleCustomer(desk, customer)">
@@ -131,37 +116,17 @@ function rename(session: Session): void {
               ＋
             </button>
           </div>
-          <div
+          <WorkbenchSessionRow
             v-for="session in sessions(desk, customer)"
             v-show="isCustomerExpanded(desk, customer) || showArchived"
             :key="session.id"
-            class="session-line customer-session"
-            :class="{
-              selected: securities.active && securities.sessionId === session.id,
-            }"
-          >
-            <button class="session" type="button" @click="openSession(desk, session)">
-              {{ session.name }}
-              <small v-if="session.status === 'loading'">演示中</small>
-              <small v-else-if="session.status === 'waiting'">待回答</small>
-            </button>
-            <button
-              class="icon small"
-              type="button"
-              aria-label="重命名会话"
-              @click="rename(session)"
-            >
-              ⋯
-            </button>
-            <button
-              class="icon small"
-              type="button"
-              :aria-label="session.archived ? '恢复会话' : '归档会话'"
-              @click="session.archived = !session.archived"
-            >
-              {{ session.archived ? '↶' : '⌑' }}
-            </button>
-          </div>
+            class="customer-session"
+            :session="session"
+            :selected="securities.active && securities.sessionId === session.id"
+            @open="openSession(desk, session)"
+            @rename="rename(session)"
+            @archive="session.archived = !session.archived"
+          />
         </div>
       </template>
     </div>
@@ -184,7 +149,6 @@ function rename(session: Session): void {
 }
 .nav-heading,
 .desk-line,
-.session-line,
 .customer-head {
   display: flex;
   align-items: center;
@@ -192,7 +156,6 @@ function rename(session: Session): void {
 }
 .nav-title,
 .desk-name,
-.session,
 .archive {
   border: 0;
   background: transparent;
@@ -219,8 +182,7 @@ function rename(session: Session): void {
   height: 25px;
 }
 .icon:hover,
-.desk-name:hover,
-.session:hover {
+.desk-name:hover {
   background: var(--color-bg-hover, rgba(120, 130, 120, 0.12));
 }
 .desk {
@@ -234,26 +196,6 @@ function rename(session: Session): void {
   white-space: nowrap;
   padding: 6px 4px;
   border-radius: 5px;
-}
-.session-line {
-  padding-left: 14px;
-  border-radius: 5px;
-}
-.session-line.selected {
-  background: var(--color-bg-hover, rgba(120, 130, 120, 0.15));
-}
-.session {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  padding: 5px 3px;
-}
-.session small {
-  font-size: 9px;
-  color: var(--color-text-secondary);
-  margin-left: 3px;
 }
 .small {
   font-size: 13px;
@@ -273,9 +215,6 @@ function rename(session: Session): void {
   padding: 5px 0 2px 16px;
   color: var(--color-text-secondary);
   justify-content: space-between;
-}
-.customer-session {
-  padding-left: 29px;
 }
 .archive {
   font-size: 11px;

@@ -46,6 +46,19 @@ afterEach(() => {
 });
 
 describe('证券工作台前端演示', () => {
+  it('保存失败时在工作台提示刷新会丢失当前改动', async () => {
+    const save = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('Storage full', 'QuotaExceededError');
+    });
+    try {
+      createDesk('research', '示例工作台');
+      await nextTick();
+      expect(host.querySelector('[role="alert"]')?.textContent).toContain('刷新后会丢失');
+    } finally {
+      save.mockRestore();
+    }
+  });
+
   it('新建会话绑定 Kimi 后保存到本地工作台状态', async () => {
     createDesk('research', '分析师台');
     const session = newSession(securities.desks[0]!);

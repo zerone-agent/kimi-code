@@ -2767,6 +2767,47 @@ function openPr(url: string): void {
   if (!url) return;
   window.open(url, '_blank', 'noopener');
 }
+
+const conversationPaneBindings = computed(() => ({
+  mobile: isMobile.value,
+  rightPanelOpen: panel.panelVisible.value,
+  conversationWidth: panel.conversationWidth.value,
+  layoutMoving: layoutMotion.layoutMoving.value,
+  mainView: mainView.value,
+  sessionId: activeSessionId.value,
+  supportsReplyFeedback: supportsReplyFeedback.value,
+  status: status.value,
+  planMode: planMode.value,
+  pendingQuestionActions,
+  pendingApprovalActions,
+  queued: queued.value,
+  working: working.value,
+  loadingMoreError: loadMoreMessagesError.value,
+  panelTabs: panel.panelTabs.value,
+  availableTabs: sessionInfoAvailableTabs.value,
+  onSelectWorkspace: handleDraftWorkspaceSelect,
+  onAddWorkspace: () => requestWorkspaceDialog(),
+  onOpenWorkspaceFiles: () => panel.openFilesPanel(),
+  onOpenWorkspaceFile: (path) => openFileTarget({ path }),
+  onOpenPr: openPr,
+  onOpenDiff: panel.openDiffDetail,
+  onActivateTab: panel.activateTab,
+  onOpenTab: openSessionInfoTab,
+  onShowTabs: panel.showPanel,
+  onSubmit: handleSubmit,
+  onSteer: handleSteer,
+  onLogin: () => openLogin(),
+  onCommand: handleCommand,
+  onInterrupt: handleInterrupt,
+  onContinue: handleContinue,
+  onSteerQueued: handleSteerQueued,
+  onTogglePin: togglePinFromHeader,
+  onConfigureModel: () => openProviderSettings(),
+  onOpenMedia,
+  onEditMessage: handleEditMessage,
+  onQuoteAction: handleQuoteAction,
+  onScreenshot: handleScreenshot,
+} satisfies InstanceType<typeof ConversationPane>['$props']));
 </script>
 
 <template>
@@ -2855,87 +2896,13 @@ function openPr(url: string): void {
       :draft-scope-key="securitiesDraftScope"
       ref="conversationPaneRef"
       v-show="mainView === 'chat'"
-      :mobile="isMobile"
-      :right-panel-open="panel.panelVisible.value"
-      :conversation-width="panel.conversationWidth.value"
-      :layout-moving="layoutMotion.layoutMoving.value"
-      :main-view="mainView"
-      :session-id="activeSessionId"
-      :supports-reply-feedback="supportsReplyFeedback"
-      :status="status"
-      :plan-mode="planMode"
-      :pending-question-actions="pendingQuestionActions"
-      :pending-approval-actions="pendingApprovalActions"
-      :queued="queued"
-      :working="working"
-      :loading-more-error="loadMoreMessagesError"
-      :panel-tabs="panel.panelTabs.value"
-      :available-tabs="sessionInfoAvailableTabs"
-      @select-workspace="handleDraftWorkspaceSelect($event)"
-      @add-workspace="requestWorkspaceDialog()"
-      @open-workspace-files="panel.openFilesPanel()"
-      @open-workspace-file="openFileTarget({ path: $event })"
-      @open-pr="openPr"
-      @open-diff="panel.openDiffDetail"
-      @activate-tab="panel.activateTab"
-      @open-tab="openSessionInfoTab"
-      @show-tabs="panel.showPanel"
-      @submit="handleSubmit($event)"
-      @steer="handleSteer($event)"
-      @login="openLogin()"
-      @command="handleCommand"
-      @interrupt="handleInterrupt"
-      @continue="handleContinue"
-      @steer-queued="handleSteerQueued"
-      @toggle-pin="togglePinFromHeader"
-      @configure-model="openProviderSettings()"
-      @open-media="onOpenMedia"
-      @edit-message="handleEditMessage"
-      @quote-action="handleQuoteAction"
-      @screenshot="handleScreenshot"
+      v-bind="conversationPaneBindings"
     />
     </Teleport>
     <ConversationPane v-else
       ref="conversationPaneRef"
       v-show="!workbenchState.active && mainView === 'chat'"
-      :mobile="isMobile"
-      :right-panel-open="panel.panelVisible.value"
-      :conversation-width="panel.conversationWidth.value"
-      :layout-moving="layoutMotion.layoutMoving.value"
-      :main-view="mainView"
-      :session-id="activeSessionId"
-      :supports-reply-feedback="supportsReplyFeedback"
-      :status="status"
-      :plan-mode="planMode"
-      :pending-question-actions="pendingQuestionActions"
-      :pending-approval-actions="pendingApprovalActions"
-      :queued="queued"
-      :working="working"
-      :loading-more-error="loadMoreMessagesError"
-      :panel-tabs="panel.panelTabs.value"
-      :available-tabs="sessionInfoAvailableTabs"
-      @select-workspace="handleDraftWorkspaceSelect($event)"
-      @add-workspace="requestWorkspaceDialog()"
-      @open-workspace-files="panel.openFilesPanel()"
-      @open-workspace-file="openFileTarget({ path: $event })"
-      @open-pr="openPr"
-      @open-diff="panel.openDiffDetail"
-      @activate-tab="panel.activateTab"
-      @open-tab="openSessionInfoTab"
-      @show-tabs="panel.showPanel"
-      @submit="handleSubmit($event)"
-      @steer="handleSteer($event)"
-      @login="openLogin()"
-      @command="handleCommand"
-      @interrupt="handleInterrupt"
-      @continue="handleContinue"
-      @steer-queued="handleSteerQueued"
-      @toggle-pin="togglePinFromHeader"
-      @configure-model="openProviderSettings()"
-      @open-media="onOpenMedia"
-      @edit-message="handleEditMessage"
-      @quote-action="handleQuoteAction"
-      @screenshot="handleScreenshot"
+      v-bind="conversationPaneBindings"
     />
 
     <!-- Session admin page (/admin/sessions): a full-pane main view switched

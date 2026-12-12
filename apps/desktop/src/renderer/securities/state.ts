@@ -1,5 +1,6 @@
-import { reactive, watch } from 'vue';
+import { reactive, ref, watch } from 'vue';
 import { v4 as randomUUID } from 'uuid';
+import { safeRemove } from '@moonshot-ai/app-core/lib';
 
 export type Role = 'research' | 'advisor';
 export type Tab = 'industry' | 'market' | 'customers' | 'shared' | 'evidence' | 'artifacts';
@@ -130,6 +131,7 @@ interface WorkbenchState {
 }
 
 const storageKey = 'kimi-securities-workbench-demo-v1';
+export const storageError = ref('');
 function load(): WorkbenchState {
   try {
     const stored = localStorage.getItem(storageKey);
@@ -156,7 +158,8 @@ function load(): WorkbenchState {
       return { ...restored, active: false, selecting: false };
     }
   } catch {
-    localStorage.removeItem(storageKey);
+    safeRemove(storageKey);
+    storageError.value = '无法读取已保存的工作台，请检查浏览器存储设置。';
   }
   return {
     active: false,
@@ -168,7 +171,14 @@ function load(): WorkbenchState {
   };
 }
 export const securities = reactive(load());
-watch(securities, (value) => localStorage.setItem(storageKey, JSON.stringify(value)), {
+watch(securities, (value) => {
+  try {
+    localStorage.setItem(storageKey, JSON.stringify(value));
+    storageError.value = '';
+  } catch {
+    storageError.value = '工作台改动尚未保存，仅保留在当前页面，刷新后会丢失。请检查浏览器存储空间或设置。';
+  }
+}, {
   deep: true,
 });
 export function makeId(): string {
