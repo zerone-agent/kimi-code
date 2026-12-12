@@ -28,6 +28,7 @@
     "@noble/hashes": "^2.0.0",
     "diff": "9.0.0",
     "fuse.js": "^7.5.0",
+    "linkedom": "^0.18.12",
     "partial-json": "0.1.7",
     "pinyin-pro": "^3.28.2"
   },

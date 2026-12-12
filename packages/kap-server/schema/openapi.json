@@ -44,46 +44,6 @@
         ],
         "type": "string"
       },
-      "DeleteWorkspacesResponseOk": {
-        "additionalProperties": false,
-        "properties": {
-          "code": {
-            "enum": [
-              0
-            ],
-            "type": "number"
-          },
-          "data": {
-            "additionalProperties": false,
-            "properties": {
-              "deleted": {
-                "enum": [
-                  true
-                ],
-                "type": "boolean"
-              }
-            },
-            "required": [
-              "deleted"
-            ],
-            "type": "object"
-          },
-          "details": {},
-          "msg": {
-            "type": "string"
-          },
-          "request_id": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "code",
-          "msg",
-          "data",
-          "request_id"
-        ],
-        "type": "object"
-      },
       "ErrorAgentNotClosable": {
         "additionalProperties": false,
         "properties": {
@@ -442,6 +402,134 @@
           "code": {
             "enum": [
               40910
+            ],
+            "type": "number"
+          },
+          "data": {
+            "enum": [
+              null
+            ],
+            "nullable": true,
+            "type": "string"
+          },
+          "details": {},
+          "msg": {
+            "type": "string"
+          },
+          "request_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "msg",
+          "data",
+          "request_id"
+        ],
+        "type": "object"
+      },
+      "ErrorDashboardConflict": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "enum": [
+              40947
+            ],
+            "type": "number"
+          },
+          "data": {
+            "enum": [
+              null
+            ],
+            "nullable": true,
+            "type": "string"
+          },
+          "details": {},
+          "msg": {
+            "type": "string"
+          },
+          "request_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "msg",
+          "data",
+          "request_id"
+        ],
+        "type": "object"
+      },
+      "ErrorDashboardDisabled": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "enum": [
+              40948
+            ],
+            "type": "number"
+          },
+          "data": {
+            "enum": [
+              null
+            ],
+            "nullable": true,
+            "type": "string"
+          },
+          "details": {},
+          "msg": {
+            "type": "string"
+          },
+          "request_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "msg",
+          "data",
+          "request_id"
+        ],
+        "type": "object"
+      },
+      "ErrorDashboardForbidden": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "enum": [
+              40304
+            ],
+            "type": "number"
+          },
+          "data": {
+            "enum": [
+              null
+            ],
+            "nullable": true,
+            "type": "string"
+          },
+          "details": {},
+          "msg": {
+            "type": "string"
+          },
+          "request_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "msg",
+          "data",
+          "request_id"
+        ],
+        "type": "object"
+      },
+      "ErrorDashboardNotFound": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "enum": [
+              40425
             ],
             "type": "number"
           },
@@ -1780,6 +1868,38 @@
         ],
         "type": "object"
       },
+      "ErrorScheduledTaskConflict": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "enum": [
+              40946
+            ],
+            "type": "number"
+          },
+          "data": {
+            "enum": [
+              null
+            ],
+            "nullable": true,
+            "type": "string"
+          },
+          "details": {},
+          "msg": {
+            "type": "string"
+          },
+          "request_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "msg",
+          "data",
+          "request_id"
+        ],
+        "type": "object"
+      },
       "ErrorSessionBusy": {
         "additionalProperties": false,
         "properties": {
@@ -2953,6 +3073,256 @@
           "msg",
           "data",
           "request_id"
+        ],
+        "type": "object"
+      },
+      "GetDashboardMarketSearchResponseOkItem": {
+        "additionalProperties": false,
+        "properties": {
+          "currency": {
+            "type": "string"
+          },
+          "exchange": {
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "stock",
+              "index"
+            ],
+            "type": "string"
+          },
+          "market": {
+            "enum": [
+              "CN",
+              "HK",
+              "US"
+            ],
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "symbol": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "symbol",
+          "name",
+          "market",
+          "exchange",
+          "currency",
+          "kind"
+        ],
+        "type": "object"
+      },
+      "GetDashboardsResponseOkItem": {
+        "additionalProperties": false,
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?::[0-5]\\d(?:\\.\\d+)?)?(?:Z))$",
+            "type": "string"
+          },
+          "description": {
+            "maxLength": 2000,
+            "type": "string"
+          },
+          "execution_workspace_id": {
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+            "type": "string"
+          },
+          "layout": {
+            "enum": [
+              "grid",
+              "free"
+            ],
+            "type": "string"
+          },
+          "placements": {
+            "$ref": "#/components/schemas/PostDashboardsRequestDashboardPlacements"
+          },
+          "preset": {
+            "$ref": "#/components/schemas/PostDashboardsRequestDashboardPreset"
+          },
+          "revision": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "title": {
+            "maxLength": 120,
+            "minLength": 1,
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?::[0-5]\\d(?:\\.\\d+)?)?(?:Z))$",
+            "type": "string"
+          },
+          "widgets": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "config": {
+                  "$ref": "#/components/schemas/GetDashboardsResponseOkItemWidgetConfig"
+                },
+                "id": {
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                  "type": "string"
+                },
+                "kind": {
+                  "$ref": "#/components/schemas/PostDashboardsRequestDashboardWidgetKind"
+                },
+                "previous": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "config": {
+                      "$ref": "#/components/schemas/GetDashboardsResponseOkItemWidgetConfig"
+                    },
+                    "kind": {
+                      "$ref": "#/components/schemas/PostDashboardsRequestDashboardWidgetKind"
+                    },
+                    "revision": {
+                      "maximum": 9007199254740991,
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "title": {
+                      "maxLength": 120,
+                      "minLength": 1,
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "title",
+                    "config",
+                    "revision"
+                  ],
+                  "type": "object"
+                },
+                "revision": {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "state": {
+                  "additionalProperties": {},
+                  "default": {},
+                  "type": "object"
+                },
+                "title": {
+                  "maxLength": 120,
+                  "minLength": 1,
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "kind",
+                "title",
+                "revision",
+                "config",
+                "state"
+              ],
+              "type": "object"
+            },
+            "maxItems": 60,
+            "type": "array"
+          },
+          "workspace_id": {
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "description",
+          "revision",
+          "layout",
+          "widgets",
+          "placements",
+          "created_at",
+          "updated_at"
+        ],
+        "type": "object"
+      },
+      "GetDashboardsResponseOkItemWidgetConfig": {
+        "additionalProperties": false,
+        "properties": {
+          "adjustment": {
+            "default": "forward",
+            "enum": [
+              "none",
+              "forward",
+              "backward"
+            ],
+            "type": "string"
+          },
+          "averages": {
+            "$ref": "#/components/schemas/PostDashboardsRequestDashboardWidgetConfigAverages"
+          },
+          "data_slots": {
+            "$ref": "#/components/schemas/PostDashboardsRequestDashboardWidgetConfigDataSlots"
+          },
+          "html": {
+            "default": "",
+            "maxLength": 250000,
+            "type": "string"
+          },
+          "linked_widget_id": {
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+            "type": "string"
+          },
+          "period": {
+            "default": "150",
+            "enum": [
+              "60",
+              "150",
+              "300"
+            ],
+            "type": "string"
+          },
+          "refresh_seconds": {
+            "default": 60,
+            "maximum": 3600,
+            "minimum": 30,
+            "type": "integer"
+          },
+          "symbols": {
+            "$ref": "#/components/schemas/PostDashboardsRequestDashboardWidgetConfigSymbols"
+          },
+          "tasks": {
+            "$ref": "#/components/schemas/PostDashboardsRequestDashboardWidgetConfigTasks"
+          },
+          "text": {
+            "default": "",
+            "maxLength": 20000,
+            "type": "string"
+          }
+        },
+        "required": [
+          "symbols",
+          "period",
+          "adjustment",
+          "averages",
+          "refresh_seconds",
+          "text",
+          "html",
+          "tasks",
+          "data_slots"
         ],
         "type": "object"
       },
@@ -5373,6 +5743,505 @@
           },
           {
             "$ref": "#/components/schemas/ErrorCapabilityUnsupported"
+          }
+        ]
+      },
+      "PostDashboardMarketQuotesResponseOkItems": {
+        "items": {
+          "additionalProperties": false,
+          "properties": {
+            "change": {
+              "nullable": true,
+              "type": "number"
+            },
+            "change_percent": {
+              "nullable": true,
+              "type": "number"
+            },
+            "fetched_at": {
+              "type": "string"
+            },
+            "high": {
+              "nullable": true,
+              "type": "number"
+            },
+            "low": {
+              "nullable": true,
+              "type": "number"
+            },
+            "market_cap": {
+              "nullable": true,
+              "type": "number"
+            },
+            "open": {
+              "nullable": true,
+              "type": "number"
+            },
+            "previous_close": {
+              "nullable": true,
+              "type": "number"
+            },
+            "price": {
+              "nullable": true,
+              "type": "number"
+            },
+            "security": {
+              "$ref": "#/components/schemas/GetDashboardMarketSearchResponseOkItem"
+            },
+            "source": {
+              "type": "string"
+            },
+            "source_time": {
+              "type": "string"
+            },
+            "volume": {
+              "nullable": true,
+              "type": "number"
+            },
+            "volume_unit": {
+              "enum": [
+                "shares",
+                "currency"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "security",
+            "price",
+            "change",
+            "change_percent",
+            "open",
+            "high",
+            "low",
+            "previous_close",
+            "volume",
+            "volume_unit",
+            "market_cap",
+            "source_time",
+            "fetched_at",
+            "source"
+          ],
+          "type": "object"
+        },
+        "type": "array"
+      },
+      "PostDashboardsDeleteRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "expected_revision": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "expected_revision"
+        ],
+        "type": "object"
+      },
+      "PostDashboardsDeleteResponseOk": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "enum": [
+              0
+            ],
+            "type": "number"
+          },
+          "data": {
+            "additionalProperties": false,
+            "properties": {
+              "deleted": {
+                "enum": [
+                  true
+                ],
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "deleted"
+            ],
+            "type": "object"
+          },
+          "details": {},
+          "msg": {
+            "type": "string"
+          },
+          "request_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "msg",
+          "data",
+          "request_id"
+        ],
+        "type": "object"
+      },
+      "PostDashboardsRequestDashboardPlacements": {
+        "items": {
+          "additionalProperties": false,
+          "properties": {
+            "free": {
+              "additionalProperties": false,
+              "properties": {
+                "h": {
+                  "maximum": 2400,
+                  "minimum": 160,
+                  "type": "number"
+                },
+                "w": {
+                  "maximum": 2400,
+                  "minimum": 240,
+                  "type": "number"
+                },
+                "x": {
+                  "maximum": 10000,
+                  "minimum": 0,
+                  "type": "number"
+                },
+                "y": {
+                  "maximum": 10000,
+                  "minimum": 0,
+                  "type": "number"
+                }
+              },
+              "required": [
+                "x",
+                "y",
+                "w",
+                "h"
+              ],
+              "type": "object"
+            },
+            "grid": {
+              "additionalProperties": false,
+              "properties": {
+                "h": {
+                  "maximum": 40,
+                  "minimum": 2,
+                  "type": "integer"
+                },
+                "w": {
+                  "maximum": 12,
+                  "minimum": 2,
+                  "type": "integer"
+                },
+                "x": {
+                  "maximum": 11,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "y": {
+                  "maximum": 1000,
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "x",
+                "y",
+                "w",
+                "h"
+              ],
+              "type": "object"
+            },
+            "id": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+              "type": "string"
+            },
+            "view": {
+              "additionalProperties": false,
+              "properties": {
+                "period": {
+                  "enum": [
+                    "60",
+                    "150",
+                    "300"
+                  ],
+                  "type": "string"
+                },
+                "symbol": {
+                  "pattern": "^(?:(?:sh|sz|bj)\\d{6}|hk(?:\\d{5}|HSI|HSCEI|HSTECH)|us(?:\\.(?:DJI|IXIC|INX)|[A-Z][A-Z0-9.-]{0,24}))$",
+                  "type": "string"
+                }
+              },
+              "type": "object"
+            },
+            "widget_id": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+              "type": "string"
+            },
+            "z": {
+              "maximum": 1000,
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "id",
+            "widget_id",
+            "grid",
+            "free",
+            "z",
+            "view"
+          ],
+          "type": "object"
+        },
+        "maxItems": 100,
+        "type": "array"
+      },
+      "PostDashboardsRequestDashboardPreset": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "enum": [
+              "securities"
+            ],
+            "type": "string"
+          },
+          "version": {
+            "enum": [
+              1
+            ],
+            "type": "number"
+          }
+        },
+        "required": [
+          "id",
+          "version"
+        ],
+        "type": "object"
+      },
+      "PostDashboardsRequestDashboardWidgetConfig": {
+        "additionalProperties": false,
+        "properties": {
+          "adjustment": {
+            "default": "forward",
+            "enum": [
+              "none",
+              "forward",
+              "backward"
+            ],
+            "type": "string"
+          },
+          "averages": {
+            "$ref": "#/components/schemas/PostDashboardsRequestDashboardWidgetConfigAverages"
+          },
+          "data_slots": {
+            "$ref": "#/components/schemas/PostDashboardsRequestDashboardWidgetConfigDataSlots"
+          },
+          "html": {
+            "default": "",
+            "maxLength": 250000,
+            "type": "string"
+          },
+          "linked_widget_id": {
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+            "type": "string"
+          },
+          "period": {
+            "default": "150",
+            "enum": [
+              "60",
+              "150",
+              "300"
+            ],
+            "type": "string"
+          },
+          "refresh_seconds": {
+            "default": 60,
+            "maximum": 3600,
+            "minimum": 30,
+            "type": "integer"
+          },
+          "symbols": {
+            "$ref": "#/components/schemas/PostDashboardsRequestDashboardWidgetConfigSymbols"
+          },
+          "tasks": {
+            "$ref": "#/components/schemas/PostDashboardsRequestDashboardWidgetConfigTasks"
+          },
+          "text": {
+            "default": "",
+            "maxLength": 20000,
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "PostDashboardsRequestDashboardWidgetConfigAverages": {
+        "default": [
+          "5",
+          "20"
+        ],
+        "items": {
+          "enum": [
+            "5",
+            "20"
+          ],
+          "type": "string"
+        },
+        "maxItems": 2,
+        "type": "array"
+      },
+      "PostDashboardsRequestDashboardWidgetConfigDataSlots": {
+        "default": [],
+        "items": {
+          "additionalProperties": false,
+          "properties": {
+            "id": {
+              "pattern": "^[a-z][a-z0-9_]{0,40}$",
+              "type": "string"
+            },
+            "kind": {
+              "enum": [
+                "quotes",
+                "file",
+                "task"
+              ],
+              "type": "string"
+            },
+            "path": {
+              "maxLength": 2000,
+              "type": "string"
+            },
+            "session_id": {
+              "maxLength": 200,
+              "minLength": 1,
+              "type": "string"
+            },
+            "symbols": {
+              "items": {
+                "pattern": "^(?:(?:sh|sz|bj)\\d{6}|hk(?:\\d{5}|HSI|HSCEI|HSTECH)|us(?:\\.(?:DJI|IXIC|INX)|[A-Z][A-Z0-9.-]{0,24}))$",
+                "type": "string"
+              },
+              "maxItems": 50,
+              "type": "array"
+            },
+            "task_id": {
+              "maxLength": 200,
+              "type": "string"
+            },
+            "workspace_id": {
+              "maxLength": 200,
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          "required": [
+            "id",
+            "kind"
+          ],
+          "type": "object"
+        },
+        "maxItems": 20,
+        "type": "array"
+      },
+      "PostDashboardsRequestDashboardWidgetConfigSymbols": {
+        "default": [],
+        "items": {
+          "pattern": "^(?:(?:sh|sz|bj)\\d{6}|hk(?:\\d{5}|HSI|HSCEI|HSTECH)|us(?:\\.(?:DJI|IXIC|INX)|[A-Z][A-Z0-9.-]{0,24}))$",
+          "type": "string"
+        },
+        "maxItems": 50,
+        "type": "array"
+      },
+      "PostDashboardsRequestDashboardWidgetConfigTasks": {
+        "default": [],
+        "items": {
+          "additionalProperties": false,
+          "properties": {
+            "done": {
+              "type": "boolean"
+            },
+            "id": {
+              "maxLength": 100,
+              "minLength": 1,
+              "type": "string"
+            },
+            "text": {
+              "maxLength": 1000,
+              "type": "string"
+            }
+          },
+          "required": [
+            "id",
+            "text",
+            "done"
+          ],
+          "type": "object"
+        },
+        "maxItems": 200,
+        "type": "array"
+      },
+      "PostDashboardsRequestDashboardWidgetKind": {
+        "enum": [
+          "indices",
+          "watchlist",
+          "candles",
+          "heatmap",
+          "clock",
+          "note",
+          "todo",
+          "html"
+        ],
+        "type": "string"
+      },
+      "PostDashboardsResponse": {
+        "oneOf": [
+          {
+            "additionalProperties": false,
+            "properties": {
+              "code": {
+                "enum": [
+                  0
+                ],
+                "type": "number"
+              },
+              "data": {
+                "$ref": "#/components/schemas/GetDashboardsResponseOkItem"
+              },
+              "details": {},
+              "msg": {
+                "type": "string"
+              },
+              "request_id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "code",
+              "msg",
+              "data",
+              "request_id"
+            ],
+            "type": "object"
+          },
+          {
+            "$ref": "#/components/schemas/ErrorValidationFailed"
+          },
+          {
+            "$ref": "#/components/schemas/ErrorDashboardForbidden"
+          },
+          {
+            "$ref": "#/components/schemas/ErrorDashboardNotFound"
+          },
+          {
+            "$ref": "#/components/schemas/ErrorDashboardConflict"
+          },
+          {
+            "$ref": "#/components/schemas/ErrorDashboardDisabled"
+          },
+          {
+            "$ref": "#/components/schemas/ErrorInternalError"
+          },
+          {
+            "$ref": "#/components/schemas/ErrorPersistenceFailure"
           }
         ]
       },
@@ -8577,6 +9446,1525 @@
         ]
       }
     },
+    "/api/v1/dashboard-market/quotes": {
+      "post": {
+        "operationId": "getDashboardQuotes",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "symbols": {
+                    "items": {
+                      "pattern": "^(?:(?:sh|sz|bj)\\d{6}|hk(?:\\d{5}|HSI|HSCEI|HSTECH)|us(?:\\.(?:DJI|IXIC|INX)|[A-Z][A-Z0-9.-]{0,24}))$",
+                      "type": "string"
+                    },
+                    "maxItems": 50,
+                    "minItems": 1,
+                    "type": "array"
+                  }
+                },
+                "required": [
+                  "symbols"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "code": {
+                          "enum": [
+                            0
+                          ],
+                          "type": "number"
+                        },
+                        "data": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "items": {
+                              "$ref": "#/components/schemas/PostDashboardMarketQuotesResponseOkItems"
+                            }
+                          },
+                          "required": [
+                            "items"
+                          ],
+                          "type": "object"
+                        },
+                        "details": {},
+                        "msg": {
+                          "type": "string"
+                        },
+                        "request_id": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "msg",
+                        "data",
+                        "request_id"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorValidationFailed"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorDashboardForbidden"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorDashboardNotFound"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorDashboardConflict"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorDashboardDisabled"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorInternalError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorPersistenceFailure"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Default Response"
+          }
+        },
+        "tags": [
+          "dashboards"
+        ]
+      }
+    },
+    "/api/v1/dashboard-market/search": {
+      "get": {
+        "operationId": "searchDashboardSecurities",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "query",
+            "required": true,
+            "schema": {
+              "maxLength": 100,
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "code": {
+                          "enum": [
+                            0
+                          ],
+                          "type": "number"
+                        },
+                        "data": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "items": {
+                              "items": {
+                                "$ref": "#/components/schemas/GetDashboardMarketSearchResponseOkItem"
+                              },
+                              "type": "array"
+                            }
+                          },
+                          "required": [
+                            "items"
+                          ],
+                          "type": "object"
+                        },
+                        "details": {},
+                        "msg": {
+                          "type": "string"
+                        },
+                        "request_id": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "msg",
+                        "data",
+                        "request_id"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorValidationFailed"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorDashboardForbidden"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorDashboardNotFound"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorDashboardConflict"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorDashboardDisabled"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorInternalError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorPersistenceFailure"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Default Response"
+          }
+        },
+        "tags": [
+          "dashboards"
+        ]
+      }
+    },
+    "/api/v1/dashboard-market/series": {
+      "post": {
+        "operationId": "getDashboardSeries",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "adjustment": {
+                    "enum": [
+                      "none",
+                      "forward",
+                      "backward"
+                    ],
+                    "type": "string"
+                  },
+                  "days": {
+                    "maximum": 300,
+                    "minimum": 1,
+                    "type": "integer"
+                  },
+                  "symbol": {
+                    "pattern": "^(?:(?:sh|sz|bj)\\d{6}|hk(?:\\d{5}|HSI|HSCEI|HSTECH)|us(?:\\.(?:DJI|IXIC|INX)|[A-Z][A-Z0-9.-]{0,24}))$",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "symbol",
+                  "days",
+                  "adjustment"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "code": {
+                          "enum": [
+                            0
+                          ],
+                          "type": "number"
+                        },
+                        "data": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "adjustment": {
+                              "enum": [
+                                "none",
+                                "forward",
+                                "backward"
+                              ],
+                              "type": "string"
+                            },
+                            "bars": {
+                              "items": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "close": {
+                                    "type": "number"
+                                  },
+                                  "date": {
+                                    "type": "string"
+                                  },
+                                  "high": {
+                                    "type": "number"
+                                  },
+                                  "low": {
+                                    "type": "number"
+                                  },
+                                  "open": {
+                                    "type": "number"
+                                  },
+                                  "volume": {
+                                    "type": "number"
+                                  }
+                                },
+                                "required": [
+                                  "date",
+                                  "open",
+                                  "high",
+                                  "low",
+                                  "close",
+                                  "volume"
+                                ],
+                                "type": "object"
+                              },
+                              "type": "array"
+                            },
+                            "fetched_at": {
+                              "type": "string"
+                            },
+                            "security": {
+                              "$ref": "#/components/schemas/GetDashboardMarketSearchResponseOkItem"
+                            },
+                            "source": {
+                              "type": "string"
+                            },
+                            "source_time": {
+                              "type": "string"
+                            },
+                            "volume_unit": {
+                              "enum": [
+                                "shares",
+                                "currency"
+                              ],
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "security",
+                            "adjustment",
+                            "bars",
+                            "volume_unit",
+                            "source",
+                            "source_time",
+                            "fetched_at"
+                          ],
+                          "type": "object"
+                        },
+                        "details": {},
+                        "msg": {
+                          "type": "string"
+                        },
+                        "request_id": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "msg",
+                        "data",
+                        "request_id"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorValidationFailed"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorDashboardForbidden"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorDashboardNotFound"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorDashboardConflict"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorDashboardDisabled"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorInternalError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorPersistenceFailure"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Default Response"
+          }
+        },
+        "tags": [
+          "dashboards"
+        ]
+      }
+    },
+    "/api/v1/dashboards": {
+      "get": {
+        "operationId": "listDashboards",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "workspace_id",
+            "required": false,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "code": {
+                          "enum": [
+                            0
+                          ],
+                          "type": "number"
+                        },
+                        "data": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "items": {
+                              "items": {
+                                "$ref": "#/components/schemas/GetDashboardsResponseOkItem"
+                              },
+                              "type": "array"
+                            }
+                          },
+                          "required": [
+                            "items"
+                          ],
+                          "type": "object"
+                        },
+                        "details": {},
+                        "msg": {
+                          "type": "string"
+                        },
+                        "request_id": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "msg",
+                        "data",
+                        "request_id"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorValidationFailed"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorDashboardForbidden"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorDashboardNotFound"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorDashboardConflict"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorDashboardDisabled"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorInternalError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorPersistenceFailure"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Default Response"
+          }
+        },
+        "tags": [
+          "dashboards"
+        ]
+      },
+      "post": {
+        "operationId": "createDashboard",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "preset": {
+                    "type": "boolean"
+                  },
+                  "title": {
+                    "maxLength": 120,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "workspace_id": {
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "title",
+                  "preset"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PostDashboardsResponse"
+                }
+              }
+            },
+            "description": "Default Response"
+          }
+        },
+        "tags": [
+          "dashboards"
+        ]
+      }
+    },
+    "/api/v1/dashboards/{dashboard_id}": {
+      "get": {
+        "operationId": "getDashboard",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "dashboard_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PostDashboardsResponse"
+                }
+              }
+            },
+            "description": "Default Response"
+          }
+        },
+        "tags": [
+          "dashboards"
+        ]
+      },
+      "post": {
+        "operationId": "saveDashboard",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "dashboard_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "dashboard": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "created_at": {
+                        "format": "date-time",
+                        "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?::[0-5]\\d(?:\\.\\d+)?)?(?:Z))$",
+                        "type": "string"
+                      },
+                      "description": {
+                        "maxLength": 2000,
+                        "type": "string"
+                      },
+                      "execution_workspace_id": {
+                        "maxLength": 200,
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "id": {
+                        "format": "uuid",
+                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                        "type": "string"
+                      },
+                      "layout": {
+                        "enum": [
+                          "grid",
+                          "free"
+                        ],
+                        "type": "string"
+                      },
+                      "placements": {
+                        "$ref": "#/components/schemas/PostDashboardsRequestDashboardPlacements"
+                      },
+                      "preset": {
+                        "$ref": "#/components/schemas/PostDashboardsRequestDashboardPreset"
+                      },
+                      "revision": {
+                        "maximum": 9007199254740991,
+                        "minimum": 0,
+                        "type": "integer"
+                      },
+                      "title": {
+                        "maxLength": 120,
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "updated_at": {
+                        "format": "date-time",
+                        "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?::[0-5]\\d(?:\\.\\d+)?)?(?:Z))$",
+                        "type": "string"
+                      },
+                      "widgets": {
+                        "items": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "config": {
+                              "$ref": "#/components/schemas/PostDashboardsRequestDashboardWidgetConfig"
+                            },
+                            "id": {
+                              "format": "uuid",
+                              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                              "type": "string"
+                            },
+                            "kind": {
+                              "$ref": "#/components/schemas/PostDashboardsRequestDashboardWidgetKind"
+                            },
+                            "previous": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "config": {
+                                  "$ref": "#/components/schemas/PostDashboardsRequestDashboardWidgetConfig"
+                                },
+                                "kind": {
+                                  "$ref": "#/components/schemas/PostDashboardsRequestDashboardWidgetKind"
+                                },
+                                "revision": {
+                                  "maximum": 9007199254740991,
+                                  "minimum": 0,
+                                  "type": "integer"
+                                },
+                                "title": {
+                                  "maxLength": 120,
+                                  "minLength": 1,
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "kind",
+                                "title",
+                                "config",
+                                "revision"
+                              ],
+                              "type": "object"
+                            },
+                            "revision": {
+                              "maximum": 9007199254740991,
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "state": {
+                              "additionalProperties": {},
+                              "default": {},
+                              "propertyNames": {
+                                "maxLength": 100,
+                                "type": "string"
+                              },
+                              "type": "object"
+                            },
+                            "title": {
+                              "maxLength": 120,
+                              "minLength": 1,
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "kind",
+                            "title",
+                            "revision",
+                            "config"
+                          ],
+                          "type": "object"
+                        },
+                        "maxItems": 60,
+                        "type": "array"
+                      },
+                      "workspace_id": {
+                        "maxLength": 200,
+                        "minLength": 1,
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "title",
+                      "description",
+                      "revision",
+                      "layout",
+                      "widgets",
+                      "placements",
+                      "created_at",
+                      "updated_at"
+                    ],
+                    "type": "object"
+                  },
+                  "expected_revision": {
+                    "maximum": 9007199254740991,
+                    "minimum": 0,
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "expected_revision",
+                  "dashboard"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PostDashboardsResponse"
+                }
+              }
+            },
+            "description": "Default Response"
+          }
+        },
+        "tags": [
+          "dashboards"
+        ]
+      }
+    },
+    "/api/v1/dashboards/{dashboard_id}/widgets/{widget_id}/slots/{slot_id}:authorize": {
+      "post": {
+        "operationId": "authorizeDashboardSlot",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "dashboard_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "widget_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "slot_id",
+            "required": true,
+            "schema": {
+              "pattern": "^[a-z][a-z0-9_]{0,40}$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PostDashboardsDeleteRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "code": {
+                          "enum": [
+                            0
+                          ],
+                          "type": "number"
+                        },
+                        "data": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "authorized": {
+                              "enum": [
+                                true
+                              ],
+                              "type": "boolean"
+                            }
+                          },
+                          "required": [
+                            "authorized"
+                          ],
+                          "type": "object"
+                        },
+                        "details": {},
+                        "msg": {
+                          "type": "string"
+                        },
+                        "request_id": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "msg",
+                        "data",
+                        "request_id"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorValidationFailed"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorDashboardForbidden"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorDashboardNotFound"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorScheduledTaskConflict"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorDashboardConflict"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorDashboardDisabled"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorInternalError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorPersistenceFailure"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Default Response"
+          }
+        },
+        "tags": [
+          "dashboards"
+        ]
+      }
+    },
+    "/api/v1/dashboards/{dashboard_id}/widgets/{widget_id}/slots/{slot_id}:read": {
+      "post": {
+        "operationId": "readDashboardSlot",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "dashboard_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "widget_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "slot_id",
+            "required": true,
+            "schema": {
+              "pattern": "^[a-z][a-z0-9_]{0,40}$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {},
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "code": {
+                          "enum": [
+                            0
+                          ],
+                          "type": "number"
+                        },
+                        "data": {
+                          "oneOf": [
+                            {
+                              "additionalProperties": false,
+                              "properties": {
+                                "file": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "content": {
+                                      "type": "string"
+                                    },
+                                    "encoding": {
+                                      "enum": [
+                                        "utf-8",
+                                        "base64"
+                                      ],
+                                      "type": "string"
+                                    },
+                                    "etag": {
+                                      "type": "string"
+                                    },
+                                    "is_binary": {
+                                      "type": "boolean"
+                                    },
+                                    "language_id": {
+                                      "type": "string"
+                                    },
+                                    "line_count": {
+                                      "maximum": 9007199254740991,
+                                      "minimum": 0,
+                                      "type": "integer"
+                                    },
+                                    "mime": {
+                                      "type": "string"
+                                    },
+                                    "path": {
+                                      "type": "string"
+                                    },
+                                    "size": {
+                                      "maximum": 9007199254740991,
+                                      "minimum": 0,
+                                      "type": "integer"
+                                    },
+                                    "truncated": {
+                                      "type": "boolean"
+                                    }
+                                  },
+                                  "required": [
+                                    "path",
+                                    "content",
+                                    "encoding",
+                                    "size",
+                                    "truncated",
+                                    "etag",
+                                    "mime",
+                                    "is_binary"
+                                  ],
+                                  "type": "object"
+                                },
+                                "kind": {
+                                  "enum": [
+                                    "file"
+                                  ],
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "kind",
+                                "file"
+                              ],
+                              "type": "object"
+                            },
+                            {
+                              "additionalProperties": false,
+                              "properties": {
+                                "kind": {
+                                  "enum": [
+                                    "task"
+                                  ],
+                                  "type": "string"
+                                },
+                                "task": {
+                                  "$ref": "#/components/schemas/GetWorkspacesScheduledTasksResponseOkItem"
+                                }
+                              },
+                              "required": [
+                                "kind",
+                                "task"
+                              ],
+                              "type": "object"
+                            },
+                            {
+                              "additionalProperties": false,
+                              "properties": {
+                                "items": {
+                                  "$ref": "#/components/schemas/PostDashboardMarketQuotesResponseOkItems"
+                                },
+                                "kind": {
+                                  "enum": [
+                                    "quotes"
+                                  ],
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "kind",
+                                "items"
+                              ],
+                              "type": "object"
+                            }
+                          ]
+                        },
+                        "details": {},
+                        "msg": {
+                          "type": "string"
+                        },
+                        "request_id": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "msg",
+                        "data",
+                        "request_id"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorValidationFailed"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorDashboardForbidden"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorDashboardNotFound"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorScheduledTaskConflict"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorDashboardConflict"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorDashboardDisabled"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorInternalError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorPersistenceFailure"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Default Response"
+          }
+        },
+        "tags": [
+          "dashboards"
+        ]
+      }
+    },
+    "/api/v1/dashboards/{dashboard_id}/widgets/{widget_id}/slots/{slot_id}:submit": {
+      "post": {
+        "operationId": "submitDashboardSlot",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "dashboard_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "widget_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "slot_id",
+            "required": true,
+            "schema": {
+              "pattern": "^[a-z][a-z0-9_]{0,40}$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "expected_widget_revision": {
+                    "maximum": 9007199254740991,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "idempotency_key": {
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "idempotency_key",
+                  "expected_widget_revision"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "code": {
+                          "enum": [
+                            0
+                          ],
+                          "type": "number"
+                        },
+                        "data": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "run_id": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "run_id"
+                          ],
+                          "type": "object"
+                        },
+                        "details": {},
+                        "msg": {
+                          "type": "string"
+                        },
+                        "request_id": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "msg",
+                        "data",
+                        "request_id"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorValidationFailed"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorDashboardForbidden"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorDashboardNotFound"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorScheduledTaskConflict"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorDashboardConflict"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorDashboardDisabled"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorInternalError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorPersistenceFailure"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Default Response"
+          }
+        },
+        "tags": [
+          "dashboards"
+        ]
+      }
+    },
+    "/api/v1/dashboards/{dashboard_id}/widgets/{widget_id}/state": {
+      "post": {
+        "operationId": "saveDashboardWidgetState",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "dashboard_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "widget_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "expected_revision": {
+                    "maximum": 9007199254740991,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "state": {
+                    "additionalProperties": {},
+                    "propertyNames": {
+                      "maxLength": 100,
+                      "type": "string"
+                    },
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "expected_revision",
+                  "state"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PostDashboardsResponse"
+                }
+              }
+            },
+            "description": "Default Response"
+          }
+        },
+        "tags": [
+          "dashboards"
+        ]
+      }
+    },
+    "/api/v1/dashboards/{dashboard_id}:delete": {
+      "post": {
+        "operationId": "deleteDashboard",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "dashboard_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PostDashboardsDeleteRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/PostDashboardsDeleteResponseOk"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorValidationFailed"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorDashboardForbidden"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorDashboardNotFound"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorDashboardConflict"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorDashboardDisabled"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorInternalError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorPersistenceFailure"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Default Response"
+          }
+        },
+        "tags": [
+          "dashboards"
+        ]
+      }
+    },
+    "/api/v1/dashboards/{dashboard_id}:grant": {
+      "post": {
+        "operationId": "grantDashboardEdit",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "dashboard_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "session_id": {
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "target": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "selector": {
+                        "maxLength": 2000,
+                        "type": "string"
+                      },
+                      "widget_id": {
+                        "format": "uuid",
+                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                        "type": "string"
+                      },
+                      "widget_revision": {
+                        "maximum": 9007199254740991,
+                        "minimum": 0,
+                        "type": "integer"
+                      }
+                    },
+                    "type": "object"
+                  },
+                  "workspace_id": {
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "session_id",
+                  "workspace_id",
+                  "target"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "code": {
+                          "enum": [
+                            0
+                          ],
+                          "type": "number"
+                        },
+                        "data": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "granted": {
+                              "enum": [
+                                true
+                              ],
+                              "type": "boolean"
+                            }
+                          },
+                          "required": [
+                            "granted"
+                          ],
+                          "type": "object"
+                        },
+                        "details": {},
+                        "msg": {
+                          "type": "string"
+                        },
+                        "request_id": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "msg",
+                        "data",
+                        "request_id"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorValidationFailed"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorDashboardForbidden"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorDashboardNotFound"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorDashboardConflict"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorDashboardDisabled"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorInternalError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorPersistenceFailure"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Default Response"
+          }
+        },
+        "tags": [
+          "dashboards"
+        ]
+      }
+    },
     "/api/v1/feedback": {
       "post": {
         "description": "Create global feedback or rate a completed assistant reply",
@@ -9234,7 +11622,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/DeleteWorkspacesResponseOk"
+                  "$ref": "#/components/schemas/PostDashboardsDeleteResponseOk"
                 }
               }
             },
@@ -25322,7 +27710,7 @@
                 "schema": {
                   "oneOf": [
                     {
-                      "$ref": "#/components/schemas/DeleteWorkspacesResponseOk"
+                      "$ref": "#/components/schemas/PostDashboardsDeleteResponseOk"
                     },
                     {
                       "$ref": "#/components/schemas/ErrorValidationFailedWithDetails"

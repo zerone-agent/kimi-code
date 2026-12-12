@@ -18,6 +18,10 @@
     "#/*": "./src/*.ts"
   },
   "exports": {
+    "./dashboard": {
+      "types": "./src/dashboard/index.ts",
+      "default": "./src/dashboard/index.ts"
+    },
     "./client-configs/node": {
       "types": "./src/client-configs/node/index.ts",
       "default": "./src/client-configs/node/index.ts"

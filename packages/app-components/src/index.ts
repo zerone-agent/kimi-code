@@ -1,10 +1,12 @@
 
 export { default as ErrorBoundary } from './ErrorBoundary.vue';
+export { default as CustomDashboard } from './dashboard/CustomDashboard.vue';
 export { default as AppToasts } from './AppToasts.vue';
 export * from './composer/browserReferences';
 export * from './chat/tool-calls/browserReceipts';
 export * from './chat/tool-calls/browserLive';
 export { default as FilePreview } from './FilePreview.vue';
+export { default as DashboardHtmlWidget } from './dashboard/DashboardHtmlWidget.vue';
 export {
   default as FilePreviewPanel,
   type FilePreviewPanelPreview,
