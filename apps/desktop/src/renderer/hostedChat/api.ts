@@ -41,10 +41,26 @@ export interface HostedArtifact {
   delivered_at: string;
 }
 
+interface HostedAgent {
+  id: string;
+  name: string;
+  scope?: string;
+  tools?: Array<{ type: string; name?: string }>;
+}
+
+export interface HostedEnvironment {
+  id: string;
+  name: string;
+  scope?: string;
+  build_status?: string;
+  archived_at?: string;
+  config?: { type: string };
+}
+
 export interface HostedConfig {
   configured: boolean;
-  agents: Array<{ id: string; name: string }>;
-  environments: Array<{ id: string; name: string; status?: string }>;
+  agents: HostedAgent[];
+  environments: HostedEnvironment[];
   skills: Array<{ id: string; name: string; description: string; status: string }>;
   plugins: Array<{ id: string; display_name: string; description: string; status: string }>;
   capability_error: string | null;

@@ -4,6 +4,9 @@ export type SessionUrlMode = 'push' | 'replace' | 'none';
 const SESSION_PATH_PREFIX = '/sessions/';
 const HOSTED_CHAT_PATH = '/hosted-chats';
 
+export const HOSTED_CHAT_SECTIONS = ['plugins', 'inspiration', 'research'] as const;
+export type HostedChatSection = typeof HOSTED_CHAT_SECTIONS[number];
+
 export function hostedChatUrl(id?: string): string {
   return id ? `${HOSTED_CHAT_PATH}/${encodeURIComponent(id)}` : HOSTED_CHAT_PATH;
 }

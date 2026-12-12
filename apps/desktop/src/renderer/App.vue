@@ -24,7 +24,7 @@ import WorkspaceTaskProject from './components/WorkspaceTaskProject.vue';
 import WorkspaceDashboardView from './components/WorkspaceDashboardView.vue';
 import Sidebar from './components/Sidebar.vue';
 import HostedChatView from './hostedChat/HostedChatView.vue';
-import { hostedSessions, refreshHostedSessions } from './hostedChat/api';
+import { refreshHostedSessions } from './hostedChat/api';
 import { ResizeHandle } from '@moonshot-ai/app-components';
 import ConversationPane from './components/chat/ConversationPane.vue';
 import PanelTabs from './components/panel/PanelTabs.vue';
@@ -252,7 +252,17 @@ async function openTaskConversation(source: TaskSessionSource, anchor?: { turnNu
   }
 }
 const showChatPanels = computed(() => !['dashboard', 'taskCenter', 'hostedChat'].includes(client.mainView.value));
-watch(() => client.experimentalFlags.value['hosted_chat'], (enabled) => { if (enabled) void refreshHostedSessions().catch(() => undefined); }, { immediate: true });
+const hostedChatEnabled = computed(() => client.experimentalFlags.value['hosted_chat'] === true);
+const hostedChatSection = client.hostedChatSection;
+const mobileViewLabel = computed(() => {
+  if (showChatPanels.value) return '';
+  if (client.mainView.value === 'taskCenter') return t('workspace.taskCenter.title');
+  if (client.mainView.value === 'hostedChat') {
+    return hostedChatSection.value ? t(`hostedChat.sections.${hostedChatSection.value}`) : t('hostedChat.chatTab');
+  }
+  return t('workspace.market.dashboard');
+});
+watch(hostedChatEnabled, (enabled) => { if (enabled) void refreshHostedSessions().catch(() => undefined); }, { immediate: true });
 provide(OpenMarketCardKey, (workspaceId, cardId) => {
   if (!workspaces.visibleWorkspaceIds.has(workspaceId) || client.activeWorkspaceId.value !== workspaceId) {
     client.notify({ severity: 'warning', title: t('workspace.market.unavailable') });
@@ -2714,6 +2724,8 @@ function openPr(url: string): void {
         @select="handleSelectSession($event)"
         @create="runShortcutAction('newSession', 'button')"
         @open-hosted-chat="client.openHostedChat($event)"
+        @open-hosted-chat-section="client.openHostedChatSection($event)"
+        @switch-area="client.switchSidebarArea($event)"
         @open-task-center="client.openTaskCenter()"
         @open-dashboard="client.openDashboard"
         @create-in-workspace="handleCreateSessionInWorkspace($event)"
@@ -2744,7 +2756,7 @@ function openPr(url: string): void {
     <MobileTopBar
       v-else
       :workspace="showChatPanels ? visibleWorkspace : null"
-      :label="showChatPanels ? '' : t(mainView === 'taskCenter' ? 'workspace.taskCenter.title' : mainView === 'hostedChat' ? 'hostedChat.newChat' : 'workspace.market.dashboard')"
+      :label="mobileViewLabel"
       :session-title="showChatPanels ? sessionViews.activeSessionTitle : ''"
       :status="showChatPanels ? activeDisplayStatus : 'idle'"
       @open-switcher="showMobileSwitcher = true"
@@ -2792,7 +2804,10 @@ function openPr(url: string): void {
       @screenshot="handleScreenshot"
     />
 
-    <HostedChatView v-if="mainView === 'hostedChat'" :id="client.hostedChatId.value" @open="client.openHostedChat($event)" />
+    <section v-if="mainView === 'hostedChat' && hostedChatEnabled && hostedChatSection" class="hosted-chat hosted-chat-section">
+      <h1>{{ t(`hostedChat.sections.${hostedChatSection}`) }}</h1>
+    </section>
+    <HostedChatView v-else-if="mainView === 'hostedChat'" :id="client.hostedChatId.value" @open="client.openHostedChat($event)" />
 
     <!-- Session admin page (/admin/sessions): a full-pane main view switched
          with ConversationPane via v-show so the chat keeps its state. -->
@@ -3069,8 +3084,10 @@ function openPr(url: string): void {
       :groups="mobileWorkspaceGroups"
       :flat-sessions="flatSessions"
       :pinned-sessions="pinnedSessions"
-      :hosted-chat-enabled="client.experimentalFlags.value['hosted_chat'] === true"
-      :hosted-sessions="hostedSessions"
+      :hosted-chat-enabled="hostedChatEnabled"
+      :area="hostedChatEnabled && mainView === 'hostedChat' ? 'chat' : 'work'"
+      :hosted-chat-id="client.hostedChatId.value"
+      :hosted-chat-section="hostedChatSection"
       :flat-has-more="flatSessionsHasMore"
       :flat-loading-more="flatSessionsLoadingMore"
       @open-task-center="client.openTaskCenter()"
@@ -3082,6 +3099,8 @@ function openPr(url: string): void {
       @select="handleSelectSession($event)"
       @create="runShortcutAction('newSession', 'button')"
       @open-hosted-chat="client.openHostedChat($event)"
+      @open-hosted-chat-section="client.openHostedChatSection($event)"
+      @switch-area="client.switchSidebarArea($event)"
       @create-in-workspace="handleCreateSessionInWorkspace($event)"
       @add-workspace="requestWorkspaceDialog()"
       @rename="(id, title) => renameSession(id, title)"
@@ -3251,7 +3270,16 @@ function openPr(url: string): void {
 .side-handle { grid-column: 2; grid-row: 1 / -1; }
 .app:not(.mobile) > .con { grid-column: 3; grid-row: 1; }
 .app:not(.mobile) > .hosted-chat { grid-column: 3; grid-row: 1; }
-.app.mobile > .hosted-chat { grid-column: 1; grid-row: 1; }
+.app.mobile > .hosted-chat { grid-column: 1; grid-row: 2; }
+.hosted-chat-section h1 {
+  display: flex;
+  align-items: center;
+  min-height: 56px;
+  padding: var(--space-2) var(--space-5);
+  border-bottom: var(--p-hairline) solid var(--color-line);
+  font-size: var(--text-base);
+  font-weight: var(--weight-medium);
+}
 
 .right-panel-live {
   position: absolute;

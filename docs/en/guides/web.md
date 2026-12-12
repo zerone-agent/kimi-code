@@ -64,11 +64,15 @@ The web UI supports only a subset of the CLI's slash commands — see [Common sl
 
 ### Hosted Chat (experimental) {#hosted-chat}
 
-Set `KIMI_CODE_EXPERIMENTAL_HOSTED_CHAT=1` and `KIMI_HOSTED_AGENTS_API_KEY=YOUR_API_KEY` in the environment of the Kimi Code server, then restart it. The API key must have access to Kimi Hosted Agents. **New Chat** appears below **New Session** in the sidebar. Select an agent and cloud environment from the account's live lists, create a Chat, and send a message. Chat does not ask for a local working directory and does not use the regular session's model or project checks.
+Set `KIMI_CODE_EXPERIMENTAL_HOSTED_CHAT=1` and `KIMI_HOSTED_AGENTS_API_KEY=YOUR_API_KEY` in the server process environment, then restart it. The API key needs access to Kimi Hosted Agents. The sidebar shows **Work** for projects and regular sessions and **Chat** for hosted sessions and their history. **Plugins**, **Inspiration**, and **Deep Research** in Chat are currently empty pages.
 
-Chat history and messages come from the remote KHA session. The message draft and edits to text output files are saved in this browser's local storage. At creation, you can add skills and plugins visible to the KHA account to the selected agent's existing capabilities. If their catalog is unavailable, the page reports the error. You can attach a file of up to 20 MiB to an existing Chat, stop a running task remotely, and explicitly resubmit the last message after a failure. The output panel lists delivered, versioned KHA artifacts and files in the remote `output` directory: text files can be edited as a local copy and exported, PDF and images can be previewed, and other formats can be downloaded. Edits do not change the remote artifact or file.
+In **Chat**, select **New Session**, type a message, and send it to create a hosted session and start the first task. Chat uses an available default agent and a ready environment when it can select them. You can also choose the agent, execution environment, title, skills, and plugins in **Capabilities**.
 
-The selected agent supplies its configured skills, plugins, and tools. This page does not yet offer per-session capability selection, workspace document references, or a structured citation panel. Links in the agent's response appear only when the response itself contains them. Remote file availability and account permissions are determined by KHA.
+Use the plus button to add files of up to 20 MiB each. Files selected for a new Chat are attached before its first message is sent. Chat history and messages come from the remote session. Drafts and edits to text output files are saved in this browser. You can stop a running task or explicitly resubmit the last message after a failure.
+
+The output panel lists delivered, versioned KHA artifacts and files in the remote `output` directory. You can edit and export local copies of text files, preview PDFs and images, and download other formats.
+
+Hosted Chat runs in the cloud and does not need a local working directory. KHA controls remote file availability and account permissions.
 
 How the two sides compare:
 
