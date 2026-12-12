@@ -9,6 +9,7 @@ export * from './useInputHistory';
 export * from './useEscInterrupt';
 export * from './useSlashMenu';
 export * from './useMentionMenu';
+export * from './mentionItemKey';
 export * from './useSidebarLayout';
 export * from './useFilePreview';
 export * from './usePanelTabs';

@@ -10,6 +10,7 @@ import {
   typeLabel,
 } from '@moonshot-ai/app-client/lib';
 import type { KnowledgeAsset, LibraryFilter } from '@moonshot-ai/app-client/lib';
+import LibraryAssetRow from './LibraryAssetRow.vue';
 
 const PAGE_SIZE = 10;
 
@@ -215,9 +216,7 @@ function confirmDelete(): void {
   library.removeAsset(asset.id);
 }
 
-function iconFor(asset: KnowledgeAsset): string {
-  return asset.type === 'meeting' ? 'microphone' : 'file-text';
-}
+
 
 function prevGroupPage(scope: 'mine' | 'team'): void {
   if (scope === 'mine' && minePage.value > 1) minePage.value -= 1;
@@ -286,20 +285,13 @@ onMounted(() => {
                 </IconButton>
               </div>
               <template v-if="!library.state.collapsed[group.scope]">
-                <button
+                <LibraryAssetRow
                   v-for="asset in group.assets"
                   :key="asset.id"
-                  type="button"
-                  class="kb-asset-row"
-                  :class="{ active: selected?.id === asset.id }"
-                  @click="openAsset(asset.id)"
-                >
-                  <span class="kb-file-icon" :class="asset.type"><Icon :name="iconFor(asset)" /></span>
-                  <span class="kb-asset-copy">
-                    <strong :title="asset.title">{{ asset.title }}</strong>
-                    <small>{{ displayMeta(asset) }}</small>
-                  </span>
-                </button>
+                  :asset="asset"
+                  :active="selected?.id === asset.id"
+                  @select="openAsset"
+                />
                 <p v-if="!group.total" class="kb-section-empty">{{ t('library.emptyGroup') }}</p>
                 <div v-if="group.total > PAGE_SIZE" class="kb-pager">
                   <button type="button" :disabled="group.page <= 1" @click="prevGroupPage(group.scope)">{{ t('common.prevPage') }}</button>
@@ -314,20 +306,13 @@ onMounted(() => {
               <span>{{ library.state.filter === 'local' ? t('library.localHint') : t('library.recentHint') }}</span>
               <span>{{ flatTotal }}</span>
             </p>
-            <button
+            <LibraryAssetRow
               v-for="asset in flatList"
               :key="asset.id"
-              type="button"
-              class="kb-asset-row"
-              :class="{ active: selected?.id === asset.id }"
-              @click="openAsset(asset.id)"
-            >
-              <span class="kb-file-icon" :class="asset.type"><Icon :name="iconFor(asset)" /></span>
-              <span class="kb-asset-copy">
-                <strong :title="asset.title">{{ asset.title }}</strong>
-                <small>{{ displayMeta(asset) }}</small>
-              </span>
-            </button>
+              :asset="asset"
+              :active="selected?.id === asset.id"
+              @select="openAsset"
+            />
             <p v-if="!flatList.length" class="kb-section-empty">{{ t('library.emptySearch') }}</p>
             <div v-if="flatTotal > PAGE_SIZE" class="kb-pager">
               <button type="button" :disabled="flatPage <= 1" @click="prevFlatPage">{{ t('common.prevPage') }}</button>
@@ -490,14 +475,6 @@ onMounted(() => {
 .kb-section-head { display: flex; align-items: center; justify-content: space-between; margin: 0 6px 6px; }
 .kb-section-head > button { display: flex; gap: 7px; align-items: center; border: 0; background: transparent; color: var(--color-text-muted); font-size: 12px; cursor: pointer; }
 .kb-count { font-size: 10px; }
-.kb-asset-row { width: 100%; display: flex; align-items: center; gap: 10px; border: 0; border-radius: 8px; background: transparent; padding: 9px 8px; text-align: left; color: var(--color-text); cursor: pointer; }
-.kb-asset-row:hover { background: var(--color-fill-1); }
-.kb-asset-row.active { background: var(--color-fill-2, var(--color-fill-1)); }
-.kb-file-icon { display: grid; place-items: center; width: 24px; height: 27px; border-radius: 5px; background: var(--color-fill-1); flex: none; }
-.kb-file-icon :deep(svg) { width: 15px; height: 15px; }
-.kb-asset-copy { min-width: 0; }
-.kb-asset-copy strong { display: block; font-size: 12px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.kb-asset-copy small { display: block; font-size: 10px; color: var(--color-text-muted); }
 .kb-section-empty, .kb-list-label { color: var(--color-text-muted); font-size: 11px; padding: 8px; }
 .kb-list-label { display: flex; justify-content: space-between; }
 .kb-pager { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin: 10px 4px 0; font-size: 10px; color: var(--color-text-muted); }

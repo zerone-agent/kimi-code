@@ -1,10 +1,11 @@
 import { computed, getCurrentScope, nextTick, onScopeDispose, ref, watch, type Ref } from 'vue';
 import type { FileItem } from '@moonshot-ai/app-core/client';
 import type { AppSkill } from '@moonshot-ai/app-core/api';
-import { skillDirectoryName, skillIdentity, skillSourceKind, type SkillSourceKind } from '@moonshot-ai/app-core/lib';
+import { skillDirectoryName, skillSourceKind, type SkillSourceKind } from '@moonshot-ai/app-core/lib';
 import type { AttachmentEntry } from '@moonshot-ai/app-composer/features/attachment';
 import type { TextFieldLike } from '@moonshot-ai/app-composer/runtime';
 import type { SessionMentionCandidate } from '../lib/sessionReferences';
+import { mentionItemKey } from './mentionItemKey';
 
 export interface AttachmentMentionCandidate {
   entry: AttachmentEntry;
@@ -390,15 +391,6 @@ export function useMentionMenu(deps: MentionMenuDeps) {
     return { token: word.slice(trigger + 1), start: start + trigger, end: pos };
   }
 
-  function itemKey(item: MentionItem): string {
-    if (item.kind === 'browser') return `browser:${item.browser.captureId}`;
-    if (item.kind === 'attachment') return `attachment:${item.attachment.entry.attId}`;
-    if (item.kind === 'session-group') return 'session-group';
-    if (item.kind === 'session') return `session:${item.session.id}`;
-    if (item.kind === 'knowledge') return `knowledge:${item.knowledge.source}:${item.knowledge.id}`;
-    return item.kind === 'skill' ? `skill:${skillIdentity(item.skill)}` : `${item.kind}:${item.file.path}`;
-  }
-
   let userNavigated = false;
   let activeGuard = false;
   watch(
@@ -424,13 +416,13 @@ export function useMentionMenu(deps: MentionMenuDeps) {
       setActive(0);
       return;
     }
-    const idx = items.value.findIndex((item) => itemKey(item) === key);
+    const idx = items.value.findIndex((item) => mentionItemKey(item) === key);
     setActive(idx === -1 ? 0 : idx);
   }
 
   function applyFileItems(next: FileItem[], token: string): void {
     const current = items.value[active.value];
-    const key = current ? itemKey(current) : null;
+    const key = current ? mentionItemKey(current) : null;
     fileQuery.value = token.toLowerCase();
     fileItems.value = next;
     restoreActive(key);
@@ -556,7 +548,7 @@ export function useMentionMenu(deps: MentionMenuDeps) {
     sessionSearchAbort = null;
     sessionSearching.value = false;
     const current = items.value[active.value];
-    const key = current ? itemKey(current) : null;
+    const key = current ? mentionItemKey(current) : null;
     foundSessions.value = found;
     restoreActive(key);
     if (!dismissed && items.value.length > 0) open.value = true;
@@ -583,7 +575,7 @@ export function useMentionMenu(deps: MentionMenuDeps) {
     const mt = getMentionToken();
     if (!mt) return;
     const current = items.value[active.value];
-    const key = current ? itemKey(current) : null;
+    const key = current ? mentionItemKey(current) : null;
     const skillList = skills?.() ?? [];
     skillItems.value = mt.token.length > 0 ? rankSkills(skillList, mt.token) : [];
     restoreActive(key);
@@ -603,7 +595,7 @@ export function useMentionMenu(deps: MentionMenuDeps) {
       const mt = getMentionToken();
       if (!mt) return;
       const current = items.value[active.value];
-      const key = current ? itemKey(current) : null;
+      const key = current ? mentionItemKey(current) : null;
       query.value = mt.token;
       restoreActive(key);
       open.value = sessionMenuOpen.value || items.value.length > 0 || loading.value;

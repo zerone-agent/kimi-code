@@ -3,14 +3,15 @@ import { computed, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { attachmentKindIconSvg } from '@moonshot-ai/app-composer/features/attachment';
 import { fileMentionIconSvg, mentionIconSvg, mentionMatchSpans, type MentionMatchSpan } from '@moonshot-ai/app-composer/features/mention';
-import type { MentionItem } from '@moonshot-ai/app-client/composables';
+import { mentionItemKey, type MentionItem } from '@moonshot-ai/app-client/composables';
 import { iconSvg } from '@moonshot-ai/app-ui/icons';
 import type { FileItem } from '@moonshot-ai/app-core/client/types';
-import { formatSkillSourceLabel, skillIdentity, skillSourceKind } from '@moonshot-ai/app-core/lib';
+import { formatSkillSourceLabel, skillSourceKind } from '@moonshot-ai/app-core/lib';
 import AuthMedia from '../chat/AuthMedia.vue';
 import VideoRailPreview from '../chat/VideoRailPreview.vue';
 import ComposerMenuHints from './ComposerMenuHints.vue';
 import ComposerMenuSectionLabel from './ComposerMenuSectionLabel.vue';
+import MentionHighlight from './MentionHighlight.vue';
 import { useComposerMenuScroll } from './menuScroll';
 
 export type { FileItem };
@@ -32,14 +33,7 @@ const emit = defineEmits<{
 
 const { t } = useI18n();
 
-function rowKey(item: MentionItem): string {
-  if (item.kind === 'browser') return `browser:${item.browser.captureId}`;
-  if (item.kind === 'attachment') return `attachment:${item.attachment.entry.attId}`;
-  if (item.kind === 'session-group') return 'session-group';
-  if (item.kind === 'session') return `session:${item.session.id}`;
-  if (item.kind === 'knowledge') return `knowledge:${item.knowledge.source}:${item.knowledge.id}`;
-  return item.kind === 'skill' ? `skill:${skillIdentity(item.skill)}` : item.file.path;
-}
+
 
 function rowSection(item: MentionItem): 'media' | 'file' | 'skill' | 'browser' | 'session' | 'knowledge' {
   if (item.kind === 'browser') return 'browser';
@@ -175,7 +169,7 @@ defineExpose({ el: menuEl });
       :style="{ maskImage, maxHeight: scrollMaxHeight }"
       @scroll="onScroll"
     >
-      <template v-for="(row, i) in props.items" :key="rowKey(row)">
+      <template v-for="(row, i) in props.items" :key="mentionItemKey(row)">
         <ComposerMenuSectionLabel v-if="startsSection(i) && sectionLabel(row) !== ''" class="mention-section-label" :after-section="i > 0">
           {{ sectionLabel(row) }}
         </ComposerMenuSectionLabel>
@@ -228,12 +222,12 @@ defineExpose({ el: menuEl });
               <!-- eslint-disable-next-line vue/no-v-html -->
               <span v-else class="mention-icon mention-attachment-icon" v-html="rowIcon(row)" />
             </span>
-            <span class="mention-name"><template v-for="(span, k) in attachmentLabelSpans(row)" :key="k"><span v-if="span.hit" class="mention-hit">{{ span.text }}</span><template v-else>{{ span.text }}</template></template></span>
-            <span v-if="row.attachment.entry.name !== row.attachment.label" class="mention-meta"><template v-for="(span, k) in attachmentNameSpans(row)" :key="k"><span v-if="span.hit" class="mention-hit">{{ span.text }}</span><template v-else>{{ span.text }}</template></template></span>
+            <span class="mention-name"><MentionHighlight :spans="attachmentLabelSpans(row)" /></span>
+            <span v-if="row.attachment.entry.name !== row.attachment.label" class="mention-meta"><MentionHighlight :spans="attachmentNameSpans(row)" /></span>
           </template>
           <template v-else-if="row.kind === 'skill'">
             <span class="mention-icon" v-html="rowIcon(row)" aria-hidden="true" />
-            <span class="mention-name"><template v-for="(span, k) in skillSpans(row)" :key="k"><span v-if="span.hit" class="mention-hit">{{ span.text }}</span><template v-else>{{ span.text }}</template></template></span>
+            <span class="mention-name"><MentionHighlight :spans="skillSpans(row)" /></span>
             <span class="mention-meta">{{ row.skill.description }}</span>
             <span v-if="skillWorkspaceLabel(row)" class="mention-dir">{{ skillWorkspaceLabel(row) }}</span>
           </template>
@@ -244,7 +238,7 @@ defineExpose({ el: menuEl });
           </template>
           <template v-else-if="row.kind === 'session'">
             <span class="mention-icon" v-html="rowIcon(row)" aria-hidden="true" />
-            <span class="mention-name mention-session-title"><template v-for="(span, k) in sessionSpans(row)" :key="k"><span v-if="span.hit" class="mention-hit">{{ span.text }}</span><template v-else>{{ span.text }}</template></template></span>
+            <span class="mention-name mention-session-title"><MentionHighlight :spans="sessionSpans(row)" /></span>
             <span v-if="sessionMeta(row)" class="mention-dir">{{ sessionMeta(row) }}</span>
           </template>
           <template v-else-if="row.kind === 'knowledge'">
@@ -254,8 +248,8 @@ defineExpose({ el: menuEl });
           </template>
           <template v-else>
             <span class="mention-icon" v-html="rowIcon(row)" aria-hidden="true" />
-            <span class="mention-name"><template v-for="(span, k) in nameSpans(row.file)" :key="k"><span v-if="span.hit" class="mention-hit">{{ span.text }}</span><template v-else>{{ span.text }}</template></template></span>
-            <span v-if="rowDir(row.file.path)" class="mention-meta"><template v-for="(span, k) in dirSpans(row.file)" :key="k"><span v-if="span.hit" class="mention-hit">{{ span.text }}</span><template v-else>{{ span.text }}</template></template></span>
+            <span class="mention-name"><MentionHighlight :spans="nameSpans(row.file)" /></span>
+            <span v-if="rowDir(row.file.path)" class="mention-meta"><MentionHighlight :spans="dirSpans(row.file)" /></span>
           </template>
         </div>
       </template>
@@ -475,7 +469,7 @@ defineExpose({ el: menuEl });
   flex-shrink: 0;
 }
 
-.mention-name .mention-hit {
+.mention-name :deep(.mention-hit) {
   color: var(--color-text-strong);
   font-weight: var(--weight-semibold);
 }
@@ -492,7 +486,7 @@ defineExpose({ el: menuEl });
   margin-left: auto;
 }
 
-.mention-meta .mention-hit {
+.mention-meta :deep(.mention-hit) {
   color: var(--color-text);
 }
 
