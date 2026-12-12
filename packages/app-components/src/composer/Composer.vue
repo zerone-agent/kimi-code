@@ -161,6 +161,8 @@ import { clampModelMenuMaxHeight } from './modelMenuLayout';
 
 const props = defineProps<{
   variant?: 'full' | 'side-chat';
+  workbenchSkillPicker?: boolean;
+  workbenchSkillRole?: 'research' | 'advisor';
   workingOverride?: boolean;
   interruptArmed?: boolean;
   hideContext?: boolean;
@@ -219,6 +221,41 @@ const models = client.models;
 const recentIds = client.recentModelIds;
 const skills = client.skills;
 const skillsLoaded = client.skillsLoaded;
+const workbenchSkillOpen = ref(false);
+const workbenchSkillSearch = ref('');
+const filteredWorkbenchSkills = computed(() => {
+  const query = workbenchSkillSearch.value.trim().toLocaleLowerCase();
+  return skills.value.filter((skill) => !query || `${skill.name} ${skill.description}`.toLocaleLowerCase().includes(query));
+});
+const commonSkillNames: Record<'research' | 'advisor', string[]> = {
+  research: ['准备晨会简报', '每日行业情报', '研究报告检查'],
+  advisor: ['准备客户回访', '解释账户变化', '整理今日待办'],
+};
+const commonWorkbenchSkills = computed(() => {
+  const names = props.workbenchSkillRole ? commonSkillNames[props.workbenchSkillRole] : [];
+  return filteredWorkbenchSkills.value.filter((skill) => names.includes(skill.name));
+});
+const otherWorkbenchSkills = computed(() => {
+  const names = props.workbenchSkillRole ? commonSkillNames[props.workbenchSkillRole] : [];
+  return filteredWorkbenchSkills.value.filter((skill) => !names.includes(skill.name));
+});
+function isWorkbenchSkillSelected(skill: { name: string; path: string }): boolean {
+  void text.value;
+  return editor?.getSkillMentions().some((item) => item.name === skill.name && item.path === skill.path) ?? false;
+}
+function removeWorkbenchSkill(skill: { name: string; path: string }): void {
+  editor?.removeSkillMention(skill.name, skill.path);
+}
+function chooseWorkbenchSkill(skill: { name: string; path: string }): void {
+  if (!editor) return;
+  if (!editor.getSkillMentions().some((item) => item.name === skill.name && item.path === skill.path)) {
+    editor.insertMention({ kind: 'skill', name: skill.name, path: skill.path }, { start: 0, end: 0 });
+  }
+  workbenchSkillOpen.value = false;
+  workbenchSkillSearch.value = '';
+  editor.focus({ preventScroll: true });
+}
+
 const gateVerdict = client.chatGateVerdict;
 
 const isMobile = useIsMobile();
@@ -2385,6 +2422,7 @@ const modelMenuStyle = computed<Record<string, string>>(() => {
 
 const anyPopupOpen = computed(
   () =>
+    workbenchSkillOpen.value ||
     dropdownOpen.value ||
     permDropdownOpen.value ||
     ctxCardOpen.value ||
@@ -2394,6 +2432,7 @@ const anyPopupOpen = computed(
 );
 
 function closeOverlays(): void {
+  workbenchSkillOpen.value = false;
   closeSlashMenu();
   closeMentionMenu();
   closeAddMenu();
@@ -3505,6 +3544,29 @@ watch(() => client.activeSessionId.value, () => { closeDropdown(); closePermDrop
         @reorder="reorderMediaAttachment"
       />
       <div class="cin-wrap">
+        <section v-if="workbenchSkillPicker && workbenchSkillOpen" class="workbench-skill-menu" aria-label="选择技能" @keydown.esc.stop="workbenchSkillOpen = false">
+          <div class="workbench-skill-heading"><strong>选择技能</strong><button type="button" aria-label="关闭技能选择" @click="workbenchSkillOpen = false">×</button></div>
+          <input v-model="workbenchSkillSearch" aria-label="搜索可用技能" placeholder="搜索当前会话可用技能" />
+          <p v-if="!skillsLoaded">正在加载技能…</p>
+          <p v-else-if="filteredWorkbenchSkills.length === 0">没有匹配的可用技能</p>
+          <div v-else class="workbench-skill-list">
+            <section aria-label="本岗位常用技能">
+              <strong>本岗位常用技能</strong>
+              <p v-if="commonWorkbenchSkills.length === 0">暂无匹配的岗位常用技能</p>
+              <div v-for="skill in commonWorkbenchSkills" :key="skill.path" class="workbench-skill-row">
+                <button type="button" @click="chooseWorkbenchSkill(skill)"><strong>{{ skill.name }}</strong><span>{{ skill.description }}</span></button>
+                <button v-if="isWorkbenchSkillSelected(skill)" type="button" class="workbench-skill-remove" :aria-label="`移除技能 ${skill.name}`" @click="removeWorkbenchSkill(skill)">移除</button>
+              </div>
+            </section>
+            <section aria-label="其他可用技能">
+              <strong>其他可用技能</strong>
+              <div v-for="skill in otherWorkbenchSkills" :key="skill.path" class="workbench-skill-row">
+                <button type="button" @click="chooseWorkbenchSkill(skill)"><strong>{{ skill.name }}</strong><span>{{ skill.description }}</span></button>
+                <button v-if="isWorkbenchSkillSelected(skill)" type="button" class="workbench-skill-remove" :aria-label="`移除技能 ${skill.name}`" @click="removeWorkbenchSkill(skill)">移除</button>
+              </div>
+            </section>
+          </div>
+        </section>
         <SlashMenu
           v-if="slashOpen && !isMobile"
           ref="slashMenuRef"
@@ -3598,6 +3660,7 @@ watch(() => client.activeSessionId.value, () => { closeDropdown(); closePermDrop
         </div>
 
         <div class="toolbar-left">
+          <button v-if="workbenchSkillPicker" type="button" class="workbench-skill-trigger" :aria-expanded="workbenchSkillOpen" @click.stop="workbenchSkillOpen = !workbenchSkillOpen">选技能</button>
           <IconButton
             v-if="isSideChat && hasUpload"
             class="composer-attach"
@@ -4712,6 +4775,17 @@ watch(() => client.activeSessionId.value, () => { closeDropdown(); closePermDrop
   gap: var(--space-1);
   min-width: 0;
 }
+ .workbench-skill-trigger { border: 1px solid var(--color-border, #ccc); border-radius: 6px; padding: 4px 8px; background: transparent; color: inherit; white-space: nowrap; cursor: pointer; }
+.workbench-skill-menu { position: absolute; bottom: 100%; left: 0; z-index: 20; width: min(360px, 90%); padding: 12px; border: 1px solid var(--color-border, #ccc); border-radius: 10px; background: var(--color-background, #fff); color: var(--color-text, #222); box-shadow: 0 8px 24px #0003; }
+.workbench-skill-heading { display: flex; justify-content: space-between; align-items: center; }
+.workbench-skill-heading button { border: 0; background: transparent; color: inherit; font-size: 20px; cursor: pointer; }
+.workbench-skill-menu input { box-sizing: border-box; width: 100%; margin: 8px 0; padding: 7px; background: transparent; color: inherit; border: 1px solid var(--color-border, #ccc); border-radius: 6px; }
+.workbench-skill-list { max-height: 240px; overflow-y: auto; }
+.workbench-skill-row { display: flex; align-items: center; }
+.workbench-skill-list .workbench-skill-remove { width: auto; flex: none; }
+.workbench-skill-list button { display: flex; flex-direction: column; text-align: left; width: 100%; padding: 8px; border: 0; background: transparent; color: inherit; cursor: pointer; }
+.workbench-skill-list button:hover { background: #8882; }
+.workbench-skill-list span { font-size: 12px; opacity: .75; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .toolbar-left { flex: none; overflow: hidden; }
 .toolbar-right {
   flex: 1 1 auto;

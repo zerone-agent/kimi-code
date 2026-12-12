@@ -243,6 +243,34 @@ async function boot(
 }
 
 describe('conversation events in the client', () => {
+  it('keeps a failed workbench skill request paused until the user retries with its file and skill', async () => {
+    const h = await boot();
+    const saved = new Map<string, string>();
+    vi.stubGlobal('localStorage', {
+      getItem: (key: string) => saved.get(key) ?? null,
+      setItem: (key: string, value: string) => saved.set(key, value),
+      removeItem: (key: string) => saved.delete(key),
+    });
+    try {
+      const { promptStore } = await import('../src/stores/prompt');
+      const prompt = h.client.createPromptEnvelope({
+        text: '/demo-retry-check 原问题',
+        attachments: [{ kind: 'file', fileId: 'file-retry', sessionId: 's1', name: 'demo.txt' }],
+        skills: [{ name: 'demo-retry-check', path: '/skill/SKILL.md', args: '原问题' }],
+      });
+      expect(promptStore().retainFailedWorkbenchPrompt('s1', prompt)).toBe(true);
+      expect(h.submitPrompt).not.toHaveBeenCalled();
+      expect(h.client.resumeWorkbenchQueue('s1')).toBe(true);
+      await vi.waitFor(() => expect(h.submitPrompt).toHaveBeenCalledTimes(1));
+      const sent = h.submitPrompt.mock.calls[0]![1];
+      expect(sent.skills).toEqual([{ name: 'demo-retry-check', path: '/skill/SKILL.md', args: '原问题' }]);
+      expect(sent.content).toEqual(expect.arrayContaining([expect.objectContaining({ type: 'file', fileId: 'file-retry' })]));
+      expect(sent.content).toEqual(expect.arrayContaining([expect.objectContaining({ type: 'text', text: '/demo-retry-check 原问题' })]));
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('opens a live MCP wait only for the foreground client that sent the prompt, never for a snapshot or a greeting alone', async () => {
     const h = await boot();
     const openExternal = vi.fn(async () => {});
@@ -481,6 +509,36 @@ describe('conversation events in the client', () => {
     await h.client.selectSession('s1');
     await h.client.selectSession('s2');
     await vi.waitFor(() => expect(h.warningsStore().warnings).toContainEqual(told));
+  });
+
+  it('keeps a workbench queue paused after an interrupted turn until explicitly resumed', async () => {
+    const h = await boot();
+    h.agentStatus('s1', 'idle');
+    await h.client.sendPrompt(h.client.createPromptEnvelope({ text: 'first' }));
+    h.startTurn('s1', 0, h.sentPromptId(0), 'first');
+    await h.client.sendPrompt(h.client.createPromptEnvelope({ text: 'next' }), undefined, { forceQueue: true });
+    expect(h.client.queued.value.map((entry) => entry.text)).toEqual(['next']);
+    h.client.pauseWorkbenchQueue('s1');
+    h.endTurn('s1', 0, 'interrupted');
+    await Promise.resolve();
+    expect(h.submitPrompt).toHaveBeenCalledTimes(1);
+    expect(h.client.queued.value.map((entry) => entry.text)).toEqual(['next']);
+    h.client.resumeWorkbenchQueue('s1');
+    await vi.waitFor(() => expect(h.submitPrompt).toHaveBeenCalledTimes(2));
+    expect(h.submitPrompt.mock.calls[1]![1].content).toEqual([{ type: 'text', text: 'next' }]);
+  });
+
+  it('pausing one workbench session leaves another session queue unchanged', async () => {
+    const h = await boot({ sessionIds: ['s1', 's2'] });
+    h.client.pauseWorkbenchQueue('s1');
+    await h.client.selectSession('s2');
+    await h.client.sendPrompt(h.client.createPromptEnvelope({ text: 'first in s2' }));
+    h.startTurn('s2', 0, h.sentPromptId(0), 'first in s2');
+    await h.client.sendPrompt(h.client.createPromptEnvelope({ text: 'next in s2' }), undefined, { forceQueue: true });
+    h.endTurn('s2', 0, 'completed');
+    await vi.waitFor(() => expect(h.submitPrompt).toHaveBeenCalledTimes(2));
+    expect(h.submitPrompt.mock.calls[1]![0]).toBe('s2');
+    expect(h.submitPrompt.mock.calls[1]![1].content).toEqual([{ type: 'text', text: 'next in s2' }]);
   });
 
   it('holds a message queued while the echoed turn starts until the conversation shows the turn ended', async () => {

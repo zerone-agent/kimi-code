@@ -720,6 +720,18 @@ export function createComposerEditor(host: HTMLElement, options: ComposerEditorO
       return collectSkillMentions(view.state.doc);
     },
 
+    removeSkillMention(name: string, path?: string): void {
+      const matches: number[] = [];
+      view.state.doc.descendants((node, pos) => {
+        if (node.type === composerSchema.nodes.mention && node.attrs.kind === 'skill' && node.attrs.name === name && (path === undefined || node.attrs.path === path)) matches.push(pos);
+      });
+      if (!matches.length) return;
+      const transaction = view.state.tr;
+      for (const pos of matches.toReversed()) transaction.delete(pos, pos + 1);
+      view.dispatch(transaction.scrollIntoView());
+      view.focus();
+    },
+
     insertAttachment(attrs: AttachmentAttrs, target?: number | { start: number; end: number }): void {
       api.insertAttachments([{
         attrs,

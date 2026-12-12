@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, useSlots, watch } from 'vue';
+import { computed, nextTick, onMounted, onUnmounted, ref, useSlots, watch } from 'vue';
 import quotes from './quotes.json';
+import { createRealReplyDraft, materialProvenanceLabel, materialVersionLabel, type RealReplyCandidate } from './real-session';
 import {
   activeDesk,
   activeSession,
@@ -18,7 +19,8 @@ import {
   type Tab,
 } from './state';
 
-const emit = defineEmits<{ taskPrompt: [prompt: string]; selectMaterial: [material: Material] }>();
+const props = withDefaults(defineProps<{ realReplies?: RealReplyCandidate[]; queuePaused?: boolean; queueStorageFailed?: boolean; reportError?: string }>(), { realReplies: () => [], queuePaused: false, queueStorageFailed: false, reportError: '' });
+const emit = defineEmits<{ taskPrompt: [prompt: string]; selectMaterial: [material: Material]; resumeQueue: [] }>();
 const slots = useSlots();
 const desk = computed(activeDesk);
 const session = computed(activeSession);
@@ -49,6 +51,17 @@ const linkedAnnouncement = ref<Material | null>(null);
 const sourceDetail = ref<Material | null>(null);
 const returnTo = ref<Tab>('industry');
 const panelHidden = ref(false);
+let lastViewportWidth = window.innerWidth;
+function protectConversationOnResize(): void {
+  const width = window.innerWidth;
+  if (width < 1050 && width < lastViewportWidth) panelHidden.value = true;
+  lastViewportWidth = width;
+}
+onMounted(() => {
+  if (slots.conversation && window.innerWidth < 1050) panelHidden.value = true;
+  window.addEventListener('resize', protectConversationOnResize);
+});
+onUnmounted(() => window.removeEventListener('resize', protectConversationOnResize));
 const showClients = ref(false);
 const artifactSearch = ref('');
 const editor = ref<HTMLTextAreaElement | null>(null);
@@ -190,6 +203,7 @@ const customers = [
 const announcements: Material[] = [
   {
     id: 'announcement-1',
+    provenance: 'demo',
     name: '宁德时代关于签订重大合同的公告',
     version: 'v1 · 2026-12-10',
     kind: '公告',
@@ -199,6 +213,7 @@ const announcements: Material[] = [
   },
   {
     id: 'announcement-2',
+    provenance: 'demo',
     name: '贵州茅台经营情况公告',
     version: 'v1 · 2026-12-10',
     kind: '公告',
@@ -207,6 +222,7 @@ const announcements: Material[] = [
   },
   {
     id: 'report',
+    provenance: 'demo',
     name: '新能源行业研究报告样稿',
     version: 'v1',
     kind: '文件',
@@ -214,6 +230,7 @@ const announcements: Material[] = [
   },
   {
     id: 'meeting',
+    provenance: 'demo',
     name: '行业晨会纪要',
     version: 'v1',
     kind: '纪要',
@@ -221,9 +238,9 @@ const announcements: Material[] = [
   },
 ];
 const companyDetails = [
-  ['比亚迪', '经营数据更新', '利润变化'],
+  ['比亚迪', '经营数据更新', '利润变化', '本地构造的虚构样例：样例季度营业收入由 100.00 亿元增加至 110.00 亿元，增幅为 10.00%。该数据不代表公司实际披露。'],
   ['宁德时代', '重大合同公告', '重大合同'],
-  ['亿纬锂能', '产线扩建公告', '扩建计划'],
+  ['亿纬锂能', '产线扩建公告', '扩建计划', '本地构造的虚构样例：拟增加年产能 10 GWh，计划于 2028 年底投产，时间和产能均待核实。该数据不代表公司实际披露。'],
   ['国轩高科', '例行事项记录', '已核对样例'],
   ['欣旺达', '例行事项记录', '已核对样例'],
   ['赣锋锂业', '例行事项记录', '已核对样例'],
@@ -232,16 +249,17 @@ const companyDetails = [
   ['恩捷股份', '例行事项记录', '已核对样例'],
   ['星源材质', '例行事项记录', '已核对样例'],
 ];
-const industryItems: Material[] = companyDetails.map(([name = '', title = '', status = '']) => {
+const industryItems: Material[] = companyDetails.map(([name = '', title = '', status = '', sample = '']) => {
   const known = announcements.find((item) => item.security === name);
   return (
     known ?? {
       id: `industry-${name}`,
+      provenance: 'demo',
       name: `${name} ${title}`,
       version: `v1 · 2026-12-10 · ${status}`,
       kind: '公告',
       security: name,
-      content: `${name}的${title}。本条为演示资料，供页面操作使用。`,
+      content: sample || `${name}的${title}。本条为本地构造的虚构演示资料，供页面操作使用。`,
     }
   );
 });
@@ -432,6 +450,7 @@ function selectMarket(): void {
   if (!record) return;
   addMaterial({
     id: `market-${stock.value.code}-${record.date}`,
+    provenance: 'demo',
     name: `${stock.value.name} ${record.date}`,
     version: '示例行情 · 不复权',
     kind: '行情',
@@ -832,6 +851,11 @@ function openDraft(id: string | undefined): void {
   else delete current.draftBase;
   setTab('artifacts');
 }
+function importRealReply(reply: RealReplyCandidate): void {
+  if (!session.value) return;
+  const draft = createRealReplyDraft(session.value, reply);
+  if (draft) openDraft(draft.id);
+}
 function saveDraft(asNew = false): void {
   if (!desk.value || !session.value?.draft) return;
   const current = session.value;
@@ -853,6 +877,7 @@ function saveDraft(asNew = false): void {
       selectedDraft.value?.name ?? (desk.value.role === 'advisor' ? '客户回访草稿' : '晨会简报'),
     version: `v${revision} · ${new Date().toLocaleString()}`,
     kind: '稿件',
+    ...(selectedDraft.value?.sourceKind === 'model' ? { provenance: 'model' as const } : {}),
     content: current.draft,
     ...(selectedDraft.value?.sources
       ? { sources: selectedDraft.value.sources.map((item) => ({ ...item })) }
@@ -881,6 +906,7 @@ function editShared(item: Material): void {
     name: item.name,
     content: item.content,
     created: Date.now(),
+    ...(item.provenance === 'model' ? { sourceKind: 'model' as const } : {}),
     draftOrigin: item.artifactId ?? item.id,
     draftBase: item.revision ?? 1,
     ...(item.sources ? { sources: item.sources.map((source) => ({ ...source })) } : {}),
@@ -967,7 +993,8 @@ function usePastedReport(): void {
   addMaterial({
     id: makeId(),
     name: '粘贴的报告正文',
-    version: '本会话 · 演示',
+    version: '本会话',
+    provenance: 'user',
     kind: '文件',
     content: reportText.value,
     ...(session.value?.customer ? { customer: session.value.customer } : {}),
@@ -985,6 +1012,7 @@ function saveAttachment(name: string): void {
     id: `attachment-${session.value.id}-${name}`,
     name,
     version: '本地附件 · 演示',
+    provenance: 'demo',
     kind: '文件',
     content: '仅演示附件名称；文件内容将在后续接入。',
     ...(session.value.customer ? { customer: session.value.customer } : {}),
@@ -1019,6 +1047,7 @@ function quoteDraft(): void {
     id: makeId(),
     name: selectedDraft.value?.name ?? '当前会话草稿',
     version: start === end ? '全文' : '所选段落',
+    ...(selectedDraft.value?.sourceKind === 'model' ? { provenance: 'model' as const } : {}),
     kind: '稿件',
     content: quote,
     localDraft: true,
@@ -1109,6 +1138,12 @@ function visibleShared(item: Material): boolean {
               </button>
             </div>
           </header>
+          <p v-if="props.queuePaused" class="real-chat-note" role="status">
+            队列已暂停，等待继续。
+            <button type="button" class="link" @click="emit('resumeQueue')">继续队列</button>
+          </p>
+          <p v-if="props.queueStorageFailed" class="real-chat-note" role="alert">队列未能保存到浏览器；刷新或关闭页面可能丢失等待项。</p>
+          <p v-if="props.reportError" class="real-chat-note" role="alert">{{ props.reportError }}</p>
           <p class="real-chat-note">右栏行情和公告为演示资料，明确选择后会带入输入框。</p>
           <div class="native-conversation"><slot name="conversation" /></div>
         </template>
@@ -1438,7 +1473,7 @@ function visibleShared(item: Material): boolean {
             </button>
             <div class="detail">
               <span class="meta"
-                >{{ sourceDetail.kind }} · 演示资料 · {{ sourceDetail.version }}</span
+                >{{ sourceDetail.kind }} · {{ materialProvenanceLabel(sourceDetail) }} · {{ materialVersionLabel(sourceDetail) }}</span
               >
               <h2>{{ sourceDetail.name }}</h2>
               <p>{{ sourceDetail.content }}</p>
@@ -1726,7 +1761,7 @@ function visibleShared(item: Material): boolean {
             >
               <span
                 ><b>{{ item.name }}</b
-                ><small>{{ item.version }} · {{ item.kind }}</small></span
+                ><small>{{ materialVersionLabel(item) }} · {{ item.kind }} · {{ materialProvenanceLabel(item) }}</small></span
               ><em>查看 ↗</em>
             </button></template
           >
@@ -1737,7 +1772,7 @@ function visibleShared(item: Material): boolean {
             </div>
             <div v-for="item in session.materials" :key="item.id" class="info-card">
               <b>{{ item.name }}</b>
-              <p class="meta">{{ item.version }}</p>
+              <p class="meta">{{ materialVersionLabel(item) }} · {{ materialProvenanceLabel(item) }}</p>
               <button class="link" type="button" @click="showSource(item, 'evidence')">
                 查看原始记录 ↗</button
               ><button
@@ -1752,7 +1787,13 @@ function visibleShared(item: Material): boolean {
             </div></template
           >
           <template v-else
-            ><div class="section-title"><strong>产物</strong><span>演示稿件</span></div>
+            ><div class="section-title"><strong>产物</strong><span>本会话与工作台</span></div>
+            <template v-if="slots.conversation && props.realReplies.length">
+              <div class="artifact-heading">选择已完成的回复作为草稿</div>
+              <button v-for="reply in props.realReplies" :key="reply.turnId" class="list-card" type="button" @click="importRealReply(reply)">
+                <span><b>{{ reply.text.slice(0, 80) }}</b><small>模型回复 · 点击创建或打开草稿</small></span>
+              </button>
+            </template>
             <input
               v-model="artifactSearch"
               class="search"
@@ -1770,7 +1811,7 @@ function visibleShared(item: Material): boolean {
               <span>
                 <b>{{ draft.name }}</b>
                 <small>
-                  演示草稿 · {{ new Date(draft.created).toLocaleString() }}
+                  {{ draft.sourceKind === 'model' ? '模型生成' : '演示草稿' }} · {{ new Date(draft.created).toLocaleString() }}
                   <template v-if="draft.draftBase">· 基于第 {{ draft.draftBase }} 版</template>
                 </small>
               </span>
@@ -1779,7 +1820,7 @@ function visibleShared(item: Material): boolean {
             <template v-if="canShowArtifact"
               ><div class="doc-toolbar">
                 <span
-                  >未共享 · 演示
+                  >{{ selectedDraft?.sourceKind === 'model' ? '未共享 · 模型生成' : '未共享 · 演示' }}
                   <template v-if="session.draftBase"
                     >· 基于第 {{ session.draftBase }} 版</template
                   ></span
@@ -1807,7 +1848,7 @@ function visibleShared(item: Material): boolean {
               >
                 撤销采用</button
               ><button
-                v-if="selectedDraft?.originMessageId"
+                v-if="selectedDraft?.originMessageId && selectedDraft.sourceKind !== 'model'"
                 class="link"
                 type="button"
                 @click="viewOrigin(selectedDraft.originSessionId, selectedDraft.originMessageId)"
@@ -1826,8 +1867,8 @@ function visibleShared(item: Material): boolean {
                   查看出处：{{ source.name }} · {{ source.version }} ↗
                 </button>
               </div>
-              <p v-else class="demo-note">本稿没有记录演示出处。</p>
-              <p class="demo-note">演示稿件。导出 Word 将在后续接入。</p></template
+              <p v-else class="demo-note">{{ selectedDraft?.sourceKind === 'model' ? '出处待核实：尚未识别实际引用的资料。' : '本稿没有记录演示出处。' }}</p>
+              <p class="demo-note">{{ selectedDraft?.sourceKind === 'model' ? '模型生成内容需人工核对。' : '演示稿件。' }}导出 Word 将在后续接入。</p></template
             >
             <div v-else class="empty">
               {{
@@ -1927,7 +1968,7 @@ function visibleShared(item: Material): boolean {
           </footer></template
         ><template v-else-if="modal === 'materials'"
           ><h2>选择资料</h2>
-          <p>演示资料 · 选择后用于当前会话</p>
+          <p>选择后用于当前会话；资料来源以条目标签为准。</p>
           <button class="link" type="button" @click="modal = 'paste-report'">粘贴报告正文</button
           ><input v-model="search" class="search" placeholder="搜索资料" />
           <div class="modal-list">
@@ -1939,7 +1980,7 @@ function visibleShared(item: Material): boolean {
                   modal = null;
                 "
               >
-                {{ item.name }}<small>{{ item.kind }} · {{ item.version }} · 示例</small></button
+                {{ item.name }}<small>{{ item.kind }} · {{ materialVersionLabel(item) }} · {{ materialProvenanceLabel(item) }}</small></button
               ><button
                 type="button"
                 @click="
@@ -1956,7 +1997,7 @@ function visibleShared(item: Material): boolean {
           </footer></template
         ><template v-else-if="modal === 'paste-report'"
           ><h2>粘贴报告正文</h2>
-          <p>粘贴的内容保留在当前浏览器的演示会话。</p>
+          <p>粘贴的内容由用户提供，发送前可调整；请自行核对来源。</p>
           <textarea
             v-model="reportText"
             class="editor"

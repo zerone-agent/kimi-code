@@ -30,6 +30,8 @@ import { useAppDialogs } from '@moonshot-ai/app-client/composables';
 
 const props = defineProps<{
   inactive?: boolean;
+  workbenchSkillPicker?: boolean;
+  workbenchSkillRole?: 'research' | 'advisor';
   draftScopeKey?: string;
   interruptArmed?: boolean;
   sessionPlans?: Record<string, SessionPlan>;
@@ -701,6 +703,8 @@ defineExpose({ loadForEdit, prependTaskPrompt, insertQuote, insertScreenshotAnno
       />
       <Composer
         :draft-scope-key="draftScopeKey"
+        :workbench-skill-picker="props.workbenchSkillPicker"
+        :workbench-skill-role="props.workbenchSkillRole"
         :style="composerHidden ? { display: 'none' } : undefined"
         :status-note="props.statusNote"
         :session-submit-blocked-reason="props.sessionSubmitBlockedReason"

@@ -13,6 +13,7 @@ import {
 import { logWarn } from '@moonshot-ai/app-core/lib';
 import {
   openTabAttention,
+  sessionDisplayStatus,
   canDropWorkspaceFolders,
   extractDroppedFolderPaths,
   looksLikeFolderDrag,
@@ -106,6 +107,22 @@ const sessions = computed(() => sessionViews.sessionsForView);
 const pinnedSessions = computed(() => sessionViews.pinnedSessions);
 const pendingBySession = computed(() => sessionViews.pendingBySession);
 const unreadBySession = computed(() => sessionViews.unreadBySession);
+const workbenchRealStatuses = computed(() => {
+  const rows = new Map(sessions.value.map((session) => [session.id, session]));
+  const ids = new Set([...rows.keys(), ...Object.keys(pendingBySession.value), ...Object.keys(unreadBySession.value)]);
+  return Object.fromEntries([...ids].map((id) => {
+    const session = rows.get(id);
+    const pending = pendingBySession.value[id];
+    return [id, sessionDisplayStatus({
+      busy: session?.busy ?? false,
+      unread: unreadBySession.value[id] ?? false,
+      questionCount: pending?.questions ?? 0,
+      approvalCount: pending?.approvals ?? 0,
+      pendingInteraction: session?.pendingInteraction,
+      lastTurnReason: session?.lastTurnReason,
+    })];
+  }));
+});
 const activeWorkspaceId = computed(() => ['dashboard', 'taskCenter'].includes(client.mainView.value) ? null : workspaces.activeWorkspaceId);
 const activeId = computed(() => ['dashboard', 'taskCenter'].includes(client.mainView.value) ? '' : sessionStore.activeSessionId ?? '');
 const flatSessions = client.flatSessions;
@@ -447,7 +464,7 @@ function onLogoClick(): void {
         />
       </div>
 
-      <WorkbenchNav v-if="!desktopBridge" />
+      <WorkbenchNav v-if="!desktopBridge" :real-statuses="workbenchRealStatuses" />
 
       <SessionListPanel
         ref="panelRef"

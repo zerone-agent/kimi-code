@@ -1,10 +1,22 @@
-import { computed, reactive, ref } from 'vue';
+import { computed, reactive, ref, watch } from 'vue';
+import { parseComposerSnapshot } from '@moonshot-ai/app-composer/model';
 import { defineStore } from 'pinia';
 import type { AppMessage } from '@moonshot-ai/app-core/api';
 import type { PromptEnvelope, QueuedPrompt } from '../client/types';
 import { clientPinia } from './pinia';
 
 const steerChainBySession = new Map<string, Promise<unknown>>();
+const workbenchQueueKey = (sid: string) => `kimi-securities-paused-queue-v1:${encodeURIComponent(sid)}`;
+
+function validSavedEntry(value: unknown): value is QueuedPrompt {
+  if (!value || typeof value !== 'object') return false;
+  const item = value as Record<string, unknown>;
+  if (typeof item.text !== 'string' || !Array.isArray(item.attachments) || !Array.isArray(item.skills)) return false;
+  if (!item.attachments.every((a: unknown) => !!a && typeof a === 'object' && typeof (a as Record<string, unknown>).fileId === 'string' && ['image', 'video', 'file'].includes(String((a as Record<string, unknown>).kind)))) return false;
+  if (!item.skills.every((skill: unknown) => !!skill && typeof skill === 'object' && typeof (skill as Record<string, unknown>).name === 'string')) return false;
+  if (item.snapshot !== undefined && parseComposerSnapshot(item.snapshot) === null) return false;
+  return item.kind === undefined || item.kind === 'prompt' || item.kind === 'compact';
+}
 
 export function chainSteer<T>(sid: string, fn: () => Promise<T>): Promise<T> {
   const prev = steerChainBySession.get(sid) ?? Promise.resolve();
@@ -27,6 +39,10 @@ export const usePromptStore = defineStore('kimi.prompt', () => {
 
   const queueFlushFailures = new Map<string, { key: string; count: number }>();
   const compactFlushHeldSessions = new Set<string>();
+  const workbenchPausedSessions = reactive(new Set<string>());
+  const workbenchQueueStorageFailures = reactive(new Set<string>());
+  const workbenchQueuesSaved = new Set<string>();
+  const workbenchQueuesUnrestorable = new Set<string>();
   const unsettledCompactionSessions = new Set<string>();
   const autoCompactedAtBySession = new Map<string, number>();
   const steerInFlightCounts = new Map<string, number>();
@@ -136,6 +152,84 @@ export const usePromptStore = defineStore('kimi.prompt', () => {
   function clearQueueFlushFailure(sid: string): void {
     queueFlushFailures.delete(sid);
   }
+
+  function saveWorkbenchQueue(sid: string): boolean {
+    if (workbenchQueuesUnrestorable.has(sid)) {
+      workbenchQueueStorageFailures.add(sid);
+      return false;
+    }
+    try {
+      const entries = queuedBySession.value[sid] ?? [];
+      if (entries.length) {
+        globalThis.localStorage.setItem(workbenchQueueKey(sid), JSON.stringify({ version: 1, entries }));
+        workbenchQueuesSaved.add(sid);
+      } else {
+        globalThis.localStorage.removeItem(workbenchQueueKey(sid));
+        workbenchQueuesSaved.delete(sid);
+      }
+      workbenchQueueStorageFailures.delete(sid);
+      return true;
+    } catch {
+      workbenchQueueStorageFailures.add(sid);
+      return false;
+    }
+  }
+
+  function pauseWorkbenchQueue(sid: string): boolean {
+    workbenchPausedSessions.add(sid);
+    return saveWorkbenchQueue(sid);
+  }
+
+  function retainFailedWorkbenchPrompt(sid: string, prompt: PromptEnvelope, editText?: string): boolean {
+    pauseWorkbenchQueue(sid);
+    restoreQueueEntry(sid, { ...prompt, editText, enqueuedAt: Date.now(), id: nextQueueEntryId() });
+    return !workbenchQueueStorageFailures.has(sid);
+  }
+
+  function restoreWorkbenchQueue(sid: string): 'restored' | 'missing' | 'invalid' | 'conflict' | 'unavailable' {
+    if (workbenchPausedSessions.has(sid)) return 'restored';
+    try {
+      const raw = globalThis.localStorage.getItem(workbenchQueueKey(sid));
+      if (raw === null) return 'missing';
+      let parsed: unknown;
+      try { parsed = JSON.parse(raw); } catch { workbenchQueuesUnrestorable.add(sid); return 'invalid'; }
+      if (!parsed || typeof parsed !== 'object') { workbenchQueuesUnrestorable.add(sid); return 'invalid'; }
+      const saved = parsed as Record<string, unknown>;
+      if (saved.version !== 1 || !Array.isArray(saved.entries) || saved.entries.length === 0 || !saved.entries.every(validSavedEntry)) { workbenchQueuesUnrestorable.add(sid); return 'invalid'; }
+      if ((queuedBySession.value[sid] ?? []).length) { workbenchQueuesUnrestorable.add(sid); return 'conflict'; }
+      workbenchQueuesSaved.add(sid);
+      workbenchPausedSessions.add(sid);
+      queuedBySession.value = { ...queuedBySession.value, [sid]: saved.entries as QueuedPrompt[] };
+      workbenchQueueStorageFailures.delete(sid);
+      return 'restored';
+    } catch {
+      workbenchQueueStorageFailures.add(sid);
+      return 'unavailable';
+    }
+  }
+
+  function resumeWorkbenchQueue(sid: string): boolean {
+    if (workbenchQueuesUnrestorable.has(sid)) {
+      workbenchPausedSessions.delete(sid);
+      return true;
+    }
+    try {
+      globalThis.localStorage.removeItem(workbenchQueueKey(sid));
+    } catch {
+      workbenchQueueStorageFailures.add(sid);
+      if (workbenchQueuesSaved.has(sid)) return false;
+    }
+    workbenchQueuesSaved.delete(sid);
+    workbenchQueueStorageFailures.delete(sid);
+    workbenchPausedSessions.delete(sid);
+    return true;
+  }
+
+  watch(queuedBySession, () => {
+    for (const sid of workbenchPausedSessions) {
+      if (saveWorkbenchQueue(sid) && !(queuedBySession.value[sid] ?? []).length) workbenchPausedSessions.delete(sid);
+    }
+  }, { deep: true, flush: 'sync' });
 
   function holdCompactFlush(sid: string): void {
     compactFlushHeldSessions.add(sid);
@@ -323,6 +417,10 @@ export const usePromptStore = defineStore('kimi.prompt', () => {
   function forgetPromptState(sid: string): void {
     queueFlushFailures.delete(sid);
     compactFlushHeldSessions.delete(sid);
+    workbenchPausedSessions.delete(sid);
+    workbenchQueueStorageFailures.delete(sid);
+    workbenchQueuesSaved.delete(sid);
+    workbenchQueuesUnrestorable.delete(sid);
     unsettledCompactionSessions.delete(sid);
     autoCompactedAtBySession.delete(sid);
     steerInFlightCounts.delete(sid);
@@ -369,6 +467,12 @@ export const usePromptStore = defineStore('kimi.prompt', () => {
     queueFlushFailureFor,
     noteQueueFlushFailure,
     clearQueueFlushFailure,
+    workbenchPausedSessions,
+    workbenchQueueStorageFailures,
+    pauseWorkbenchQueue,
+    retainFailedWorkbenchPrompt,
+    restoreWorkbenchQueue,
+    resumeWorkbenchQueue,
     holdCompactFlush,
     releaseCompactFlush,
     isCompactFlushHeld,

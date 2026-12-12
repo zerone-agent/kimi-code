@@ -62,6 +62,7 @@ export interface ComposerEditorApi extends TextFieldLike {
   insertTextAt(offset: number, text: string, opts?: { reviveMentions?: boolean }): void;
   replaceTextRange(range: { start: number; end: number }, text: string, opts?: { focus?: boolean }): void;
   getSkillMentions(): SkillMentionRef[];
+  removeSkillMention(name: string, path?: string): void;
   insertAttachment(attrs: AttachmentAttrs, target?: number | { start: number; end: number }): void;
   insertAttachments(
     items: readonly {

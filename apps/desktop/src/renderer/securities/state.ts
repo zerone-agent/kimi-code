@@ -1,5 +1,6 @@
 import { reactive, watch } from 'vue';
 import { v4 as randomUUID } from 'uuid';
+import { readSessionIdFromLocation, stripRcDevicePrefix } from '@moonshot-ai/app-core/lib';
 
 export type Role = 'research' | 'advisor';
 export type Tab = 'industry' | 'market' | 'customers' | 'shared' | 'evidence' | 'artifacts';
@@ -9,6 +10,7 @@ export interface Material {
   name: string;
   version: string;
   kind: '公告' | '行情' | '纪要' | '文件' | '稿件';
+  provenance?: 'demo' | 'user' | 'model';
   content: string;
   customer?: string;
   security?: string;
@@ -48,6 +50,7 @@ export interface Message {
 }
 export interface Draft {
   id: string;
+  sourceKind?: 'model';
   name: string;
   content: string;
   created: number;
@@ -130,6 +133,7 @@ interface WorkbenchState {
 }
 
 const storageKey = 'kimi-securities-workbench-demo-v1';
+const tabStateKey = 'kimi-securities-workbench-tab-v1';
 function load(): WorkbenchState {
   try {
     const stored = localStorage.getItem(storageKey);
@@ -153,6 +157,18 @@ function load(): WorkbenchState {
           session.demoMode ??= 'normal';
         }
       }
+      try {
+        const tab = JSON.parse(sessionStorage.getItem(tabStateKey) ?? 'null') as Pick<WorkbenchState, 'active' | 'selecting' | 'deskId' | 'sessionId'> | null;
+        const desk = restored.desks.find((item) => item.id === tab?.deskId);
+        const session = desk?.sessions.find((item) => item.id === tab?.sessionId);
+        const pathname = stripRcDevicePrefix(window.location.pathname);
+        const routeSessionId = readSessionIdFromLocation({ pathname });
+        const matchesRoute = session?.kimiSessionId ? routeSessionId === session.kimiSessionId : pathname === '/';
+        if (tab?.active && ((tab.selecting && pathname === '/') || (session && matchesRoute))) {
+          return { ...restored, ...tab };
+        }
+      } catch {
+      }
       return { ...restored, active: false, selecting: false };
     }
   } catch {
@@ -171,6 +187,28 @@ export const securities = reactive(load());
 watch(securities, (value) => localStorage.setItem(storageKey, JSON.stringify(value)), {
   deep: true,
 });
+watch(
+  () => [securities.active, securities.selecting, securities.deskId, securities.sessionId] as const,
+  ([active, selecting, deskId, sessionId]) => {
+    try {
+      sessionStorage.setItem(tabStateKey, JSON.stringify({ active, selecting, deskId, sessionId }));
+    } catch {
+    }
+  },
+  { flush: 'sync' },
+);
+export function clearUnboundWorkbenchSessions(): void {
+  securities.desks = securities.desks
+    .map((desk) => ({ ...desk, sessions: desk.sessions.filter((session) => Boolean(session.kimiSessionId)) }))
+    .filter((desk) => desk.sessions.length > 0);
+  securities.expanded = securities.expanded.filter((id) => securities.desks.some((desk) => desk.id === id));
+  if (!activeSession()) {
+    securities.active = false;
+    securities.selecting = false;
+    securities.deskId = '';
+    securities.sessionId = '';
+  }
+}
 export function makeId(): string {
   return randomUUID();
 }

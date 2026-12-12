@@ -64,6 +64,8 @@ const { t } = useI18n();
 const props = defineProps<{
   sessionId?: string;
   draftScopeKey?: string;
+  workbenchSkillPicker?: boolean;
+  workbenchSkillRole?: 'research' | 'advisor';
   supportsReplyFeedback: boolean;
   status: ConversationStatus;
   planMode?: boolean;
@@ -719,6 +721,10 @@ function handleEditMessage(payload: {
 }
 
 function handleEditQueued(index: number): void {
+  if (props.workbenchSkillPicker && !isComposerEmpty()) {
+    toast({ layout: 'bar', mode: 'replace', variant: 'warning', title: '请先处理输入框中的内容，再编辑队列消息。', duration: 5000 });
+    return;
+  }
   const item = props.queued?.[index];
   const text = item?.editText ?? item?.text ?? '';
   const loaded = loadComposerForEdit(text, item?.attachments, undefined, parseComposerSnapshot(item?.snapshot) ?? undefined);
@@ -1066,6 +1072,8 @@ defineExpose({ loadComposerForEdit, prependComposerTaskPrompt, insertComposerQuo
             </div>
             <Composer
               :draft-scope-key="draftScopeKey"
+              :workbench-skill-picker="workbenchSkillPicker"
+              :workbench-skill-role="workbenchSkillRole"
               ref="emptyComposerRef"
               :interrupt-armed="escInterruptArmed"
               class="empty-composer"
@@ -1150,6 +1158,8 @@ defineExpose({ loadComposerForEdit, prependComposerTaskPrompt, insertComposerQuo
         </div>
       </div>
       <ChatDock
+        :workbench-skill-picker="workbenchSkillPicker"
+              :workbench-skill-role="workbenchSkillRole"
         :draft-scope-key="draftScopeKey"
         v-if="!(turns.length === 0 && !sessionLoading)"
         :ref="bindChatDock"

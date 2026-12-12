@@ -7,7 +7,7 @@ import { watchBrowserControlPresentation } from './lib/browserControlPresentatio
 import { showBrowserTab, openBrowserLinkTab } from './lib/browserTabVisibility';
 import { browserControlOutOfView, createBrowserLiveView } from './lib/browserLiveView';
 import { browserFaviconSignature, createBrowserFaviconSource } from './lib/browserFavicons';
-import { commandArgumentText, commandPromptContent, composerSnapshotFromMetadata } from '@moonshot-ai/app-client/lib';
+import { commandArgumentText, commandPromptContent, composerSnapshotFromMetadata, skillActivationArgs } from '@moonshot-ai/app-client/lib';
 import type { ComposerDocumentSnapshot } from '@moonshot-ai/app-composer/model';
 import { BrowserFaviconSourceKey, BrowserLiveViewKey, BrowserReceiptReaderKey, ComposerBrowserReferenceHostKey, ComposerNativeMenuHostKey } from '@moonshot-ai/app-components';
 import { registerBrowserOverlayMenu } from './lib/browserOverlayMenu';
@@ -24,8 +24,8 @@ import WorkspaceTaskProject from './components/WorkspaceTaskProject.vue';
 import WorkspaceDashboardView from './components/WorkspaceDashboardView.vue';
 import Sidebar from './components/Sidebar.vue';
 import SecuritiesWorkbench from './securities/Workbench.vue';
-import { activeSession as activeSecuritiesSession, bindKimiSession, securities, type Material as SecuritiesMaterial, type Session as SecuritiesSession } from './securities/state';
-import { activateRealSession, formatMaterialQuote, workbenchDraftScope } from './securities/real-session';
+import { activeDesk as activeSecuritiesDesk, activeSession as activeSecuritiesSession, bindKimiSession, securities, type Material as SecuritiesMaterial, type Session as SecuritiesSession } from './securities/state';
+import { activateRealSession, formatMaterialQuote, realReplyCandidate, reportReviewReadiness, workbenchDraftScope } from './securities/real-session';
 import { ResizeHandle } from '@moonshot-ai/app-components';
 import ConversationPane from './components/chat/ConversationPane.vue';
 import PanelTabs from './components/panel/PanelTabs.vue';
@@ -57,7 +57,7 @@ import OnboardingWizard from './components/onboarding/OnboardingWizard.vue';
 import { GlobalLoading } from '@moonshot-ai/app-components';
 import type { TaskSessionSource } from '@moonshot-ai/app-core/api';
 import { getDeviceApi, useKimiWebClient, promptAttachmentToTurnAttachment, turnFileContentFetcher } from '@moonshot-ai/app-client/client';
-import { sessionViewsStore, workspacesStore, modelsStore, notificationsStore, authStore, agentRunsSsoStore, sessionsStore, warningsStore, filesStore, permissionsStore, enableSessionRating, modelSwitchConfirmStore, effortSwitchStore, hostsStore, uiPreferencesStore } from '@moonshot-ai/app-client/stores';
+import { sessionViewsStore, workspacesStore, modelsStore, notificationsStore, authStore, agentRunsSsoStore, sessionsStore, warningsStore, filesStore, permissionsStore, enableSessionRating, modelSwitchConfirmStore, effortSwitchStore, hostsStore, uiPreferencesStore, promptStore } from '@moonshot-ai/app-client/stores';
 import { FetchTurnFileContentKey, InsertPathMentionKey, ModelDisplayKey, OpenWithDefaultAppKey, ResolveSwarmMembersKey, RevealInFolderKey, SelectionContextMenuKey, SessionRatingKey, SubagentEffortKey } from '@moonshot-ai/app-client/contracts';
 import { OpenFileLinkKey, OpenHtmlFileInPanelKey, OpenLocalHtmlFileKey, OpenMarkdownImageKey, OpenSessionLinkKey, OpenSidebarBrowserUrlKey, ResolveImageKey } from '@moonshot-ai/app-core/contracts';
 import { getKimiWebApi } from './api';
@@ -66,7 +66,7 @@ import { runComposerMenuEdit } from '@moonshot-ai/app-composer/runtime';
 import { startMentionTooltip } from '@moonshot-ai/app-composer/transcript';
 import type { AttachmentEntry } from '@moonshot-ai/app-composer/features/attachment';
 import { sweepPendingQuotes, captureQuoteSource, PANEL_QUOTE_CONTAINER, type SelectionActionPayload } from '@moonshot-ai/app-client/lib';
-import type { ColorScheme, FontScale, PromptAttachment, ChatGateVerdict } from '@moonshot-ai/app-client/client';
+import type { ColorScheme, FontScale, PromptAttachment, PromptEnvelope, ChatGateVerdict } from '@moonshot-ai/app-client/client';
 import type { OpenMediaRequest, ToolMedia, TurnAttachment, WorkspaceView } from './types';
 import { usePageTitle } from '@moonshot-ai/app-client/composables';
 import { useSidebarLayout } from '@moonshot-ai/app-client/composables';
@@ -259,6 +259,9 @@ const securitiesDraftScope = computed(() => {
   return session ? workbenchDraftScope(session) : undefined;
 });
 const workbenchChatReady = ref(false);
+const workbenchReportError = ref('');
+const selectedReportSources = new Map<string, Set<string>>();
+watch(() => [securities.deskId, securities.sessionId], () => { workbenchReportError.value = ''; });
 let workbenchActivation = 0;
 let pendingWorkbenchSession: SecuritiesSession | undefined;
 watch(
@@ -268,6 +271,12 @@ watch(
     workbenchChatReady.value = false;
     const session = activeSecuritiesSession();
     if (!visible || !session) return;
+    if (session.kimiSessionId) {
+      const restored = promptStore().restoreWorkbenchQueue(session.kimiSessionId);
+      if (restored === 'invalid' || restored === 'conflict' || restored === 'unavailable') {
+        client.notify({ severity: 'warning', title: '暂停队列未能恢复，请检查浏览器存储；原有记录未覆盖。' });
+      }
+    }
     const current = () => activation === workbenchActivation && showNativeWorkbench.value && securities.deskId === deskId && securities.sessionId === sessionId;
     try {
       const ready = await activateRealSession(session, {
@@ -1946,7 +1955,26 @@ async function handleEditMessage(payload: {
 }
 
 async function handleInterrupt(): Promise<void> {
+  const sid = client.activeSessionId.value;
+  if (showNativeWorkbench.value && sid && client.queued.value.length > 0 && !client.pauseWorkbenchQueue(sid)) {
+    client.notify({ severity: 'warning', title: '暂停队列未能保存，刷新或关闭页面可能丢失等待项。' });
+  }
   await client.abortCurrentPrompt();
+}
+
+const workbenchQueuePaused = computed(() => {
+  const sid = activeSecuritiesSession()?.kimiSessionId;
+  return Boolean(showNativeWorkbench.value && sid && promptStore().workbenchPausedSessions.has(sid));
+});
+const workbenchQueueStorageFailed = computed(() => {
+  const sid = activeSecuritiesSession()?.kimiSessionId;
+  return Boolean(showNativeWorkbench.value && sid && promptStore().workbenchQueueStorageFailures.has(sid));
+});
+function handleWorkbenchResumeQueue(): void {
+  const sid = activeSecuritiesSession()?.kimiSessionId;
+  if (showNativeWorkbench.value && sid && client.activeSessionId.value === sid && !client.resumeWorkbenchQueue(sid)) {
+    client.notify({ severity: 'warning', title: '无法更新暂停队列的浏览器存储，请检查后重试。' });
+  }
 }
 
 async function handleContinue(): Promise<void> {
@@ -2364,7 +2392,11 @@ async function handleCommand(payload: { cmd: string; attachments: PromptAttachme
           : cmd.slice(space + 1).trim() || undefined;
       if (!name) break;
       const generation = ++sendGeneration;
+      const originWorkbenchSession = showNativeWorkbench.value ? activeSecuritiesSession() : undefined;
       if (!(await passCommandGates(cmd, attachments, restoreText, restoreEntries, snapshot))) return;
+      const retryPrompt = originWorkbenchSession
+        ? client.createPromptEnvelope({ text: `/${name}${args ? ` ${args}` : ''}`, attachments, snapshot, skills: [{ name, path: payload.skillPath, args: skillActivationArgs(args, snapshot) }] })
+        : undefined;
       if (!client.activeSessionId.value && client.activeWorkspaceId.value) {
         const workspaceId = client.activeWorkspaceId.value;
         const { sessionId: createdId, activated } = await client.startSessionAndActivateSkill(
@@ -2375,14 +2407,17 @@ async function handleCommand(payload: { cmd: string; attachments: PromptAttachme
           snapshot,
           payload.skillPath,
         );
+        if (originWorkbenchSession && createdId && !bindKimiSession(originWorkbenchSession, createdId)) {
+          client.notify({ severity: 'warning', title: '工作台会话关联失败，请从普通会话查看结果。' });
+        }
         if (!activated && (createdId !== null || client.activeWorkspaceId.value === workspaceId)) {
-          restoreDraftAfterFailedSend(generation, createdId ?? undefined, cmd, attachments, restoreText, restoreEntries, snapshot);
+          restoreDraftAfterFailedSend(generation, createdId ?? undefined, cmd, attachments, restoreText, restoreEntries, snapshot, Boolean(originWorkbenchSession), retryPrompt);
         }
       } else {
         const sid = client.activeSessionId.value;
         void client.activateSkill(name, args, attachments, undefined, { snapshot, skillPath: payload.skillPath }).then((ok) => {
           if (ok) return;
-          restoreDraftAfterFailedSend(generation, sid ?? undefined, cmd, attachments, restoreText, restoreEntries, snapshot);
+          restoreDraftAfterFailedSend(generation, sid ?? undefined, cmd, attachments, restoreText, restoreEntries, snapshot, Boolean(originWorkbenchSession), retryPrompt);
         });
       }
       break;
@@ -2402,6 +2437,26 @@ function releasePromptDispatch(owner: number): void {
   if (promptDispatchInFlight === owner) promptDispatchInFlight = 0;
 }
 
+async function passWorkbenchReportGate(payload: { text: string; attachments: PromptAttachment[]; snapshot?: ComposerDocumentSnapshot }): Promise<boolean> {
+  if (!showNativeWorkbench.value) return true;
+  const session = activeSecuritiesSession();
+  const desk = activeSecuritiesDesk();
+  if (!session || desk?.role !== 'research') return true;
+  const sources = [...(selectedReportSources.get(session.id) ?? []), ...desk.shared.filter((item) => item.kind === '文件').map((item) => formatMaterialQuote(item).source)];
+  const result = reportReviewReadiness({ text: payload.text, snapshot: payload.snapshot, reportSources: sources, hasFile: payload.attachments.some((item) => item.kind === 'file') });
+  if (result === 'missing') {
+    workbenchReportError.value = '请选择要检查的报告，可选择资料、上传或粘贴正文。';
+    return false;
+  }
+  workbenchReportError.value = '';
+  if (result !== 'confirm' && result !== 'confirm-file') return true;
+  const sessionId = session.id;
+  const confirmed = await confirm(result === 'confirm-file'
+    ? { title: '确认报告文件', message: '无法自动判断附件是否为待检查的研究报告。请确认附件包含报告后再发送。', confirmLabel: '附件包含报告', variant: 'primary' }
+    : { title: '确认报告正文', message: '无法自动判断输入的文字是否包含报告正文。已粘贴报告正文后，请确认并发送。', confirmLabel: '已包含报告正文', variant: 'primary' });
+  return confirmed && showNativeWorkbench.value && activeSecuritiesSession()?.id === sessionId;
+}
+
 async function handleSteer(payload: { text: string; attachments: PromptAttachment[]; restoreText?: string; restoreEntries?: AttachmentEntry[]; snapshot?: ComposerDocumentSnapshot; skills?: { name: string; path?: string }[] }): Promise<void> {
   if (promptDispatchInFlight !== 0) return;
   const owner = beginPromptDispatch();
@@ -2413,10 +2468,12 @@ async function handleSteer(payload: { text: string; attachments: PromptAttachmen
 }
 
 async function handleSteerDispatch(payload: { text: string; attachments: PromptAttachment[]; restoreText?: string; restoreEntries?: AttachmentEntry[]; snapshot?: ComposerDocumentSnapshot; skills?: { name: string; path?: string }[] }, owner: number): Promise<void> {
+  if (!(await passWorkbenchReportGate(payload))) return;
   const generation = ++sendGeneration;
   const gateSid = client.activeSessionId.value;
+  const workbenchOrigin = Boolean(showNativeWorkbench.value && activeSecuritiesSession()?.kimiSessionId === gateSid);
   const restore = () => {
-    if (generation === sendGeneration) restoreDraftAtOrigin(gateSid ?? undefined, payload.text, payload.attachments, payload.restoreText, payload.restoreEntries, payload.snapshot);
+    if (workbenchOrigin || generation === sendGeneration) restoreDraftAtOrigin(gateSid ?? undefined, payload.text, payload.attachments, payload.restoreText, payload.restoreEntries, payload.snapshot);
   };
   const verdict = await client.ensureChatReady();
   if (verdict !== 'ok') {
@@ -2429,7 +2486,7 @@ async function handleSteerDispatch(payload: { text: string; attachments: PromptA
   releasePromptDispatch(owner);
   conversationPaneRef.value?.clearComposerAfterDispatch(payload.snapshot);
   const outcome = await client.steerPromptDirect(prompt);
-  if (outcome === 'rejected') restoreDraftAfterFailedSend(generation, gateSid ?? undefined, payload.text, payload.attachments, payload.restoreText, payload.restoreEntries, payload.snapshot);
+  if (outcome === 'rejected') restoreDraftAfterFailedSend(generation, gateSid ?? undefined, payload.text, payload.attachments, payload.restoreText, payload.restoreEntries, payload.snapshot, workbenchOrigin, prompt);
 }
 
 async function handleSteerQueued(index: number): Promise<void> {
@@ -2444,8 +2501,8 @@ async function handleSteerQueued(index: number): Promise<void> {
   void client.steerQueued(index);
 }
 
-function restoreDraftAtOrigin(originSid: string | undefined, text: string, attachments: PromptAttachment[], restoreText?: string, restoreEntries?: AttachmentEntry[], snapshot?: ComposerDocumentSnapshot): void {
-  restoreSendDraftAtOrigin(originSid || undefined, { text: restoreText ?? text, attachments, restoreEntries, snapshot }, {
+function restoreDraftAtOrigin(originSid: string | undefined, text: string, attachments: PromptAttachment[], restoreText?: string, restoreEntries?: AttachmentEntry[], snapshot?: ComposerDocumentSnapshot) {
+  return restoreSendDraftAtOrigin(originSid || undefined, { text: restoreText ?? text, attachments, restoreEntries, snapshot }, {
     activeSessionId: () => client.activeSessionId.value || undefined,
     composer: () => {
       const pane = conversationPaneRef.value;
@@ -2458,9 +2515,12 @@ function restoreDraftAtOrigin(originSid: string | undefined, text: string, attac
   });
 }
 
-function restoreDraftAfterFailedSend(generation: number, originSid: string | undefined, text: string, attachments: PromptAttachment[], restoreText?: string, restoreEntries?: AttachmentEntry[], snapshot?: ComposerDocumentSnapshot): void {
-  if (generation !== sendGeneration) return;
-  restoreDraftAtOrigin(originSid, text, attachments, restoreText, restoreEntries, snapshot);
+function restoreDraftAfterFailedSend(generation: number, originSid: string | undefined, text: string, attachments: PromptAttachment[], restoreText?: string, restoreEntries?: AttachmentEntry[], snapshot?: ComposerDocumentSnapshot, workbenchOrigin = false, prompt?: PromptEnvelope): void {
+  if (!workbenchOrigin && generation !== sendGeneration) return;
+  const outcome = restoreDraftAtOrigin(originSid, text, attachments, restoreText, restoreEntries, snapshot);
+  if (workbenchOrigin && originSid && prompt && outcome === 'kept-in-history') {
+    promptStore().retainFailedWorkbenchPrompt(originSid, prompt, restoreText);
+  }
 }
 
 async function handleSubmit(payload: SubmitPayload): Promise<void> {
@@ -2474,6 +2534,7 @@ async function handleSubmit(payload: SubmitPayload): Promise<void> {
 }
 
 async function handleSubmitDispatch(payload: SubmitPayload, owner: number): Promise<void> {
+  if (!(await passWorkbenchReportGate(payload))) return;
   const originWorkbenchSession = showNativeWorkbench.value ? activeSecuritiesSession() : undefined;
   const gateSid = client.activeSessionId.value;
   if (originWorkbenchSession && (!workbenchChatReady.value || (originWorkbenchSession.kimiSessionId ?? null) !== (gateSid || null))) {
@@ -2505,7 +2566,7 @@ async function handleSubmitDispatch(payload: SubmitPayload, owner: number): Prom
       client.notify({ severity: 'warning', title: '工作台会话关联失败，请从普通会话查看结果。' });
     }
     if (started.promptRejected || (started.sessionId === null && started.concurrent !== true)) {
-      restoreDraftAfterFailedSend(generation, started.sessionId ?? undefined, payload.text, payload.attachments, payload.restoreText, payload.restoreEntries, payload.snapshot);
+      restoreDraftAfterFailedSend(generation, started.sessionId ?? undefined, payload.text, payload.attachments, payload.restoreText, payload.restoreEntries, payload.snapshot, Boolean(originWorkbenchSession), prompt);
     }
     return;
   }
@@ -2539,7 +2600,7 @@ async function handleSubmitDispatch(payload: SubmitPayload, owner: number): Prom
     payload.editText ?? payload.restoreText,
     { recoverConflicts: true, forceQueue: payload.forceQueue },
   );
-  if (outcome === 'rejected') restoreDraftAfterFailedSend(generation, sid ?? undefined, payload.text, payload.attachments, payload.restoreText, payload.restoreEntries, payload.snapshot);
+  if (outcome === 'rejected') restoreDraftAfterFailedSend(generation, sid ?? undefined, payload.text, payload.attachments, payload.restoreText, payload.restoreEntries, payload.snapshot, Boolean(originWorkbenchSession), prompt);
 }
 
 type WorkspaceDialogState =
@@ -2692,6 +2753,17 @@ function setFontScaleFromSettings(
   track('settings_changed', { key: 'font-size', value: scale, source_panel: sourcePanel });
 }
 
+const workbenchRealReplies = computed(() => {
+  const sessionId = client.activeSessionId.value;
+  if (!showNativeWorkbench.value || !sessionId || activeSecuritiesSession()?.kimiSessionId !== sessionId) return [];
+  const turns = client.turns.value;
+  const lastAssistant = turns.findLastIndex((turn) => turn.role === 'assistant');
+  return turns.flatMap((turn, index) => {
+    const candidate = realReplyCandidate(turn, sessionId, client.turnActive.value && index === lastAssistant);
+    return candidate ? [candidate] : [];
+  }).toReversed();
+});
+
 function handleWorkbenchTaskPrompt(prompt: string): void {
   if (!workbenchChatReady.value || conversationPaneRef.value?.prependComposerTaskPrompt(prompt) !== true) {
     client.notify({ severity: 'warning', title: '聊天输入框尚未就绪，请稍后重试。' });
@@ -2701,6 +2773,14 @@ function handleWorkbenchMaterial(material: SecuritiesMaterial): void {
   const quote = formatMaterialQuote(material);
   if (!workbenchChatReady.value || !material.content || conversationPaneRef.value?.insertComposerQuote(quote.text, quote.comment, quote.source) !== true) {
     client.notify({ severity: 'warning', title: '无法带入资料，请检查内容并重试。' });
+  } else if (material.kind === '文件') {
+    const sessionId = activeSecuritiesSession()?.id;
+    if (sessionId) {
+      const sources = selectedReportSources.get(sessionId) ?? new Set<string>();
+      sources.add(quote.source);
+      selectedReportSources.set(sessionId, sources);
+    }
+    workbenchReportError.value = '';
   }
 }
 
@@ -2809,7 +2889,7 @@ function openPr(url: string): void {
       @open-settings="runShortcutAction('openSettings', 'button')"
     />
 
-    <SecuritiesWorkbench v-if="securities.active" @task-prompt="handleWorkbenchTaskPrompt" @select-material="handleWorkbenchMaterial">
+    <SecuritiesWorkbench v-if="securities.active" :real-replies="workbenchRealReplies" :queue-paused="workbenchQueuePaused" :queue-storage-failed="workbenchQueueStorageFailed" :report-error="workbenchReportError" @resume-queue="handleWorkbenchResumeQueue" @task-prompt="handleWorkbenchTaskPrompt" @select-material="handleWorkbenchMaterial">
       <template #conversation>
         <div v-if="workbenchChatReady" id="securities-native-chat" class="securities-native-chat" />
         <div v-else>正在打开真实会话…</div>
@@ -2819,6 +2899,8 @@ function openPr(url: string): void {
     <Teleport v-if="showNativeWorkbench && workbenchChatReady" defer to="#securities-native-chat">
     <ConversationPane
       :draft-scope-key="securitiesDraftScope"
+      workbench-skill-picker
+      :workbench-skill-role="activeSecuritiesDesk()?.role"
       ref="conversationPaneRef"
       v-show="mainView === 'chat'"
       :mobile="isMobile"

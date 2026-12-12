@@ -43,9 +43,23 @@ afterEach(() => {
   host.remove();
   localStorage.clear();
   vi.useRealTimers();
+  vi.unstubAllGlobals();
 });
 
 describe('证券工作台前端演示', () => {
+  it('窗口由宽变窄时收起遮挡会话的工作台右栏，用户仍可手动打开', async () => {
+    createDesk('research', '分析师台');
+    await nextTick();
+    expect(host.querySelector('[aria-label="工作台右栏"]')).not.toBeNull();
+    vi.stubGlobal('innerWidth', 800);
+    window.dispatchEvent(new Event('resize'));
+    await nextTick();
+    expect(host.querySelector('[aria-label="工作台右栏"]')).toBeNull();
+    await click('打开工作台');
+    expect(host.querySelector('[aria-label="工作台右栏"]')).not.toBeNull();
+    vi.unstubAllGlobals();
+  });
+
   it('新建会话绑定 Kimi 后保存到本地工作台状态', async () => {
     createDesk('research', '分析师台');
     const session = newSession(securities.desks[0]!);
@@ -101,7 +115,7 @@ describe('证券工作台前端演示', () => {
   });
 
   it('选中演示资料后保留名称、版本、标识和正文', () => {
-    const quote = formatMaterialQuote({ id: 'm1', name: '合同公告', version: 'v1', kind: '公告', content: '合同金额 8 亿元' });
+    const quote = formatMaterialQuote({ id: 'm1', name: '合同公告', version: 'v1', kind: '公告', content: '合同金额 8 亿元', provenance: 'demo' });
     expect(quote.text).toContain('合同公告');
     expect(quote.text).toContain('合同金额 8 亿元');
     expect(quote.comment).toContain('v1');
@@ -109,7 +123,45 @@ describe('证券工作台前端演示', () => {
     expect(quote.source).toContain('合同公告');
   });
 
+  it('用户提供的资料和来源未标注的旧资料不会被标成演示资料', () => {
+    const base = { id: 'real-1', name: '用户报告', version: '本会话', kind: '文件' as const, content: '用户提供的正文' };
+    const provided = formatMaterialQuote({ ...base, provenance: 'user' });
+    expect(provided.source).toContain('用户提供');
+    expect(provided.source).not.toContain('演示');
+    expect(provided.text).toContain('用户提供的正文');
+    const unknown = formatMaterialQuote(base);
+    expect(unknown.source).toContain('来源未标注');
+    expect(unknown.source).not.toContain('演示');
+    const legacy = formatMaterialQuote({ ...base, name: '粘贴的报告正文', version: '本会话 · 演示' });
+    expect(legacy.source).toContain('来源未标注');
+    expect(legacy.source).not.toContain('演示');
+  });
+
+  it('虚构行业变化提供可核对的数值并明确标示为本地样例', async () => {
+    createDesk('research', '分析师台');
+    await nextTick();
+    await click('比亚迪 经营数据更新');
+    expect(host.textContent).toContain('本地构造的虚构样例');
+    expect(host.textContent).toContain('100.00 亿元');
+    expect(host.textContent).toContain('110.00 亿元');
+    expect(host.textContent).toContain('10.00%');
+    expect(host.textContent).toContain('不代表公司实际披露');
+  });
+
+  it('半屏进入真实会话时默认收起右栏，仍可手动打开', async () => {
+    vi.stubGlobal('innerWidth', 800);
+    app.unmount();
+    createDesk('research', '分析师台');
+    app = createApp({ render: () => h(Workbench, null, { conversation: () => h('div', '真实会话') }) });
+    app.mount(host);
+    await nextTick();
+    expect(host.querySelector('[aria-label="工作台右栏"]')).toBeNull();
+    await click('打开工作台');
+    expect(host.querySelector('[aria-label="工作台右栏"]')).not.toBeNull();
+  });
+
   it('真实对话模式将岗位任务和选择的公告交给聊天输入框', async () => {
+    vi.stubGlobal('innerWidth', 1400);
     app.unmount();
     createDesk('research', '分析师台');
     const task = vi.fn();
@@ -126,6 +178,7 @@ describe('证券工作台前端演示', () => {
   });
 
   it('真实对话槽位与工作台右栏同时显示，不展示演示发送框', async () => {
+    vi.stubGlobal('innerWidth', 1400);
     app.unmount();
     createDesk('research', '分析师台');
     app = createApp({ render: () => h(Workbench, null, { conversation: () => h('div', '真实会话区域') }) });
@@ -305,7 +358,7 @@ describe('证券工作台前端演示', () => {
     report.value = '客户演示记录';
     report.dispatchEvent(new Event('input'));
     await click('用于本次提问');
-    expect(wang.materials[0]).toMatchObject({ customer: '王女士' });
+    expect(wang.materials[0]).toMatchObject({ customer: '王女士', provenance: 'user', version: '本会话' });
     await click('粘贴的报告正文');
     const save = [
       ...host.querySelectorAll<HTMLButtonElement>('[aria-label="工作台右栏"] button'),
@@ -343,6 +396,7 @@ describe('证券工作台前端演示', () => {
     current.tab = 'artifacts';
     desk.shared.push({
       id: 'notice-v2',
+      provenance: 'demo',
       name: '乙公司公告',
       version: 'v2',
       kind: '公告',

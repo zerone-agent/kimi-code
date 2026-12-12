@@ -976,6 +976,7 @@ export function usePromptPipeline(rawState: ExtendedState, deps: PromptPipelineD
   }
 
   function flushQueueHead(sid: string): void {
+    if (promptStore().workbenchPausedSessions.has(sid)) return;
     if (worktreeGated(sid)) return;
     if (promptStore().isSteerInFlight(sid)) return;
     if (promptStore().isCompactFlushHeld(sid)) return;
@@ -1058,6 +1059,16 @@ export function usePromptPipeline(rawState: ExtendedState, deps: PromptPipelineD
     if (failures?.key !== previousKey || failures.count < MAX_QUEUE_FLUSH_FAILURES) return;
     promptStore().clearQueueFlushFailure(sid);
     resumeQueueIfIdle(sid);
+  }
+
+  function pauseWorkbenchQueue(sid: string): boolean {
+    return promptStore().pauseWorkbenchQueue(sid);
+  }
+
+  function resumeWorkbenchQueue(sid: string): boolean {
+    if (!promptStore().resumeWorkbenchQueue(sid)) return false;
+    resumeQueueIfIdle(sid);
+    return true;
   }
 
   async function abortCurrentPrompt(): Promise<boolean> {
@@ -1163,6 +1174,8 @@ export function usePromptPipeline(rawState: ExtendedState, deps: PromptPipelineD
     flushQueueHead,
     resumeAfterCompaction,
     resumeAfterExhaustedHeadChanged,
+    pauseWorkbenchQueue,
+    resumeWorkbenchQueue,
     abortCurrentPrompt,
     continueSession,
     unqueue,

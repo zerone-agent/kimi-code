@@ -4,12 +4,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const clientState = vi.hoisted(() => ({
   activeSessionId: null as null | { value: string | null },
+  skills: null as null | { value: { name: string; description: string; path: string; source: string }[] },
 }));
 
 vi.mock('@moonshot-ai/app-client/client', async (importOriginal) => {
   const actual = await importOriginal<Record<string, unknown>>();
   const vue = await import('vue');
   clientState.activeSessionId = vue.ref<string | null>(null);
+  clientState.skills = vue.ref([]);
   return {
     ...actual,
     useKimiWebClient: () => ({
@@ -33,7 +35,7 @@ vi.mock('@moonshot-ai/app-client/client', async (importOriginal) => {
       activationBadges: vue.ref([]),
       models: vue.ref([]),
       recentModelIds: vue.ref([]),
-      skills: vue.ref([]),
+      skills: clientState.skills!,
       skillsLoaded: vue.ref(true),
       chatGateVerdict: vue.ref(null),
       experimentalFlags: vue.ref({}),
@@ -65,11 +67,13 @@ let app: App | undefined;
 let host: HTMLDivElement;
 let composer: InstanceType<typeof Composer>;
 
-function mountComposer(deferSubmitReset = false, draftScopeKey?: { value: string }): void {
+function mountComposer(deferSubmitReset = false, draftScopeKey?: { value: string }, workbenchSkillPicker = false, workbenchSkillRole?: 'research' | 'advisor'): void {
   app = createApp({
     render: () => h(Composer, {
       ref: (value) => { composer = value as InstanceType<typeof Composer>; },
       deferSubmitReset,
+      workbenchSkillPicker,
+      workbenchSkillRole,
       draftScopeKey: draftScopeKey?.value,
     }),
   });
@@ -125,6 +129,48 @@ afterEach(() => {
 });
 
 describe('undo draft across session switches', () => {
+  it('工作台选技能时保留已有文字并选择真实可用技能', async () => {
+    app?.unmount();
+    clientState.skills!.value = [{ name: 'test-skill', description: '测试技能', path: '/tmp/test-skill/SKILL.md', source: 'user' }];
+    mountComposer(false, undefined, true);
+    composer.loadForEdit('已经输入的问题');
+    await nextTick();
+    const open = [...host.querySelectorAll('button')].find((button) => button.textContent?.includes('选技能'));
+    expect(open, '工作台应提供选技能入口').toBeDefined();
+    open!.click();
+    await nextTick();
+    const skill = [...host.querySelectorAll('button')].find((button) => button.textContent?.includes('test-skill'));
+    expect(skill).toBeDefined();
+    skill!.click();
+    await nextTick();
+    expect(inputText()).toContain('已经输入的问题');
+    expect(inputText()).toContain('test-skill');
+    open!.click();
+    await nextTick();
+    const remove = host.querySelector('button[aria-label="移除技能 test-skill"]') as HTMLButtonElement | null;
+    expect(remove, '已选择的技能应可单独移除').not.toBeNull();
+    remove!.click();
+    await nextTick();
+    expect(inputText()).not.toContain('test-skill');
+    expect(inputText()).toContain('已经输入的问题');
+  });
+
+  it('只将真实存在的岗位技能列为常用技能', async () => {
+    app?.unmount();
+    clientState.skills!.value = [
+      { name: '研究报告检查', description: '核对报告', path: '/tmp/report/SKILL.md', source: 'user' },
+      { name: 'other-skill', description: '其他', path: '/tmp/other/SKILL.md', source: 'user' },
+    ];
+    mountComposer(false, undefined, true, 'research');
+    await nextTick();
+    [...host.querySelectorAll('button')].find((button) => button.textContent?.includes('选技能'))!.click();
+    await nextTick();
+    const common = host.querySelector('[aria-label="本岗位常用技能"]');
+    expect(common?.textContent).toContain('研究报告检查');
+    expect(common?.textContent).not.toContain('other-skill');
+    expect(host.querySelector('[aria-label="其他可用技能"]')?.textContent).toContain('other-skill');
+  });
+
   it('keeps unsent drafts separate for two workbench scopes', async () => {
     app?.unmount();
     const scope = ref('securities:first');
