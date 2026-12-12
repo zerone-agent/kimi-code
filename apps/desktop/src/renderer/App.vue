@@ -9,14 +9,21 @@ import { browserControlOutOfView, createBrowserLiveView } from './lib/browserLiv
 import { browserFaviconSignature, createBrowserFaviconSource } from './lib/browserFavicons';
 import {
   assetReferenceFile,
+  captureQuoteSource,
   commandArgumentText,
   commandPromptContent,
   composerSnapshotFromMetadata,
+  createAppViewportVarsWriter,
   hasMeetingContent,
   knowledgeAtPrompt,
   meetingReferenceFile,
+  openFileAttachment,
+  PANEL_QUOTE_CONTAINER,
+  restoreSendDraftAtOrigin,
+  sweepPendingQuotes,
+  type MeetingItem,
+  type SelectionActionPayload,
 } from '@moonshot-ai/app-client/lib';
-import type { MeetingItem } from '@moonshot-ai/app-client/lib';
 import type { ComposerDocumentSnapshot } from '@moonshot-ai/app-composer/model';
 import { BrowserFaviconSourceKey, BrowserLiveViewKey, BrowserReceiptReaderKey, ComposerBrowserReferenceHostKey, ComposerNativeMenuHostKey } from '@moonshot-ai/app-components';
 import { registerBrowserOverlayMenu } from './lib/browserOverlayMenu';
@@ -79,7 +86,6 @@ import { useConfirmDialog, useSelectionQuoteBubble, useUpdateStatus } from '@moo
 import { runComposerMenuEdit } from '@moonshot-ai/app-composer/runtime';
 import { startMentionTooltip } from '@moonshot-ai/app-composer/transcript';
 import type { AttachmentEntry } from '@moonshot-ai/app-composer/features/attachment';
-import { sweepPendingQuotes, captureQuoteSource, PANEL_QUOTE_CONTAINER, type SelectionActionPayload } from '@moonshot-ai/app-client/lib';
 import type { ColorScheme, FontScale, PromptAttachment, ChatGateVerdict } from '@moonshot-ai/app-client/client';
 import type { OpenMediaRequest, ToolMedia, TurnAttachment, WorkspaceView } from './types';
 import { usePageTitle } from '@moonshot-ai/app-client/composables';
@@ -88,7 +94,6 @@ import { usePanelTabs } from '@moonshot-ai/app-client/composables';
 import { panelApiKey, type PanelApi, type BrowserTabPayload, type BtwTabPayload, type CompactionTabPayload, type FileTabPayload, type PanelLauncherType, type TermTabPayload, type TurnDiffTabPayload, DRAFT_CONTEXT_KEY_PREFIX } from '@moonshot-ai/app-client/panel';
 import { panelLauncherItems } from './lib/panelLauncher';
 import { useIsMobile } from '@moonshot-ai/app-client/composables';
-import { createAppViewportVarsWriter, openFileAttachment, restoreSendDraftAtOrigin } from '@moonshot-ai/app-client/lib';
 import type { FilePreviewRequest, SwarmMember } from '@moonshot-ai/app-core/client';
 import { collectTurnAttachmentImages } from '@moonshot-ai/app-core/client';
 import ServerAuthDialog from './components/ServerAuthDialog.vue';

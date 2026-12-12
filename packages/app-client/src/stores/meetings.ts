@@ -190,16 +190,16 @@ export const useMeetingsStore = defineStore('kimi.meetings', () => {
     if (!target || !hasMeetingContent(target)) return;
     state.value.activeId = id;
     state.value.previewTab = target.minutes ? 'minutes' : 'transcript';
-    persist();
+    void persist();
   }
 
   function setPreviewTab(tab: MeetingsState['previewTab']): void {
     state.value.previewTab = tab;
-    persist();
+    void persist();
   }
 
   function setSearch(): void {
-    persist();
+    void persist();
   }
 
   function importMeeting(spec: {
@@ -409,7 +409,7 @@ export const useMeetingsStore = defineStore('kimi.meetings', () => {
       if (request === epoch) {
         inFlight = false;
         syncProgress.value = null;
-        if (phase.value === 'syncing' || phase.value === 'connecting') {
+        if (syncing.value) {
           phase.value = state.value.service.enabled ? 'connected' : 'error';
         }
       }
@@ -448,7 +448,7 @@ export const useMeetingsStore = defineStore('kimi.meetings', () => {
       item.minutesRevision = result.minutesRevision ?? item.minutesRevision;
       item.minutesSourceHash = result.minutesSourceHash ?? item.minutesSourceHash;
       item.warning = result.warning ?? item.warning;
-      persist();
+      void persist();
       return true;
     } catch {
       return false;
@@ -497,7 +497,7 @@ export const useMeetingsStore = defineStore('kimi.meetings', () => {
     await refreshMeetingResult(item);
     if (item.reviewed) {
       toast('该会议已复核');
-      persist();
+      void persist();
       return true;
     }
     const targetId = recordingTargetId(item);
@@ -513,7 +513,7 @@ export const useMeetingsStore = defineStore('kimi.meetings', () => {
       await getClientApi().meetingServiceReview(targetId, item.reviewKey);
       item.reviewed = true;
       item.reviewKey = null;
-      persist();
+      void persist();
       toast('纪要已复核');
       return true;
     } catch (error) {
@@ -541,7 +541,7 @@ export const useMeetingsStore = defineStore('kimi.meetings', () => {
       await getClientApi().meetingServiceDelete(targetId);
       state.value.items = state.value.items.filter((entry) => entry.id !== id);
       if (state.value.activeId === id) state.value.activeId = state.value.items[0]?.id ?? null;
-      persist();
+      void persist();
       toast('会议已删除，已入库资料保留');
       return true;
     } catch (error) {
@@ -563,7 +563,7 @@ export const useMeetingsStore = defineStore('kimi.meetings', () => {
       await getClientApi().meetingServiceRetry(targetId);
       item.state = 'processing';
       item.processing = { ...item.processing, lastError: null };
-      persist();
+      void persist();
       toast('已重新提交处理');
       return true;
     } catch (error) {
