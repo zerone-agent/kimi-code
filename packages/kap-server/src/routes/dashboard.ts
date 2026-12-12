@@ -1,8 +1,7 @@
 import { visibilityClientKind, type Scope } from '@moonshot-ai/agent-core-v2';
-import { CUSTOM_DASHBOARD_FLAG, IDashboardService } from '@moonshot-ai/agent-core-v2/app/dashboard/dashboardService';
+import { IDashboardService } from '@moonshot-ai/agent-core-v2/app/dashboard/dashboardService';
 import { DashboardError } from '@moonshot-ai/agent-core-v2/app/dashboard/dashboardStore';
 import { IDashboardMarketData } from '@moonshot-ai/agent-core-v2/app/dashboard/marketData';
-import { IFlagService } from '@moonshot-ai/agent-core-v2/app/flag/flag';
 import { z } from 'zod';
 import { errEnvelope, okEnvelope } from '../envelope';
 import { callerClientKind } from '../lib/requestClientKind';
@@ -33,9 +32,6 @@ export function registerDashboardRoutes(app: GetRouteHost & PostRouteHost, core:
   const service = () => core.accessor.get(IDashboardService);
   const visibility = (req: { headers: Record<string, unknown> }) => visibilityClientKind(callerClientKind(core, req.headers));
   const market = core.accessor.get(IDashboardMarketData);
-  const enabled = () => {
-    if (!core.accessor.get(IFlagService).enabled(CUSTOM_DASHBOARD_FLAG)) throw new DashboardError('disabled', 'Enable custom dashboards in experimental settings');
-  };
   const common = {
     tags: ['dashboards'], querystring: z.strictObject({}),
     errors: {
@@ -62,10 +58,10 @@ export function registerDashboardRoutes(app: GetRouteHost & PostRouteHost, core:
     async (req, reply) => { reply.send(okEnvelope(await service().saveWidgetState(req.params.dashboard_id, req.params.widget_id, req.body.expected_revision, req.body.state, visibility(req)), req.id)); }),
     defineRoute({ ...common, method: 'GET', path: '/dashboard-market/search', operationId: 'searchDashboardSecurities',
       querystring: z.strictObject({ query: z.string().trim().min(1).max(100) }), success: { data: z.object({ items: z.array(dashboardSecuritySchema) }) } },
-    async (req, reply) => { enabled(); reply.send(okEnvelope({ items: await market.search(req.query.query) }, req.id)); }),
+    async (req, reply) => { reply.send(okEnvelope({ items: await market.search(req.query.query) }, req.id)); }),
     defineRoute({ ...common, method: 'POST', path: '/dashboard-market/quotes', operationId: 'getDashboardQuotes', body: dashboardQuotesSchema, success: { data: z.object({ items: z.array(dashboardSnapshotSchema) }) } },
-    async (req, reply) => { enabled(); reply.send(okEnvelope({ items: await market.snapshots(req.body.symbols) }, req.id)); }),
+    async (req, reply) => { reply.send(okEnvelope({ items: await market.snapshots(req.body.symbols) }, req.id)); }),
     defineRoute({ ...common, method: 'POST', path: '/dashboard-market/series', operationId: 'getDashboardSeries', body: dashboardSeriesQuerySchema, success: { data: dashboardSeriesSchema } },
-    async (req, reply) => { enabled(); reply.send(okEnvelope(await market.series(req.body.symbol, req.body.days, req.body.adjustment), req.id)); }),
+    async (req, reply) => { reply.send(okEnvelope(await market.series(req.body.symbol, req.body.days, req.body.adjustment), req.id)); }),
   ], { errorResponse: dashboardErrorEnvelope });
 }
