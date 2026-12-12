@@ -32,6 +32,7 @@ beforeEach(() => {
   securities.sessionId = '';
   securities.desks = [];
   securities.expanded = [];
+  securities.defaultDeskId = undefined;
   host = document.createElement('div');
   document.body.append(host);
   app = createApp(Workbench);
@@ -47,6 +48,38 @@ afterEach(() => {
 });
 
 describe('证券工作台前端演示', () => {
+  it('真实会话顶部可重命名当前会话并将当前工作台设为默认', async () => {
+    app.unmount();
+    const renamed = vi.fn();
+    const desk = createDesk('research', '研究工作台');
+    const session = desk.sessions[0]!;
+    app = createApp({ render: () => h(Workbench, { realSessionTitle: '原会话标题', onRenameSession: renamed }, { conversation: () => h('div', '真实会话') }) });
+    app.mount(host);
+    await click('设为默认');
+    expect(securities.defaultDeskId).toBe(desk.id);
+    expect([...host.querySelectorAll('button')].find((button) => button.textContent === '默认')?.getAttribute('aria-pressed')).toBe('true');
+    await click('改名');
+    const input = host.querySelector<HTMLInputElement>('[role="dialog"] input')!;
+    expect(input.value).toBe('原会话标题');
+    input.value = '新的会话标题';
+    input.dispatchEvent(new Event('input'));
+    await nextTick();
+    await click('保存');
+    expect(renamed).toHaveBeenCalledWith(session, '新的会话标题');
+  });
+  it.each([
+    ['投行项目经理', 'banking', 'project', '项目资料自动检查'],
+    ['机构销售', 'sales', 'reports', '准备机构客户路演资料清单'],
+  ] as const)('选择%s预设后可创建对应工作台和独立会话', async (name, role, tab, task) => {
+    await click(name);
+    expect(host.querySelector('[role="dialog"]')?.textContent).toContain(`${name} · 岗位预设`);
+    await click('确认创建并进入对话');
+    expect(securities.desks[0]).toMatchObject({ role, name: `${name}工作台`, sessions: [{ tab }] });
+    expect(host.querySelector('[aria-label="工作台右栏"]')?.textContent).toContain(`${name}工作台`);
+    expect(host.querySelector('[aria-label="工作台右栏"]')?.textContent).toContain(task);
+    expect(host.querySelector('[aria-label="工作台右栏"]')?.textContent).not.toContain('投资顾问工作台');
+  });
+
   it('窗口由宽变窄时收起遮挡会话的工作台右栏，用户仍可手动打开', async () => {
     createDesk('research', '分析师台');
     await nextTick();

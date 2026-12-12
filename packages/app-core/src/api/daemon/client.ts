@@ -683,11 +683,12 @@ export class DaemonKimiWebApi implements KimiWebApi {
     cwd?: string;
     model?: string;
     workspaceId?: string;
+    metadata?: Record<string, unknown>;
     planMode?: boolean;
     worktree?: AppWorktreeSetupRequest;
   }): Promise<AppSession> {
     const body: Record<string, unknown> = {
-      metadata: input.cwd !== undefined ? { cwd: input.cwd } : {},
+      metadata: { ...input.metadata, ...(input.cwd !== undefined ? { cwd: input.cwd } : {}) },
     };
     if (input.workspaceId !== undefined) body['workspace_id'] = input.workspaceId;
     if (input.title !== undefined) body['title'] = input.title;

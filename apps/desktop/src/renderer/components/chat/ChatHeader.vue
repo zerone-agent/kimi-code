@@ -25,6 +25,7 @@ const sessionViews = sessionViewsStore();
 
 const props = withDefaults(defineProps<{
   sessionInfoEnabled?: boolean;
+  hideSessionInfo?: boolean;
   debugContextEnabled?: boolean;
   debugContextActive?: boolean;
 }>(), {
@@ -458,6 +459,7 @@ const isDev = import.meta.env.DEV;
     />
 
     <IconButton
+      v-if="!hideSessionInfo"
       class="ch-session-info"
       :class="{ open: sessionInfoEnabled }"
       :label="sessionInfoTooltip"

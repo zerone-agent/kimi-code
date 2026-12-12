@@ -307,12 +307,13 @@ export function usePromptPipeline(rawState: ExtendedState, deps: PromptPipelineD
   async function createSessionInWorkspace(
     ws: AppWorkspace,
     model: string | undefined,
-    opts?: { local?: boolean },
+    opts?: { local?: boolean; strictWorkspace?: boolean },
   ): Promise<{ session: AppSession; workspaceId: string | undefined }> {
     const api = getClientApi();
     const worktree = opts?.local === true ? undefined : useNewSessionEnvironment().worktreeRequest(ws.id);
     const request = worktree === undefined ? { cwd: ws.root, model } : { cwd: ws.root, model, worktree };
     const workspaceId = ws.id === ws.root ? undefined : ws.id;
+    if (opts?.strictWorkspace && workspaceId === undefined) throw new Error('A registered workspace is required');
     const rootIsListed = workspacesStore().workspaces.some((w) => w.id === ws.id);
     const cwd = workspaceId === undefined || rootIsListed ? ws.root : undefined;
     let session: AppSession;
@@ -320,7 +321,7 @@ export function usePromptPipeline(rawState: ExtendedState, deps: PromptPipelineD
       try {
         session = await api.createSession({ ...request, cwd, workspaceId });
       } catch (err) {
-        if (!isDaemonApiError(err) || err.code !== WORKSPACE_NOT_FOUND_CODE) throw err;
+        if (opts?.strictWorkspace || !isDaemonApiError(err) || err.code !== WORKSPACE_NOT_FOUND_CODE) throw err;
         session = await api.createSession({ ...request, workspaceId: undefined });
       }
     } catch (err) {
@@ -333,10 +334,11 @@ export function usePromptPipeline(rawState: ExtendedState, deps: PromptPipelineD
       }
       throw err;
     }
+    if (opts?.strictWorkspace && session.workspaceId !== ws.id) throw new Error('Created session does not belong to the requested workspace');
     return { session, workspaceId: session.workspaceId };
   }
 
-  async function createDraftSession(workspaceId: string, opts?: { local?: boolean }): Promise<string | null> {
+  async function createDraftSession(workspaceId: string, opts?: { local?: boolean; strictWorkspace?: boolean }): Promise<string | null> {
     const ws = workspacesStore().mergedWorkspaces.find((w) => w.id === workspaceId);
     if (!ws) return null;
     const stillOnStartingDraft = watchDraftEntry();
@@ -423,13 +425,14 @@ export function usePromptPipeline(rawState: ExtendedState, deps: PromptPipelineD
   async function startSessionAndSendPrompt(
     workspaceId: string,
     prompt: PromptEnvelope,
+    opts?: { strictWorkspace?: boolean },
   ): Promise<{ sessionId: string | null; promptRejected: boolean; concurrent?: boolean }> {
     if (!promptStore().tryBeginStartingFirstPrompt(workspaceId)) {
       return { sessionId: null, promptRejected: false, concurrent: true };
     }
     let createdId: string | null = null;
     try {
-      const sid = await createDraftSession(workspaceId);
+      const sid = await createDraftSession(workspaceId, opts);
       if (!sid) return { sessionId: null, promptRejected: false };
       createdId = sid;
       const outcome = await submitPromptInternal(sid, prompt, { throughWorktreeHold: true });
@@ -449,12 +452,13 @@ export function usePromptPipeline(rawState: ExtendedState, deps: PromptPipelineD
     attachments?: PromptAttachment[],
     snapshot?: PromptEnvelope['snapshot'],
     skillPath?: string,
+    opts?: { strictWorkspace?: boolean },
   ): Promise<{ sessionId: string | null; activated: boolean }> {
     if (!promptStore().tryBeginStartingFirstPrompt(workspaceId)) return { sessionId: null, activated: false };
     const savedSnapshot = snapshot === undefined ? undefined : structuredClone(snapshot);
     let createdId: string | null = null;
     try {
-      const sid = await createDraftSession(workspaceId);
+      const sid = await createDraftSession(workspaceId, opts);
       if (!sid) return { sessionId: null, activated: false };
       createdId = sid;
       const activated = await modelProvider.activateSkill(skillName, args, attachments, sid, { snapshot: savedSnapshot, skillPath });

@@ -21,6 +21,8 @@ import { toHtmlEl, useTranscriptScrollBinding } from '../../composables/useTrans
 import { useTranscriptStabilityProbe } from '../../composables/useTranscriptStabilityProbe';
 import WorkspaceHome from './WorkspaceHome.vue';
 import SecuritiesHome from '../securities/SecuritiesHome.vue';
+import { workbenchRecommendations } from '../../securities/recommendations';
+import type { Role as WorkbenchRole } from '../../securities/state';
 import { useSecurities } from '../securities/useSecurities';
 import { securitiesRoles, type SecuritiesSkill } from '../securities/catalog';
 import { WorkspaceRecentSessions } from '@moonshot-ai/app-components';
@@ -69,6 +71,10 @@ const props = defineProps<{
   draftScopeKey?: string;
   workbenchSkillPicker?: boolean;
   workbenchSkillRole?: 'research' | 'advisor';
+  workbenchRole?: WorkbenchRole;
+  workbenchName?: string;
+  workbenchId?: string;
+  workbenchOptions?: { id: string; name: string }[];
   supportsReplyFeedback: boolean;
   status: ConversationStatus;
   planMode?: boolean;
@@ -102,6 +108,7 @@ const emit = defineEmits<{
   quoteAction: [payload: SelectionActionPayload];
   screenshot: [];
   selectWorkspace: [workspaceId: string];
+  selectWorkbench: [workbenchId: string];
   addWorkspace: [];
   openWorkspaceFiles: [];
   openWorkspaceFile: [path: string];
@@ -131,7 +138,9 @@ const screenshotProps = computed(() => ({
 
 const client = useKimiWebClient();
 const securities = useSecurities();
-const securitiesHome = computed(() => client.experimentalFlags.value['securities_workspace'] === true && !starting.value && !previewChatActive.value);
+const workbenchHome = computed(() => Boolean(props.workbenchRole) && !starting.value && !previewChatActive.value);
+const securitiesHome = computed(() => !props.workbenchRole && client.experimentalFlags.value['securities_workspace'] === true && !starting.value && !previewChatActive.value);
+const brandedHome = computed(() => workbenchHome.value || securitiesHome.value);
 const securitiesRoleLabel = computed(() => securitiesRoles.find(item => item.id === securities.role.value)?.title);
 const securitiesSelection = computed(() => securities.selectedByWorkspace.value[client.activeWorkspaceId.value ?? '']);
 const securitiesContextOpen = ref(false);
@@ -955,6 +964,7 @@ defineExpose({ loadComposerForEdit, prependComposerTaskPrompt, insertSecuritiesP
     <ChatHeader
       v-if="chatActive && !mobile && !(turns.length === 0 && !sessionLoading)"
       :session-info-enabled="sessionInfoVisible"
+      :hide-session-info="Boolean(workbenchRole)"
       :debug-context-enabled="debugModeEnabled && Boolean(sessionId)"
       :debug-context-active="showDebugContext"
       @copy-all="(onCopied) => chatPaneRef?.copyConversation(onCopied)"
@@ -1010,25 +1020,25 @@ defineExpose({ loadComposerForEdit, prependComposerTaskPrompt, insertSecuritiesP
         @touchstart.passive="onPanesTouchStart"
         @touchmove.passive="onPanesTouchMove"
       >
-        <div class="content-wrap" :class="[mobile ? 'align-mobile' : 'align-center', { 'securities-start': securitiesHome && isEmptyDraft }]" :style="previewChatActive && turns.length === 0 && !sessionLoading ? { paddingBottom: '0px' } : contentWrapStyle">
+        <div class="content-wrap" :class="[mobile ? 'align-mobile' : 'align-center', { 'securities-start': brandedHome && isEmptyDraft }]" :style="previewChatActive && turns.length === 0 && !sessionLoading ? { paddingBottom: '0px' } : contentWrapStyle">
           <template v-if="turns.length === 0 && !sessionLoading">
-            <div v-if="!previewChatActive && !securitiesHome" class="empty-spacer" />
-            <div v-if="securitiesHome" class="securities-brand"><h1>华泰证券 · 研序</h1><p>让专业有据，让工作有序。</p></div>
+            <div v-if="!previewChatActive && !brandedHome" class="empty-spacer" />
+            <div v-if="brandedHome" class="securities-brand"><h1>华泰证券 · 研序</h1><p>让专业有据，让工作有序。</p></div>
             <WorkspaceHome
-              v-if="showWorkspaceHome && !previewChatActive && !securitiesHome"
+              v-if="showWorkspaceHome && !previewChatActive && !brandedHome"
               :workspace-name="activeWorkspaceLabel"
               :workspace-root="panelRoots.root"
               :workspace-dirs="panelRoots.roots"
               :workspace-host-id="activeHostId"
             />
-            <div v-else-if="!previewChatActive && !securitiesHome" class="empty-hint">
+            <div v-else-if="!previewChatActive && !brandedHome" class="empty-hint">
               <KimiCodeWordmark v-if="!starting" class="empty-logo" />
               <span v-else class="empty-hint-title is-starting">
                 <Spinner size="sm" />
                 <span>{{ t('conversation.starting') }}</span>
               </span>
             </div>
-            <div v-if="!starting && !previewChatActive && !securitiesHome" class="ws-pill-row">
+            <div v-if="!starting && !previewChatActive && !brandedHome" class="ws-pill-row">
               <div v-if="hasWorkspaces" class="ws-anchor">
                 <Tooltip :text="t('conversation.switchWorkspace')">
                   <button
@@ -1115,7 +1125,7 @@ defineExpose({ loadComposerForEdit, prependComposerTaskPrompt, insertSecuritiesP
               :before-submit="gateSubmit"
               :defer-submit-reset="true"
               :extra-builtin-commands="feedbackCommands"
-              :placeholder-text="securitiesHome ? (securities.role.value === 'research' ? '整理行业情报，或检查报告中的数字与引用…' : '整理客户回访，或解释账户中的资金与持仓变化…') : undefined"
+              :placeholder-text="workbenchRole ? workbenchRecommendations[workbenchRole].placeholder : securitiesHome ? (securities.role.value === 'research' ? '整理行业情报，或检查报告中的数字与引用…' : '整理客户回访，或解释账户中的资金与持仓变化…') : undefined"
               v-bind="screenshotProps"
               @submit="handleComposerSubmit"
               @steer="handleComposerSteer"
@@ -1126,6 +1136,25 @@ defineExpose({ loadComposerForEdit, prependComposerTaskPrompt, insertSecuritiesP
               @login="emit('login')"
               @configure-model="emit('configureModel')"
             />
+            <template v-if="workbenchHome && workbenchRole">
+              <div class="workbench-home-picker">
+                <label for="workbench-home-select">工作台</label>
+                <select id="workbench-home-select" :value="workbenchId" aria-label="选择对话工作台" @change="emit('selectWorkbench', ($event.target as HTMLSelectElement).value)">
+                  <option v-for="option in workbenchOptions" :key="option.id" :value="option.id">{{ option.name }}</option>
+                </select>
+                <span>使用本台资料</span>
+              </div>
+              <section class="workbench-home-recommendations" aria-label="证券工作推荐">
+                <div class="workbench-home-heading"><strong>证券工作推荐</strong><span>{{ workbenchRecommendations[workbenchRole].group }}</span></div>
+                <div class="workbench-home-grid">
+                  <button v-for="(item, index) in workbenchRecommendations[workbenchRole].items" :key="item.title" type="button" class="workbench-home-card" @click="prependComposerTaskPrompt(item.prompt)">
+                    <span class="workbench-home-icon"><Icon :name="index === 1 ? 'search' : 'file-text'" /></span>
+                    <span class="workbench-home-copy"><strong>{{ item.title }}</strong><small>{{ item.detail }}</small></span>
+                    <span aria-hidden="true">→</span>
+                  </button>
+                </div>
+              </section>
+            </template>
             <template v-if="securitiesHome">
               <div class="securities-context">
                 <button type="button" @click="emit('addWorkspace')"><Icon name="folder-plus" aria-hidden="true" />新建项目</button>
@@ -1159,7 +1188,7 @@ defineExpose({ loadComposerForEdit, prependComposerTaskPrompt, insertSecuritiesP
             <div v-if="wsPickOpen" class="ws-backdrop" @click="closeWsPick()" />
             <!-- The lower spacer hosts the recent sessions: the hero keeps its
                  fixed vertical middle whether or not the list exists. -->
-            <div v-if="!previewChatActive && !securitiesHome" class="empty-spacer empty-tail">
+            <div v-if="!previewChatActive && !brandedHome" class="empty-spacer empty-tail">
               <WorkspaceRecentSessions
                 v-if="showWorkspaceHome && recentSessions.length > 0"
                 :sessions="recentSessions"
@@ -1484,6 +1513,21 @@ defineExpose({ loadComposerForEdit, prependComposerTaskPrompt, insertSecuritiesP
 .securities-start .empty-composer :deep(.composer-card) { border-color: #e2e5e1; border-radius: 18px; box-shadow: 0 5px 20px #1c2a1d0c; }
 .securities-start .empty-composer:not(.expanded) :deep(.ph) { min-height: 74px; font-size: 15px; }
 .securities-start .empty-composer :deep(.send) { background: #265c4d; color: #fff; border-radius: 6px; }
+.workbench-home-picker { display: flex; align-items: center; gap: 9px; width: min(760px, 100%); padding: 12px 4px; font-size: 12px; color: var(--color-text-secondary); }
+.workbench-home-picker select { max-width: 50%; padding: 6px 26px 6px 9px; border: 1px solid var(--color-line); border-radius: 6px; background: var(--color-sidebar-bg); color: var(--color-text); }
+.workbench-home-recommendations { width: min(760px, 100%); margin-top: 32px; }
+.workbench-home-heading { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; margin-bottom: 14px; font-size: 14px; }
+.workbench-home-heading span { color: var(--color-text-secondary); font-size: 12px; }
+.workbench-home-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.workbench-home-card { display: flex; align-items: center; gap: 12px; min-width: 0; min-height: 78px; padding: 14px; text-align: left; border: 1px solid var(--color-line); border-radius: 8px; background: var(--color-sidebar-bg); color: var(--color-text); cursor: pointer; }
+.workbench-home-card:hover { background: var(--color-hover); }
+.workbench-home-icon { flex: none; display: grid; place-items: center; width: 36px; height: 36px; border-radius: 8px; background: #eef1fb; color: #2b3f94; }
+.workbench-home-icon :deep(.kw-icon) { width: 20px; height: 20px; }
+:global(html[data-color-scheme='dark']) .workbench-home-icon { background: #303b58; color: #b3c0ff; }
+.workbench-home-copy { display: grid; flex: 1; min-width: 0; gap: 5px; }
+.workbench-home-copy strong { font-size: 13px; }
+.workbench-home-copy small { color: var(--color-text-secondary); font-size: 12px; line-height: 1.5; }
+@media (max-width: 650px) { .workbench-home-grid { grid-template-columns: 1fr; } }
 .securities-context { display: flex; align-items: center; gap: 17px; width: min(760px, 100%); min-height: 44px; padding: 0 20px; border-radius: 0 0 18px 18px; background: #f5f6f5; color: #737b74; font-size: 12px; box-sizing: border-box; }
 .securities-context button { display: inline-flex; align-items: center; gap: 5px; padding: 7px 0; border: 0; background: none; color: #626b64; font: inherit; white-space: nowrap; cursor: pointer; }
 .securities-context button:disabled { opacity: .5; cursor: default; }

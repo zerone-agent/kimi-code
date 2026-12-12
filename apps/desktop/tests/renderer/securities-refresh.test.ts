@@ -16,6 +16,17 @@ afterEach(() => {
 });
 
 describe('刷新后恢复工作台', () => {
+  it('恢复带真实项目和首个真实会话的新工作台', async () => {
+    const state = await import('../../src/renderer/securities/state');
+    state.createDesk('research', '项目工作台', { workspaceId: 'project-a', workspaceRoot: '/test/a', sessionId: 'session-a' });
+    window.history.replaceState({}, '', '/sessions/session-a');
+    await nextTick();
+    vi.resetModules();
+    const restored = await import('../../src/renderer/securities/state');
+    expect(restored.activeDesk()).toMatchObject({ workspaceId: 'project-a', workspaceRoot: '/test/a' });
+    expect(restored.activeSession()?.kimiSessionId).toBe('session-a');
+  });
+
   it('刷新已绑定的工作台会话时保留工作台及右栏上下文', async () => {
     const state = await import('../../src/renderer/securities/state');
     state.createDesk('research', '测试工作台');

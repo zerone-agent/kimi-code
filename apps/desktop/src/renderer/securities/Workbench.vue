@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { workbenchRecommendations } from './recommendations';
 import { computed, nextTick, onMounted, onUnmounted, ref, useSlots, watch } from 'vue';
 import quotes from './quotes.json';
 import { createRealReplyDraft, materialProvenanceLabel, materialVersionLabel, type RealReplyCandidate } from './real-session';
@@ -8,6 +9,7 @@ import {
   createDesk,
   makeId,
   openSession,
+  roleNames,
   securities,
   storageError,
   selectCustomer,
@@ -20,16 +22,18 @@ import {
   type Tab,
 } from './state';
 
-const props = withDefaults(defineProps<{ realReplies?: RealReplyCandidate[]; queuePaused?: boolean; queueStorageFailed?: boolean; reportError?: string }>(), { realReplies: () => [], queuePaused: false, queueStorageFailed: false, reportError: '' });
-const emit = defineEmits<{ taskPrompt: [prompt: string]; selectMaterial: [material: Material]; resumeQueue: [] }>();
+const props = withDefaults(defineProps<{ realReplies?: RealReplyCandidate[]; queuePaused?: boolean; queueStorageFailed?: boolean; reportError?: string; creatingWorkbench?: boolean; createError?: string; realSessionTitle?: string }>(), { realReplies: () => [], queuePaused: false, queueStorageFailed: false, reportError: '', creatingWorkbench: false, createError: '', realSessionTitle: '' });
+const emit = defineEmits<{ taskPrompt: [prompt: string]; selectMaterial: [material: Material]; resumeQueue: []; createWorkbench: [role: Role, name: string]; bindLegacyWorkbench: []; renameSession: [session: Session, title: string] }>();
 const slots = useSlots();
 const desk = computed(activeDesk);
 const session = computed(activeSession);
 const roleChoice = ref<Role | null>(null);
+watch(() => securities.selecting, (selecting) => { if (!selecting) modal.value = null; });
 const deskName = ref('');
 const modal = ref<
   | 'create'
   | 'settings'
+  | 'rename-session'
   | 'materials'
   | 'skills'
   | 'conflict'
@@ -73,6 +77,7 @@ const savedPosition = ref(0);
 const hasSelection = ref(false);
 const demoTimers = new Map<string, number>();
 const tempName = ref('');
+const tempSessionName = ref('');
 const tempHeatmap = ref(true);
 const conflictingVersion = ref<Material | null>(null);
 const conflictingSuggestion = ref<Suggestion | null>(null);
@@ -322,51 +327,35 @@ const comparison = computed(() =>
 );
 const customer = computed(() => customers.find((item) => item.name === session.value?.customer));
 const tabs = computed<{ id: Tab; label: string }[]>(() => [
-  desk.value?.role === 'research'
-    ? { id: 'industry', label: '行业情报' }
-    : { id: 'customers', label: '客户' },
+  ...(desk.value?.role === 'research'
+    ? [{ id: 'industry' as const, label: '行业情报' }]
+    : desk.value?.role === 'advisor' ? [{ id: 'customers' as const, label: '客户' }]
+    : desk.value?.role === 'banking' ? [{ id: 'project' as const, label: '项目资料' }]
+    : desk.value?.role === 'sales' ? [{ id: 'reports' as const, label: '研报' }] : []),
   ...(desk.value?.role === 'research' ? [{ id: 'market' as const, label: '行情' }] : []),
   { id: 'shared', label: '共享' },
   { id: 'evidence', label: '证据' },
   { id: 'artifacts', label: '产物' },
 ]);
-const actions = computed(() =>
-  desk.value?.role === 'research'
-    ? [
-        {
-          title: '准备晨会简报',
-          detail: '汇总行情与公司公告，整理带出处的晨会要点',
-          prompt: '请根据所选行情和公告准备晨会简报。',
-        },
-        {
-          title: '每日行业情报',
-          detail: '梳理重点公司变化与待查事项',
-          prompt: '请梳理关注公司的重要变化，并列明出处。',
-        },
-        {
-          title: '研究报告检查',
-          detail: '核对报告中的数字、日期和依据',
-          prompt: '请检查研究报告中的数字、日期和出处。',
-        },
-      ]
-    : [
-        {
-          title: '准备客户回访',
-          detail: '整理上次沟通、今日待办和回访提纲',
-          prompt: '请结合客户沟通记录准备回访提纲。',
-        },
-        {
-          title: '解释账户变化',
-          detail: '查看账户变化，准备客户可读的说明',
-          prompt: '请解释本期账户变化并列出待核实项。',
-        },
-        {
-          title: '整理今日待办',
-          detail: '按回访原因梳理今日工作',
-          prompt: '请整理今日回访和待办事项。',
-        },
-      ]
-);
+const actions = computed(() => {
+  const role = desk.value?.role;
+  if (!role) return [];
+  const items = workbenchRecommendations[role].items;
+  return role === 'advisor'
+    ? [...items.map((item, index) => ({ ...item, title: index === 0 ? '准备客户回访' : '解释账户变化' })), { title: '整理今日待办', detail: '按回访原因梳理今日工作', prompt: '请整理今日回访和待办事项。' }]
+    : items;
+});
+const projectSamples: Material[] = [
+  { id: 'project-licence', name: '营业执照', version: '示例', kind: '文件', provenance: 'demo', content: '演示项目：应交 1 份，已登记 1 份。' },
+  { id: 'project-audit', name: '财务审计报告', version: '2025 年度 · 示例', kind: '文件', provenance: 'demo', content: '演示项目：2025 年度报告已登记 1 份。' },
+  { id: 'project-contracts', name: '前十大客户合同', version: '示例', kind: '文件', provenance: 'demo', content: '演示项目：应交 10 份，已登记 8 份，还缺合同 09 和合同 10。' },
+  { id: 'project-signatures', name: '股东签字文件', version: '示例', kind: '文件', provenance: 'demo', content: '演示项目：应交 1 套，当前尚未登记。' },
+];
+const salesSamples: Material[] = [
+  { id: 'sales-weekly', name: '先进制造行业周报', version: 'v2 · 示例', kind: '文件', provenance: 'demo', content: '演示材料：已发布，样例客户景明基金可分发。' },
+  { id: 'sales-energy', name: '新能源产业链跟踪', version: 'v1 · 示例', kind: '文件', provenance: 'demo', content: '演示材料：已发布，样例客户景明基金可分发。' },
+  { id: 'sales-note', name: '重点公司内部调研笔记', version: '内部草稿 · 示例', kind: '文件', provenance: 'demo', content: '演示材料：标记为限内部使用。' },
+];
 const otherSkills = [
   { title: '资料摘要', detail: '归纳所选材料的要点' },
   { title: '事实核对', detail: '整理需要核实的事实和依据' },
@@ -396,11 +385,15 @@ const canShowArtifact = computed(
 
 function chooseRole(role: Role): void {
   roleChoice.value = role;
-  deskName.value = role === 'research' ? '证券分析师工作台' : '投资顾问工作台';
+  deskName.value = `${roleNames[role]}工作台`;
   modal.value = 'create';
 }
 function confirmCreate(): void {
   if (!roleChoice.value) return;
+  if (slots.conversation) {
+    emit('createWorkbench', roleChoice.value, deskName.value.trim() || `${roleNames[roleChoice.value]}工作台`);
+    return;
+  }
   createDesk(roleChoice.value, deskName.value);
   modal.value = null;
   void nextTick(() => composer.value?.focus());
@@ -1019,6 +1012,18 @@ function saveAttachment(name: string): void {
     ...(session.value.customer ? { customer: session.value.customer } : {}),
   });
 }
+function showRenameSession(): void {
+  if (!session.value) return;
+  tempSessionName.value = session.value.name === '新对话' && props.realSessionTitle ? props.realSessionTitle : session.value.name;
+  modal.value = 'rename-session';
+}
+function saveSessionName(): void {
+  const title = tempSessionName.value.trim();
+  if (!session.value || !title) return;
+  if (slots.conversation) emit('renameSession', session.value, title);
+  else session.value.name = title;
+  modal.value = null;
+}
 function showSettings(): void {
   if (!desk.value) return;
   tempName.value = desk.value.name;
@@ -1083,59 +1088,52 @@ function visibleShared(item: Material): boolean {
 
 <template>
   <main class="workbench" aria-label="证券工作台演示">
-    <section v-if="securities.selecting || !desk || !session" class="presets">
-      <p v-if="storageError" class="error" role="alert">{{ storageError }}</p>
-      <div class="eyebrow">按岗位开始工作</div>
-      <h1>你的工作，从这里展开。</h1>
-      <p class="subtle">选择一个预设，确认后在「我的工作台」中继续对话。</p>
-      <button
-        v-if="!securities.desks.length"
-        class="link"
-        type="button"
-        @click="createDesk('research', '证券分析师示例台')"
-      >
-        体验分析师示例工作台 ↗
-      </button>
-      <div class="preset-grid">
-        <button class="preset" type="button" @click="chooseRole('research')">
-          <div class="preset-cover research" aria-hidden="true">
-            <span class="preset-icon">研</span
-            ><span class="preset-lines"><i></i><i></i><i></i></span>
-          </div>
-          <div class="preset-copy">
-            <h2>证券分析师</h2>
-            <p>准备投研晨会，跟踪十家公司情报，并检查研究报告。</p>
-            <small>投研晨会 · 行业情报 · 报告检查</small>
-            <div class="preset-footer">
-              <span>行业情报与报告检查清单</span><strong>选择预设 ↗</strong>
-            </div>
-          </div>
-        </button>
-        <button class="preset" type="button" @click="chooseRole('advisor')">
-          <div class="preset-cover advisor" aria-hidden="true">
-            <span class="preset-icon">财</span
-            ><span class="preset-lines"><i></i><i></i><i></i></span>
-          </div>
-          <div class="preset-copy">
-            <h2>投资顾问</h2>
-            <p>先看该回访的客户，再用清楚的语言解释账户变化。</p>
-            <small>客户回访 · 沟通待办 · 账户解释</small>
-            <div class="preset-footer">
-              <span>客户回访与账户说明</span><strong>选择预设 ↗</strong>
-            </div>
-          </div>
-        </button>
+    <section v-if="securities.selecting || !desk || !session" class="presets-shell">
+      <header class="preset-page-head">
+        <div><span>华泰研序</span><span> / </span><strong>工作台</strong></div>
+        <button v-if="desk && session" type="button" @click="securities.selecting = false">回到对话 →</button>
+      </header>
+      <div class="presets">
+        <p v-if="storageError" class="error" role="alert">{{ storageError }}</p>
+        <div class="eyebrow">按岗位开始工作</div>
+        <h1>你的工作，从这里展开。</h1>
+        <p class="subtle">选择一个预设，确认后在「我的工作台」中继续对话。</p>
+        <div class="preset-grid">
+          <button class="preset" type="button" @click="chooseRole('research')">
+            <div class="preset-cover" aria-hidden="true"><span class="preset-icon"><svg viewBox="0 0 24 24"><path d="M4 19l16 0" /><path d="M4 15l4 -6l4 2l4 -5l4 4" /></svg></span><span class="preset-domain">市场与公司</span></div>
+            <div class="preset-copy"><h2>证券分析师</h2><p>准备投研晨会，跟踪十家公司情报，并检查研究报告。</p><small>投研晨会 · 行业情报 · 报告检查</small><div class="preset-footer"><span>行业情报与报告检查清单</span><strong>选择预设 ↗</strong></div></div>
+          </button>
+          <button class="preset" type="button" @click="chooseRole('advisor')">
+            <div class="preset-cover" aria-hidden="true"><span class="preset-icon"><svg viewBox="0 0 24 24"><path d="M5 7a4 4 0 1 0 8 0a4 4 0 0 0 -8 0" /><path d="M3 21v-2a4 4 0 0 1 4 -4h4a4 4 0 0 1 4 4v2" /><path d="M16 3.13a4 4 0 0 1 0 7.75" /><path d="M21 21v-2a4 4 0 0 0 -3 -3.85" /></svg></span><span class="preset-domain">客户与账户</span></div>
+            <div class="preset-copy"><h2>投资顾问</h2><p>先看该回访的客户，再用清楚的语言解释账户变化。</p><small>客户回访 · 沟通待办 · 账户解释</small><div class="preset-footer"><span>客户回访与账户说明</span><strong>选择预设 ↗</strong></div></div>
+          </button>
+          <button class="preset" type="button" @click="chooseRole('banking')">
+            <div class="preset-cover" aria-hidden="true"><span class="preset-icon"><svg viewBox="0 0 24 24"><path d="M9.615 20h-2.615a2 2 0 0 1 -2 -2v-12a2 2 0 0 1 2 -2h8a2 2 0 0 1 2 2v8" /><path d="M14 19l2 2l4 -4" /><path d="M9 8h4" /><path d="M9 12h2" /></svg></span><span class="preset-domain">资料与核验</span></div>
+            <div class="preset-copy"><h2>投行项目经理</h2><p>检查项目资料缺件，核对多份文件中的数字与出处。</p><small>演示文件夹 · 缺件检查 · 跨文件核对</small><div class="preset-footer"><span>资料检查与数据核对</span><strong>选择预设 ↗</strong></div></div>
+          </button>
+          <button class="preset" type="button" @click="chooseRole('sales')">
+            <div class="preset-cover" aria-hidden="true"><span class="preset-icon"><svg viewBox="0 0 24 24"><path d="M3 21l18 0" /><path d="M9 8l1 0" /><path d="M9 12l1 0" /><path d="M9 16l1 0" /><path d="M14 8l1 0" /><path d="M14 12l1 0" /><path d="M14 16l1 0" /><path d="M5 21v-16a2 2 0 0 1 2 -2h10a2 2 0 0 1 2 2v16" /></svg></span><span class="preset-domain">研究与路演</span></div>
+            <div class="preset-copy"><h2>机构销售</h2><p>核对研报与客户分发范围，整理路演资料。</p><small>已发布研报 · 分发范围 · 路演准备</small><div class="preset-footer"><span>路演资料清单</span><strong>选择预设 ↗</strong></div></div>
+          </button>
+        </div>
+        <p class="subtle note">每张工作台可以开启多个对话。同台对话共享资料、证据和产物；也可以从同一预设创建不同工作台。</p>
       </div>
-      <p class="subtle note">每张工作台可以开启多个对话，同一工作台可共享资料。</p>
     </section>
 
     <template v-else>
       <section class="conversation">
         <p v-if="storageError" class="error" role="alert">{{ storageError }}</p>
+        <p v-if="$slots.conversation && !desk.workspaceId && !desk.sessions.some((item) => item.kimiSessionId)" class="real-chat-note">
+          旧工作台尚未绑定项目，原有草稿和资料会保留。
+          <button type="button" class="link" :disabled="props.creatingWorkbench" @click="emit('bindLegacyWorkbench')">{{ props.creatingWorkbench ? '正在创建项目…' : '创建专属项目并绑定' }}</button>
+          <span v-if="props.createError" class="error" role="alert">{{ props.createError }}</span>
+        </p>
         <template v-if="$slots.conversation">
           <header class="conversation-head">
-            <div><strong>{{ desk.name }}</strong><span> / {{ session.name }}</span></div>
+            <div><strong>{{ desk.name }}</strong><span> / {{ session.name === '新对话' && props.realSessionTitle ? props.realSessionTitle : session.name }}</span></div>
             <div class="head-actions">
+              <button type="button" @click="showRenameSession">改名</button>
+              <button type="button" :aria-pressed="securities.defaultDeskId === desk.id" @click="securities.defaultDeskId = desk.id">{{ securities.defaultDeskId === desk.id ? '默认' : '设为默认' }}</button>
               <button type="button" @click="panelHidden = !panelHidden">
                 {{ panelHidden ? '打开工作台' : '收起工作台' }}
               </button>
@@ -1147,7 +1145,6 @@ function visibleShared(item: Material): boolean {
           </p>
           <p v-if="props.queueStorageFailed" class="real-chat-note" role="alert">队列未能保存到浏览器；刷新或关闭页面可能丢失等待项。</p>
           <p v-if="props.reportError" class="real-chat-note" role="alert">{{ props.reportError }}</p>
-          <p class="real-chat-note">右栏行情和公告为演示资料，明确选择后会带入输入框。</p>
           <div class="native-conversation"><slot name="conversation" /></div>
         </template>
         <template v-else>
@@ -1445,7 +1442,7 @@ function visibleShared(item: Material): boolean {
       <aside v-if="!panelHidden" class="work-panel" aria-label="工作台右栏">
         <header class="panel-head">
           <div>
-            <strong>{{ desk.role === 'research' ? '证券分析师工作台' : '投资顾问工作台' }}</strong
+            <strong>{{ roleNames[desk.role] }}工作台</strong
             ><small>{{ desk.name }} · 演示数据</small>
           </div>
           <div class="panel-tools">
@@ -1508,6 +1505,20 @@ function visibleShared(item: Material): boolean {
               </button>
             </div></template
           >
+          <template v-else-if="session.tab === 'project'">
+            <div class="hero"><span class="meta">投行项目经理工作台 · 示例数据</span><h2>项目资料检查</h2><strong>2 项待补</strong><p>对照资料清单检查收件，核对合同和报表中的数字。</p></div>
+            <div class="panel-actions"><button v-for="action in actions" :key="action.title" type="button" @click="fillPrompt(action.prompt)">{{ action.title }} ↗</button></div>
+            <div class="section-title"><strong>演示项目资料</strong><span>模拟</span></div>
+            <button v-for="(item, index) in projectSamples" :key="item.id" type="button" class="list-card" @click="showSource(item, 'project')"><span><b>{{ item.name }}</b><small>{{ item.content }}</small></span><em>{{ index < 2 ? '已收到' : index === 2 ? '缺少 2 份' : '尚未提供' }}</em></button>
+            <p class="demo-note">以上为虚构演示项目。实际检查请先选择或上传资料。</p>
+          </template>
+          <template v-else-if="session.tab === 'reports'">
+            <div class="hero"><span class="meta">机构销售工作台 · 示例数据</span><h2>机构客户路演</h2><strong>景明基金</strong><p>先进制造主题 · 核对研报版本和客户分发范围。</p></div>
+            <div class="section-title"><strong>待核对资料</strong><span>演示材料</span></div>
+            <button v-for="(item, index) in salesSamples" :key="item.id" type="button" class="list-card" @click="showSource(item, 'reports')"><span><b>{{ item.name }}</b><small>{{ item.version }}</small></span><em>{{ index === 2 ? '限内部' : '可分发' }}</em></button>
+            <div class="panel-actions"><button v-for="action in actions" :key="action.title" type="button" @click="fillPrompt(action.prompt)">{{ action.title }} ↗</button></div>
+            <p class="demo-note">客户和研报均为虚构样例，分发范围不代表真实授权。</p>
+          </template>
           <template v-else-if="session.tab === 'industry'"
             ><div class="hero">
               <span class="meta">证券分析师工作台 · 今日研究关注</span>
@@ -1922,16 +1933,20 @@ function visibleShared(item: Material): boolean {
       <section class="modal" role="dialog" aria-modal="true">
         <template v-if="modal === 'create'"
           ><h2>确认创建工作台</h2>
-          <p>{{ roleChoice === 'research' ? '证券分析师' : '投资顾问' }} · 岗位预设</p>
+          <p>{{ roleChoice ? roleNames[roleChoice] : '' }} · 岗位预设</p>
           <label>工作台名称<input v-model="deskName" maxlength="30" autofocus /></label>
-          <p class="meta">确认后加入左侧「我的工作台」，并创建第一个对话。</p>
+          <p class="meta">确认后自动创建专属目录、项目和第一个对话。</p><p v-if="props.createError" class="error" role="alert">{{ props.createError }}</p>
           <footer>
             <button type="button" @click="modal = null">取消</button
-            ><button class="primary" type="button" @click="confirmCreate">
-              确认创建并进入对话 →
+            ><button class="primary" type="button" :disabled="props.creatingWorkbench" @click="confirmCreate">
+              {{ props.creatingWorkbench ? '正在创建工作台…' : '确认创建并进入对话 →' }}
             </button>
           </footer></template
-        ><template v-else-if="modal === 'settings'"
+        ><template v-else-if="modal === 'rename-session'">
+          <h2>重命名对话</h2>
+          <label>对话名称<input v-model="tempSessionName" maxlength="60" autofocus @keydown.enter.prevent="saveSessionName" /></label>
+          <footer><button type="button" @click="modal = null">取消</button><button class="primary" type="button" :disabled="!tempSessionName.trim()" @click="saveSessionName">保存</button></footer>
+        </template><template v-else-if="modal === 'settings'"
           ><h2>布置当前工作台</h2>
           <label>工作台名称<input v-model="tempName" maxlength="30" /></label
           ><label v-if="desk?.role === 'research'" class="check"

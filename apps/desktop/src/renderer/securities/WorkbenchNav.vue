@@ -4,7 +4,7 @@ import type { SessionDisplayStatus } from '@moonshot-ai/app-core/lib';
 import { clearUnboundWorkbenchSessions, newSession, openSession, securities, type Desk, type Session } from './state';
 import { clearOrphanWorkbenchDrafts, orphanWorkbenchDraftKeys } from './orphan-drafts';
 
-const props = withDefaults(defineProps<{ realStatuses?: Record<string, SessionDisplayStatus> }>(), { realStatuses: () => ({}) });
+const props = withDefaults(defineProps<{ realStatuses?: Record<string, SessionDisplayStatus>; realTitles?: Record<string, string> }>(), { realStatuses: () => ({}), realTitles: () => ({}) });
 
 const orphanDraftResult = ref<string | null>(null);
 const liveWorkbenchSessionIds = () => securities.desks.flatMap((desk) => desk.sessions.map((session) => session.id));
@@ -62,6 +62,9 @@ function customers(desk: Desk): string[] {
 function confirmClearUnboundSessions(): void {
   if (window.confirm('将删除所有未关联 Kimi 真实会话的工作台会话及其草稿，并移除清理后为空的工作台。已关联真实会话和其所在工作台的共享资料会保留。此操作无法在页面内撤销。')) clearUnboundWorkbenchSessions();
 }
+function sessionTitle(session: Session): string {
+  return session.name === '新对话' && session.kimiSessionId ? props.realTitles[session.kimiSessionId] || session.name : session.name;
+}
 function sessionStatusLabel(session: Session): string {
   if (session.kimiSessionId) {
     switch (props.realStatuses[session.kimiSessionId]) {
@@ -110,10 +113,13 @@ function rename(session: Session): void {
       </button>
     </div>
     <div v-for="desk in securities.desks" :key="desk.id" class="desk">
-      <div class="desk-line">
+      <div class="desk-line" :class="{ active: securities.active && securities.deskId === desk.id }">
         <button type="button" class="desk-name" @click="toggleDesk(desk)">
-          {{ securities.expanded.includes(desk.id) ? '⌄' : '›' }}
-          {{ desk.name }}
+          <span class="desk-chevron" aria-hidden="true">{{ securities.expanded.includes(desk.id) ? '⌄' : '›' }}</span>
+          <svg class="desk-folder" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+            <path d="M5 4h4l3 3h7a2 2 0 0 1 2 2v8a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-11a2 2 0 0 1 2 -2" />
+          </svg>
+          <span class="desk-label">{{ desk.name }}</span>
         </button>
         <button
           type="button"
@@ -134,7 +140,7 @@ function rename(session: Session): void {
           }"
         >
           <button class="session" type="button" @click="openSession(desk, session)">
-            {{ session.name }}
+            {{ sessionTitle(session) }}
             <small v-if="sessionStatusLabel(session)">{{ sessionStatusLabel(session) }}</small>
           </button>
           <button class="icon small" type="button" aria-label="重命名会话" @click="rename(session)">
@@ -173,7 +179,7 @@ function rename(session: Session): void {
             }"
           >
             <button class="session" type="button" @click="openSession(desk, session)">
-              {{ session.name }}
+              {{ sessionTitle(session) }}
               <small v-if="sessionStatusLabel(session)">{{ sessionStatusLabel(session) }}</small>
             </button>
             <button
@@ -219,6 +225,9 @@ function rename(session: Session): void {
 
 <style scoped>
 .securities-nav {
+  flex: 1 1 0;
+  min-height: 0;
+  overflow-y: auto;
   padding: 10px 10px 8px;
   color: var(--color-text-primary);
   font-size: 12px;
@@ -267,14 +276,38 @@ function rename(session: Session): void {
 .desk {
   margin: 3px 0;
 }
+.desk-line.active {
+  color: #2b3f94;
+  background: #eef1fb;
+  border-radius: 7px;
+}
+:global(html[data-color-scheme='dark']) .desk-line.active {
+  color: #b3c0ff;
+  background: #303b58;
+}
 .desk-name {
+  display: flex;
+  align-items: center;
+  gap: 7px;
   flex: 1;
+  min-width: 0;
+  padding: 6px 4px;
+  border-radius: 5px;
+}
+.desk-chevron {
+  flex: 0 0 12px;
+  text-align: center;
+}
+.desk-folder {
+  flex: 0 0 17px;
+  width: 17px;
+  height: 17px;
+}
+.desk-label {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  padding: 6px 4px;
-  border-radius: 5px;
 }
 .session-line {
   padding-left: 14px;

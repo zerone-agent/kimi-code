@@ -2,8 +2,9 @@ import { reactive, ref, watch } from 'vue';
 import { v4 as randomUUID } from 'uuid';
 import { readSessionIdFromLocation, stripRcDevicePrefix, safeRemove } from '@moonshot-ai/app-core/lib';
 
-export type Role = 'research' | 'advisor';
-export type Tab = 'industry' | 'market' | 'customers' | 'shared' | 'evidence' | 'artifacts';
+export type Role = 'research' | 'advisor' | 'banking' | 'sales';
+export const roleNames: Record<Role, string> = { research: '证券分析师', advisor: '投资顾问', banking: '投行项目经理', sales: '机构销售' };
+export type Tab = 'industry' | 'market' | 'customers' | 'project' | 'reports' | 'shared' | 'evidence' | 'artifacts';
 export type DemoMode = 'normal' | 'failure' | 'partial' | 'question';
 export interface Material {
   id: string;
@@ -119,6 +120,8 @@ export interface Desk {
   id: string;
   role: Role;
   name: string;
+  workspaceId?: string;
+  workspaceRoot?: string;
   sessions: Session[];
   shared: Material[];
   heatmap: boolean;
@@ -130,6 +133,7 @@ interface WorkbenchState {
   sessionId: string;
   desks: Desk[];
   expanded: string[];
+  defaultDeskId?: string;
 }
 
 const storageKey = 'kimi-securities-workbench-demo-v1';
@@ -169,6 +173,14 @@ function load(): WorkbenchState {
           return { ...restored, ...tab };
         }
       } catch {
+      }
+      const pathname = stripRcDevicePrefix(window.location.pathname);
+      let hasTabState = false;
+      try { hasTabState = sessionStorage.getItem(tabStateKey) !== null; } catch { hasTabState = true; }
+      const defaultDesk = restored.desks.find((desk) => desk.id === restored.defaultDeskId);
+      const defaultSession = defaultDesk?.sessions.filter((session) => !session.archived).toSorted((a, b) => b.updated - a.updated)[0];
+      if (!hasTabState && pathname === '/' && defaultDesk && defaultSession) {
+        return { ...restored, active: true, selecting: false, deskId: defaultDesk.id, sessionId: defaultSession.id };
       }
       return { ...restored, active: false, selecting: false };
     }
@@ -253,7 +265,7 @@ export function newSession(desk: Desk, customer = ''): Session {
     messages: [],
     draft: '',
     drafts: [],
-    tab: desk.role === 'research' ? 'industry' : 'customers',
+    tab: desk.role === 'research' ? 'industry' : desk.role === 'advisor' ? 'customers' : desk.role === 'banking' ? 'project' : 'reports',
     archived: false,
     updated: Date.now(),
     status: 'idle',
@@ -273,17 +285,20 @@ export function openSession(desk: Desk, session: Session): void {
   session.updated = Date.now();
   if (!securities.expanded.includes(desk.id)) securities.expanded.push(desk.id);
 }
-export function createDesk(role: Role, name: string): void {
+export function createDesk(role: Role, name: string, binding?: { workspaceId: string; workspaceRoot: string; sessionId: string }): Desk {
   const desk: Desk = {
     id: makeId(),
     role,
-    name: name.trim() || (role === 'research' ? '证券分析师工作台' : '投资顾问工作台'),
+    name: name.trim() || `${roleNames[role]}工作台`,
+    ...(binding ? { workspaceId: binding.workspaceId, workspaceRoot: binding.workspaceRoot } : {}),
     sessions: [],
     shared: [],
     heatmap: true,
   };
   securities.desks.push(desk);
-  newSession(desk);
+  const session = newSession(desk);
+  if (binding) session.kimiSessionId = binding.sessionId;
+  return desk;
 }
 export function selectCustomer(desk: Desk, customer: string): void {
   const session = desk.sessions
