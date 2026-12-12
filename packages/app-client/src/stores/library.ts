@@ -1,6 +1,6 @@
 import { computed, ref } from 'vue';
 import { defineStore } from 'pinia';
-import { safeGetJson, safeSetJson } from '@moonshot-ai/app-core/lib';
+import { getClientApi } from '../client/api';
 import {
   activeAsset,
   addAsset,
@@ -22,32 +22,17 @@ import type {
 } from '../lib/knowledgeTypes';
 import { clientPinia } from './pinia';
 
-const STORAGE_KEY = 'kimi.knowledge.library.v1';
-const REFERENCES_KEY = 'kimi.knowledge.references.v1';
-
 type AttachHandler = (snapshot: SharedNoteSnapshot, containerId: string) => boolean;
 type ToastHandler = (message: string) => void;
 
-function loadState(): LibraryState {
-  try {
-    return normalizeLibraryState(safeGetJson<Partial<LibraryState>>(STORAGE_KEY));
-  } catch {
-    return normalizeLibraryState(null);
-  }
-}
-
-function loadReferences(): SharedNoteSnapshot[] {
-  try {
-    const value = safeGetJson<SharedNoteSnapshot[]>(REFERENCES_KEY);
-    return Array.isArray(value) ? value : [];
-  } catch {
-    return [];
-  }
+function emptyState(): LibraryState {
+  return normalizeLibraryState(null);
 }
 
 export const useLibraryStore = defineStore('kimi.library', () => {
-  const state = ref<LibraryState>(loadState());
-  const references = ref<SharedNoteSnapshot[]>(loadReferences());
+  const state = ref<LibraryState>(emptyState());
+  const references = ref<SharedNoteSnapshot[]>([]);
+  let writeChain: Promise<void> = Promise.resolve();
   const containers = ref<ContainerRef[]>([]);
   let attachHandler: AttachHandler | null = null;
   let toastHandler: ToastHandler | null = null;
@@ -58,7 +43,35 @@ export const useLibraryStore = defineStore('kimi.library', () => {
   const serviceLocalAssets = computed(() => localAssets(containers.value));
 
   function persist(): void {
-    safeSetJson(STORAGE_KEY, state.value);
+    const snapshot: LibraryState = JSON.parse(JSON.stringify(state.value)) as LibraryState;
+    writeChain = writeChain
+      .then(() => getClientApi().knowledgeStoreWrite('library', snapshot))
+      .then(() => undefined)
+      .catch(() => undefined);
+  }
+
+  function persistReferences(): void {
+    const snapshot = JSON.parse(JSON.stringify(references.value)) as SharedNoteSnapshot[];
+    writeChain = writeChain
+      .then(() => getClientApi().knowledgeStoreWrite('references', snapshot))
+      .then(() => undefined)
+      .catch(() => undefined);
+  }
+
+  async function hydrate(): Promise<void> {
+    try {
+      const api = getClientApi();
+      const [storedLibrary, storedReferences] = await Promise.all([
+        api.knowledgeStoreRead('library'),
+        api.knowledgeStoreRead('references'),
+      ]);
+      if (storedLibrary && typeof storedLibrary === 'object') {
+        state.value = normalizeLibraryState(storedLibrary as Partial<LibraryState>);
+      }
+      if (Array.isArray(storedReferences)) {
+        references.value = storedReferences as SharedNoteSnapshot[];
+      }
+    } catch {}
   }
 
   function setContainers(next: ContainerRef[]): void {
@@ -185,7 +198,7 @@ export const useLibraryStore = defineStore('kimi.library', () => {
       const previous = references.value.findIndex((item) => item.id === snapshot.id);
       if (previous >= 0) references.value[previous] = snapshot;
       else references.value.unshift(snapshot);
-      safeSetJson(REFERENCES_KEY, references.value);
+      persistReferences();
     }
     return true;
   }
@@ -199,12 +212,6 @@ export const useLibraryStore = defineStore('kimi.library', () => {
     return true;
   }
 
-  function seedIfEmpty(): void {
-    if (state.value.assets.length > 0) return;
-    state.value = normalizeLibraryState(null);
-    persist();
-  }
-
   return {
     state,
     assets,
@@ -212,6 +219,7 @@ export const useLibraryStore = defineStore('kimi.library', () => {
     selected,
     serviceLocalAssets,
     references,
+    hydrate,
     setContainers,
     setAttachHandler,
     setToast,
@@ -229,7 +237,6 @@ export const useLibraryStore = defineStore('kimi.library', () => {
     getSnapshotVersions,
     attachToWorkspace,
     removeAsset,
-    seedIfEmpty,
     makeAsset,
   };
 });

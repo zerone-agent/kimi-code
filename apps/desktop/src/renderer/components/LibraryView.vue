@@ -140,8 +140,9 @@ function iconFor(asset: KnowledgeAsset): string {
 }
 
 onMounted(() => {
-  library.seedIfEmpty();
-  searchInput.value = library.state.query;
+  void library.hydrate().then(() => {
+    searchInput.value = library.state.query;
+  });
 });
 </script>
 

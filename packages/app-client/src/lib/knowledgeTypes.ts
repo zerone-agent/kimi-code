@@ -109,6 +109,7 @@ export interface MeetingItem {
   revision: string;
   sourceUrl?: string;
   remoteId?: string;
+  recordingId?: string;
   sourceFileName?: string;
   sourceFormat?: string;
   savedAssetId?: string;

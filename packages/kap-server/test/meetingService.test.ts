@@ -21,6 +21,11 @@ describe('meeting service routes', () => {
     vi.stubEnv('KIMI_CODE_MODEL_CATALOG_REFRESH_ON_START', '0');
     vi.stubEnv('KIMI_CODE_MODEL_CATALOG_REFRESH_INTERVAL_MS', '0');
     upstream = createServer((req, res) => {
+      if (req.url?.startsWith('/meeting-service/admin/collections?')) {
+        res.writeHead(200, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ meetings: [], total: 0, totalPages: 0, page: 1, pageSize: 20 }));
+        return;
+      }
       if (req.url?.startsWith('/meeting-service/admin/meetings')) {
         res.writeHead(200, { 'content-type': 'application/json' });
         res.end(JSON.stringify({ meetings: [], nextCursor: null }));

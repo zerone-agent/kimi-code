@@ -15,6 +15,7 @@ export interface AppUiPreferences {
 export interface MeetingServiceMeeting {
   readonly id: string;
   readonly owner?: string;
+  readonly title?: string | null;
   readonly state?: string;
   readonly reason?: string;
   readonly bytes?: number;
@@ -40,7 +41,11 @@ export interface MeetingServiceMeeting {
 
 export interface MeetingServiceResult {
   readonly id?: string;
+  readonly title?: string | null;
   readonly state?: string;
+  readonly recordingId?: string;
+  readonly transcriptText?: string;
+  readonly transcriptParts?: readonly { readonly recordingId?: string; readonly text?: string }[];
   readonly reason?: string;
   readonly reviewed?: boolean;
   readonly reviewKey?: string | null;
@@ -1853,7 +1858,14 @@ export interface KimiWebApi {
     values: Readonly<Record<string, unknown>>,
     clientId: string,
   ): Promise<{ revision: number; imported: string[]; skipped: string[] }>;
-  meetingServiceList(query?: { before?: string }): Promise<{ meetings: MeetingServiceMeeting[]; nextCursor?: string | null }>;
+  meetingServiceList(query?: { page?: number; pageSize?: number }): Promise<{
+    meetings: MeetingServiceMeeting[];
+    total?: number;
+    totalPages?: number;
+    page?: number;
+    pageSize?: number;
+    nextCursor?: string | null;
+  }>;
   meetingServiceResult(id: string): Promise<MeetingServiceResult>;
   meetingServiceConnect(baseUrl: string, token: string): Promise<{ connected: boolean; baseUrl: string }>;
   meetingServiceDisconnect(): Promise<{ disconnected: boolean }>;
@@ -1862,6 +1874,8 @@ export interface KimiWebApi {
   meetingServiceDelete(id: string): Promise<{ ok: boolean }>;
   meetingServiceRetry(id: string): Promise<{ ok: boolean }>;
   meetingServiceDownload(kind: 'audio' | 'minutes', id: string): Promise<Blob>;
+  knowledgeStoreRead(kind: 'meetings' | 'library' | 'references'): Promise<unknown>;
+  knowledgeStoreWrite(kind: 'meetings' | 'library' | 'references', value: unknown): Promise<{ ok: boolean }>;
   getSessionContextSummary(sessionId: string, agentId?: string, options?: ReadRequestOptions): Promise<SessionContextSummary>;
   getSessionContextItems(
     sessionId: string,

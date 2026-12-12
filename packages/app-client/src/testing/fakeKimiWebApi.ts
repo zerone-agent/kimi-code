@@ -226,6 +226,8 @@ function emptyDaemon(): KimiWebApi {
     meetingServiceDelete: () => notScripted('meetingServiceDelete'),
     meetingServiceRetry: () => notScripted('meetingServiceRetry'),
     meetingServiceDownload: () => notScripted('meetingServiceDownload'),
+    knowledgeStoreRead: async () => null,
+    knowledgeStoreWrite: () => notScripted('knowledgeStoreWrite'),
     getSessionContextSummary: () => notScripted('getSessionContextSummary'),
     getSessionContextItems: () => notScripted('getSessionContextItems'),
     getSessionContextItem: () => notScripted('getSessionContextItem'),

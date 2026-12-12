@@ -9,16 +9,6 @@ import type {
 
 export const defaultMeetingServiceUrl = 'https://meeting-recorder.zerone.life/meeting-service/';
 
-const demoSegments: MeetingSegment[] = [
-  { id: 'demo-segment-1', time: '00:00', speaker: '林悦 · 主持人', text: '今天讨论澄远新能源的半年报。请把已确认事实、待核查判断和下一步工作分开记录。' },
-  { id: 'demo-segment-2', time: '00:38', speaker: '周予 · 行业研究员', text: '演示财报摘录显示，本期净利润 2.40 亿元，上年同期 2.00 亿元，同比增长 20%。' },
-  { id: 'demo-segment-3', time: '01:12', speaker: '陈珂 · 策略研究员', text: '利润增长不错，经营现金流应该也同步改善了，回款压力不大。' },
-  { id: 'demo-segment-4', time: '01:48', speaker: '周予 · 行业研究员', text: '需要核实。经营现金流本期 1.10 亿元，上年同期 1.60 亿元；还要看应收账款和回款时点。' },
-  { id: 'demo-segment-5', time: '02:25', speaker: '林悦 · 主持人', text: '周予今天 11:00 前核对现金流和应收明细；陈珂今天 14:00 前补充同业比较。结论暂标为待核实。' },
-];
-
-const demoMinutes = '会议主题\n新能源汽车行业晨会\n\n讨论要点\n1. 演示财报中净利润同比增长 20%，需结合经营现金流判断增长质量。\n2. 经营现金流从 1.60 亿元下降至 1.10 亿元，与“同步改善”的口头判断存在分歧。\n3. 核对期间口径、应收明细和回款时点后，再更新晨会材料。\n\n待核实事项\n仅凭财务摘录尚不能判断现金流下降原因，当前结论保持待核实。\n\n行动项\n周予：今天 11:00 前核对经营现金流与应收明细。\n陈珂：今天 14:00 前补充同业比较。\n\n来源说明\n人物、企业、金额和发言均为虚构演示材料。';
-
 export function displayDate(value: unknown): string {
   if (typeof value !== 'number' && typeof value !== 'string') return '时间待确认';
   const date = new Date(value);
@@ -38,12 +28,6 @@ export function transcriptOf(item: MeetingItem): string {
 }
 
 export function actionsOf(item: MeetingItem): MeetingAction[] {
-  if (item.kind === 'demo') {
-    return [
-      { text: '核对经营现金流和应收明细', owner: '周予', due: '今天 11:00' },
-      { text: '补充同业比较，更新晨会材料', owner: '陈珂', due: '今天 14:00' },
-    ];
-  }
   const source = item.minutes || transcriptOf(item);
   return source
     .split(/\r?\n/)
@@ -69,7 +53,6 @@ export function serviceLabel(phase: string): string {
 
 export function provenanceOf(item: MeetingItem): string {
   if (item.kind === 'server') return '会议服务';
-  if (item.kind === 'demo') return '演示样例';
   if (item.sourceFileName) return '文件导入';
   return '文字导入';
 }
@@ -108,7 +91,7 @@ export function titleFromMinutes(markdown: string | null | undefined): string | 
 
 export interface RemoteMeeting {
   id?: string;
-  title?: string;
+  title?: string | null;
   date?: string;
   recorded_at?: number;
   reason?: string;
@@ -122,10 +105,16 @@ export interface RemoteMeeting {
 
 export interface RemoteResult {
   id?: string;
+  title?: string | null;
   state?: string;
   reason?: string;
   reviewed?: boolean;
   reviewKey?: string | null;
+  recordingId?: string;
+  transcriptText?: string;
+  transcriptParts?: readonly { recordingId?: string; text?: string }[];
+  revision?: string | number;
+  edited?: boolean;
   minutesMarkdown?: string | null;
   minutesHtml?: string | null;
   minutesRevision?: number;
@@ -144,15 +133,19 @@ export function aggregateRemote(item: RemoteMeeting, result: RemoteResult | null
   const recordedAt = result?.recordingTime?.recordedAt ?? item.recorded_at;
   const minutesMarkdown = result?.minutesMarkdown ?? item.minutes ?? '';
   const parsedTitle = titleFromMinutes(minutesMarkdown);
-  const title = parsedTitle ?? item.title ?? `会议 ${displayDate(recordedAt)}`;
+  const title = item.title?.trim() || parsedTitle || `会议 ${displayDate(recordedAt)}`;
   const segments = [...(result?.transcript?.segments ?? item.segments ?? [])];
   const originalText = result?.transcript
     ? transcriptText({ transcript: result.transcript })
-    : item.transcript ?? '';
+    : result?.transcriptText ?? item.transcript ?? '';
   const revisionParts = [
     item.revision ?? '',
+    result?.revision ?? '',
     item.state ?? '',
+    result?.state ?? '',
     item.reviewed === true ? 'reviewed' : '',
+    result?.reviewed === true ? 'reviewed' : '',
+    result?.edited === true ? 'edited' : '',
     result?.minutesRevision ?? '',
     result?.transcript?.versionId ?? '',
   ].filter(Boolean);
@@ -184,9 +177,10 @@ export function aggregateRemote(item: RemoteMeeting, result: RemoteResult | null
     processing: result?.processing,
     transcriptVersionId: result?.transcript?.versionId,
     transcriptSha: result?.transcript?.sha256,
-    createdFrom: parsedTitle ? 'minutes-title' : 'time',
+    createdFrom: item.title?.trim() ? 'minutes-title' : parsedTitle ? 'minutes-title' : 'time',
     revision: revisionParts.join('|'),
     remoteId: item.id,
+    recordingId: result?.recordingId,
     sourceUrl: defaultMeetingServiceUrl,
   };
 }
@@ -221,30 +215,12 @@ export function normalizeMeetingsState(raw: Partial<MeetingsState> | null): Meet
     lastSync: raw?.service?.lastSync ?? null,
   };
   const items: MeetingItem[] = Array.isArray(raw?.items) ? raw.items : [];
-  if (!items.length) {
-    items.push({
-      id: 'meeting-demo-research',
-      title: '新能源汽车行业晨会',
-      date: '2026-12-10 09:00',
-      kind: 'demo',
-      state: 'completed',
-      status: 'completed',
-      segments: structuredClone(demoSegments),
-      minutes: demoMinutes,
-      minutesMarkdown: demoMinutes,
-      originalText: '',
-      actionDone: {},
-      updatedAt: Date.now(),
-      revision: 'demo',
-    });
-  }
   items.forEach((item) => {
     item.segments = Array.isArray(item.segments) ? item.segments : [];
     item.minutes = item.minutes || '';
     item.originalText = item.originalText || '';
     item.actionDone = item.actionDone || {};
     item.revision = item.revision || '';
-    if (item.kind === 'demo') item.state = 'completed';
   });
   const activeId = raw?.activeId && items.some((item) => item.id === raw.activeId)
     ? raw.activeId

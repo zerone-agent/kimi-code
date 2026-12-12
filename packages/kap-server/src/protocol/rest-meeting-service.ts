@@ -13,35 +13,53 @@ const meetingSegmentSchema = z.object({
 export const meetingServiceMeetingSchema = z.object({
   id: z.string(),
   owner: z.string().optional(),
+  title: z.string().nullable().optional(),
   state: z.string().optional(),
   reason: z.string().optional(),
-  bytes: z.number().optional(),
   recorded_at: z.number().optional(),
   ended_at: z.number().optional(),
   time_trust: z.string().optional(),
-  completed_at: z.number().nullable().optional(),
-  last_error: z.string().nullable().optional(),
-  reviewed: z.boolean().optional(),
+  memberCount: z.number().optional(),
+  coveredCount: z.number().optional(),
+  durationSeconds: z.number().optional(),
+  revision: z.union([z.string(), z.number()]).optional(),
+  membershipEpoch: z.number().optional(),
   transcript: z.string().optional(),
   minutes: z.string().optional(),
   segments: z.array(meetingSegmentSchema).optional(),
-  revision: z.union([z.string(), z.number()]).optional(),
 });
 
 export const meetingServiceListQuerySchema = z.object({
-  before: z.string().optional(),
+  page: z.coerce.number().int().min(1).optional(),
+  pageSize: z.coerce.number().int().min(1).max(100).optional(),
 });
 
 export const meetingServiceListResponseSchema = z.object({
   meetings: z.array(meetingServiceMeetingSchema),
+  total: z.number().optional(),
+  totalPages: z.number().optional(),
+  page: z.number().optional(),
+  pageSize: z.number().optional(),
   nextCursor: z.string().nullable().optional(),
+});
+
+export const meetingServiceTranscriptPartSchema = z.object({
+  recordingId: z.string().optional(),
+  text: z.string().optional(),
 });
 
 export const meetingServiceResultSchema = z.object({
   id: z.string().optional(),
+  title: z.string().nullable().optional(),
   state: z.string().optional(),
   reason: z.string().optional(),
   reviewed: z.boolean().optional(),
+  transcriptText: z.string().optional(),
+  transcriptParts: z.array(meetingServiceTranscriptPartSchema).optional(),
+  members: z.array(z.object({ id: z.string().optional() })).optional(),
+  recordingId: z.string().optional(),
+  revision: z.union([z.string(), z.number()]).optional(),
+  edited: z.boolean().optional(),
   reviewKey: z.string().nullable().optional(),
   minutesMarkdown: z.string().nullable().optional(),
   minutesHtml: z.string().nullable().optional(),

@@ -96,7 +96,8 @@ describe('meeting domain', () => {
 
   it('renders transcript from segments with time and speaker', () => {
     const state = normalizeMeetingsState(null);
-    const item = state.items[0]!;
+    expect(state.items).toHaveLength(0);
+    const item = aggregateRemote({ id: 'm1', recorded_at: 1796957993 }, null);
     item.originalText = '';
     item.segments = [{ time: '00:01', speaker: '甲', text: '你好' }];
     expect(transcriptOf(item)).toContain('[00:01] 甲');
@@ -134,10 +135,20 @@ describe('meeting domain', () => {
     expect(state.items[0]?.revision).toContain('r2');
   });
 
-  it('keeps a demo meeting when seeded empty', () => {
+  it('starts with an empty meeting list and no demo content', () => {
     const state = normalizeMeetingsState(null);
-    expect(state.items.length).toBeGreaterThan(0);
-    expect(state.items[0]?.kind).toBe('demo');
+    expect(state.items).toHaveLength(0);
     expect(state.service.enabled).toBe(false);
+  });
+
+  it('prefers the collection title and preserves the recording id for write operations', () => {
+    const item = aggregateRemote(
+      { id: 'c1', title: '合集标题', recorded_at: 1796957993 },
+      { recordingId: 'r1', transcriptText: '转录正文', minutesMarkdown: '# 会议纪要：纪要标题\n\n内容' },
+    );
+    expect(item.title).toBe('合集标题');
+    expect(item.recordingId).toBe('r1');
+    expect(item.originalText).toBe('转录正文');
+    expect(item.kind).toBe('server');
   });
 });

@@ -2672,7 +2672,10 @@ function wireKnowledgeStores(): void {
   const meetings = meetingsStore();
   library.setToast(notifyKnowledge);
   meetings.setToast(notifyKnowledge);
+  meetings.setLibraryBridge({ create: (spec) => library.create(spec), select: (id) => library.select(id) });
   library.setContainers([]);
+  void library.hydrate();
+  void meetings.hydrate();
 }
 
 function openMeetingsView(): void {

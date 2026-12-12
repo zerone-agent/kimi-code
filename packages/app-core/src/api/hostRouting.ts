@@ -208,6 +208,8 @@ const ROUTES = {
   meetingServiceDelete: 'local',
   meetingServiceRetry: 'local',
   meetingServiceDownload: 'local',
+  knowledgeStoreRead: 'local',
+  knowledgeStoreWrite: 'local',
 } as const satisfies Record<keyof KimiWebApi, Route>;
 
 const IMMEDIATE_CUSTOM: ReadonlySet<string> = new Set([

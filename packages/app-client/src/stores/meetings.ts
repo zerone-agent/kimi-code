@@ -25,25 +25,26 @@ import type {
   MeetingServiceMeeting,
   MeetingServiceResult,
 } from '@moonshot-ai/app-core/api';
-import { libraryStore } from './library';
+import type { AddAssetSpec } from '../lib/knowledgeAsset';
+import type { KnowledgeAsset } from '../lib/knowledgeTypes';
 import { clientPinia } from './pinia';
 
-const STORAGE_KEY = 'kimi.meetings.v1';
 const TOKEN_KEY = 'kimi.meetings.token.v1';
 
 type ToastHandler = (message: string) => void;
+type LibraryBridge = {
+  create(spec: AddAssetSpec): KnowledgeAsset | null;
+  select(assetId: string): void;
+};
 
-function loadState(): MeetingsState {
-  try {
-    return normalizeMeetingsState(safeGetJson<Partial<MeetingsState>>(STORAGE_KEY));
-  } catch {
-    return normalizeMeetingsState(null);
-  }
+function emptyState(): MeetingsState {
+  return normalizeMeetingsState(null);
 }
 
 export const useMeetingsStore = defineStore('kimi.meetings', () => {
-  const state = ref<MeetingsState>(loadState());
+  const state = ref<MeetingsState>(emptyState());
   const phase = ref<MeetingServicePhase>('idle');
+  let writeChain: Promise<void> = Promise.resolve();
   const syncError = ref('');
   const rememberToken = ref(false);
   let token = '';
@@ -51,6 +52,7 @@ export const useMeetingsStore = defineStore('kimi.meetings', () => {
   let epoch = 0;
   let inFlight = false;
   let toastHandler: ToastHandler | null = null;
+  let libraryBridge: LibraryBridge | null = null;
 
   const items = computed(() => state.value.items);
   const active = computed(() => state.value.items.find((item) => item.id === state.value.activeId) ?? state.value.items[0] ?? null);
@@ -58,7 +60,20 @@ export const useMeetingsStore = defineStore('kimi.meetings', () => {
   const statusLabel = computed(() => serviceLabel(phase.value));
 
   function persist(): void {
-    safeSetJson(STORAGE_KEY, state.value);
+    const snapshot: MeetingsState = JSON.parse(JSON.stringify(state.value)) as MeetingsState;
+    writeChain = writeChain
+      .then(() => getClientApi().knowledgeStoreWrite('meetings', snapshot))
+      .then(() => undefined)
+      .catch(() => undefined);
+  }
+
+  async function hydrate(): Promise<void> {
+    try {
+      const stored = await getClientApi().knowledgeStoreRead('meetings');
+      if (stored && typeof stored === 'object') {
+        state.value = normalizeMeetingsState(stored as Partial<MeetingsState>);
+      }
+    } catch {}
   }
 
   function toast(message: string): void {
@@ -67,6 +82,10 @@ export const useMeetingsStore = defineStore('kimi.meetings', () => {
 
   function setToast(handler: ToastHandler | null): void {
     toastHandler = handler;
+  }
+
+  function setLibraryBridge(bridge: LibraryBridge | null): void {
+    libraryBridge = bridge;
   }
 
   function loadRememberedToken(): string {
@@ -78,7 +97,7 @@ export const useMeetingsStore = defineStore('kimi.meetings', () => {
   }
 
   function syncAssets(item: MeetingItem, scope?: 'mine' | 'team'): void {
-    const library = libraryStore();
+    if (!libraryBridge) return;
     const source = {
       kind: 'meeting' as const,
       id: item.id,
@@ -95,7 +114,7 @@ export const useMeetingsStore = defineStore('kimi.meetings', () => {
         tags: ['会议转录', provenanceOf(item)],
         ...(scope || item.savedScope ? { scope: scope ?? item.savedScope } : {}),
       };
-      const asset = library.create(spec);
+      const asset = libraryBridge.create(spec);
       if (asset) item.transcriptAssetId = asset.id;
     }
     if (item.minutes.trim()) {
@@ -107,7 +126,7 @@ export const useMeetingsStore = defineStore('kimi.meetings', () => {
         tags: ['会议纪要', provenanceOf(item)],
         ...(scope || item.savedScope ? { scope: scope ?? item.savedScope } : {}),
       };
-      const asset = library.create(spec);
+      const asset = libraryBridge.create(spec);
       if (asset) item.savedAssetId = asset.id;
     }
     if (scope) item.savedScope = scope;
@@ -205,17 +224,18 @@ export const useMeetingsStore = defineStore('kimi.meetings', () => {
     const api = getClientApi();
     const remotes: MeetingServiceMeeting[] = [];
     const results = new Map<string, MeetingServiceResult | null>();
-    let cursor: string | undefined;
-    const seenCursors = new Set<string>();
-    for (;;) {
-      const page = await api.meetingServiceList(cursor ? { before: cursor } : undefined);
+    const pageSize = 100;
+    let page = 1;
+    let totalPages = 1;
+    const seenPages = new Set<number>();
+    do {
+      const batch = await api.meetingServiceList({ page, pageSize });
       if (request !== epoch) return;
-      remotes.push(...page.meetings);
-      const next = page.nextCursor ?? undefined;
-      if (!next || next === cursor || seenCursors.has(next)) break;
-      seenCursors.add(next);
-      cursor = next;
-    }
+      remotes.push(...batch.meetings);
+      totalPages = batch.totalPages ?? (Math.ceil((batch.total ?? batch.meetings.length) / pageSize) || 1);
+      seenPages.add(page);
+      page += 1;
+    } while (page <= totalPages && !seenPages.has(page));
     for (const remote of remotes) {
       if (!remote.id) continue;
       try {
@@ -283,7 +303,7 @@ export const useMeetingsStore = defineStore('kimi.meetings', () => {
     const item = state.value.items.find((entry) => entry.id === id);
     if (!item || item.kind !== 'server') return false;
     try {
-      const result = await getClientApi().meetingServiceEditMinutes(item.remoteId ?? id, {
+      const result = await getClientApi().meetingServiceEditMinutes(item.recordingId ?? item.remoteId ?? id, {
         markdown,
         revision: item.minutesRevision ?? 0,
         sourceHash: item.minutesSourceHash ?? null,
@@ -304,7 +324,7 @@ export const useMeetingsStore = defineStore('kimi.meetings', () => {
     const item = state.value.items.find((entry) => entry.id === id);
     if (!item?.reviewKey) return false;
     try {
-      await getClientApi().meetingServiceReview(item.remoteId ?? id, item.reviewKey);
+      await getClientApi().meetingServiceReview(item.recordingId ?? item.remoteId ?? id, item.reviewKey);
       item.reviewed = true;
       persist();
       toast('纪要已复核');
@@ -319,7 +339,7 @@ export const useMeetingsStore = defineStore('kimi.meetings', () => {
     const item = state.value.items.find((entry) => entry.id === id);
     if (!item || item.kind !== 'server') return false;
     try {
-      await getClientApi().meetingServiceDelete(item.remoteId ?? id);
+      await getClientApi().meetingServiceDelete(item.recordingId ?? item.remoteId ?? id);
       state.value.items = state.value.items.filter((entry) => entry.id !== id);
       if (state.value.activeId === id) state.value.activeId = state.value.items[0]?.id ?? null;
       persist();
@@ -335,7 +355,7 @@ export const useMeetingsStore = defineStore('kimi.meetings', () => {
     const item = state.value.items.find((entry) => entry.id === id);
     if (!item || item.state !== 'failed') return false;
     try {
-      await getClientApi().meetingServiceRetry(item.remoteId ?? id);
+      await getClientApi().meetingServiceRetry(item.recordingId ?? item.remoteId ?? id);
       item.state = 'processing';
       item.processing = { ...item.processing, lastError: null };
       persist();
@@ -362,8 +382,8 @@ export const useMeetingsStore = defineStore('kimi.meetings', () => {
   }
 
   function openAsset(assetId: string | undefined): void {
-    if (!assetId) return;
-    libraryStore().select(assetId);
+    if (!assetId || !libraryBridge) return;
+    libraryBridge.select(assetId);
   }
 
   function context(meeting: MeetingItem): string {
@@ -380,7 +400,9 @@ export const useMeetingsStore = defineStore('kimi.meetings', () => {
     statusLabel,
     rememberToken,
     tokenLength: computed(() => token.length),
+    hydrate,
     setToast,
+    setLibraryBridge,
     loadRememberedToken,
     actions,
     select,

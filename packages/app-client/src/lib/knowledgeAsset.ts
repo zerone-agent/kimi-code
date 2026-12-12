@@ -227,32 +227,9 @@ export function activeAsset(state: LibraryState, containers: ContainerRef[]): Kn
   return selected;
 }
 
-export function seedAssets(): KnowledgeAsset[] {
-  const watchlist = makeAsset({
-    id: 'kb-sample-watchlist',
-    title: '新能源汽车 · 研究关注清单',
-    body: '研究范围\n比亚迪、宁德时代、亿纬锂能。此名单仅用于演示工作流，不构成投资建议。\n\n每天先看什么\n1. 检索关注公司的正式公告，记录发布日期、标题及原文地址。\n2. 对比上一期财报：收入、归母净利润、现金流及口径变化。\n3. 标记需要核实的重大合同、产能计划和风险事项。\n\n与 Agent 协作\n把这份清单引用到工作台，在不同会话中持续追踪。每次引用保存当前版本快照。',
-    type: 'report',
-    scope: 'mine',
-    tags: ['新能源', '晨会准备'],
-    source: { kind: 'sample', id: 'research-watchlist', title: '演示资料 · 非实时研究结论' },
-  });
-  const citation = makeAsset({
-    id: 'kb-sample-citation',
-    title: '研究材料 · 数字与引用检查清单',
-    body: '数字核对\n□ 数值、单位与原文一致，亿元和万元不混用。\n□ 区分累计值、单季值、同比、环比与百分点。\n□ 记录报告期和数据截至日期。\n\n引用核对\n□ 每个关键事实都有可回查的来源标题和原文位置。\n□ 公告、会议记录、新闻及研究判断分别标注。\n□ 多个来源不一致时并列列出。',
-    type: 'note',
-    scope: 'team',
-    access: 'read',
-    tags: ['引用规范', '团队只读'],
-    source: { kind: 'sample', id: 'citation-checklist', title: '演示模板 · 非公司正式制度' },
-  });
-  return [watchlist, citation];
-}
-
 export function normalizeLibraryState(raw: Partial<LibraryState> | null): LibraryState {
   const base: LibraryState = {
-    assets: Array.isArray(raw?.assets) ? raw.assets : seedAssets(),
+    assets: Array.isArray(raw?.assets) ? raw.assets : [],
     activeId: raw?.activeId ?? null,
     filter: raw?.filter ?? 'all',
     query: raw?.query ?? '',

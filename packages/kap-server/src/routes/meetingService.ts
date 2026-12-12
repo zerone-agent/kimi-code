@@ -35,6 +35,28 @@ interface RouteHost {
   delete(path: string, options: unknown, handler: Handler): unknown;
 }
 
+interface CollectionDetail {
+  id?: string;
+  title?: string | null;
+  state?: string;
+  minutesMarkdown?: string | null;
+  minutesHtml?: string | null;
+  revision?: string | number;
+  edited?: boolean;
+  transcriptText?: string;
+  transcriptParts?: Array<{ recordingId?: string; text?: string }>;
+  members?: Array<{ id?: string }>;
+}
+
+interface RecordingResult {
+  id?: string;
+  state?: string;
+  minutesMarkdown?: string | null;
+  minutesHtml?: string | null;
+  revision?: string | number;
+  [key: string]: unknown;
+}
+
 function normalizeBaseUrl(value: string): string {
   return value.endsWith('/') ? value : `${value}/`;
 }
@@ -127,15 +149,34 @@ export function registerMeetingServiceRoutes(app: RouteHost): void {
     querystring: meetingServiceListQuerySchema,
     success: { data: meetingServiceListResponseSchema },
     errors: { [ErrorCode.VALIDATION_FAILED]: {}, [ErrorCode.INTERNAL_ERROR]: {} },
-    description: 'List meetings from the external meeting recorder service with cursor pagination',
+    description: 'List meeting collections from the external meeting recorder service with page pagination',
     tags: ['meeting-service'],
   }, async (req, reply) => {
     await respond(req, reply, async () => {
-      const before = (req.query as { before?: string }).before;
-      const suffix = before ? `admin/meetings?before=${encodeURIComponent(before)}` : 'admin/meetings';
-      const response = await upstream(suffix);
-      const data = await response.json() as { meetings?: unknown[]; nextCursor?: string | null };
-      return { meetings: data.meetings ?? [], nextCursor: data.nextCursor ?? null };
+      const query = req.query as { page?: number; pageSize?: number };
+      const page = query.page ?? 1;
+      const pageSize = query.pageSize ?? 20;
+      const params = new URLSearchParams({
+        page: String(page),
+        pageSize: String(pageSize),
+        state: 'all',
+        utcOffset: '480',
+      });
+      const response = await upstream(`admin/collections?${params.toString()}`);
+      const data = await response.json() as {
+        meetings?: unknown[];
+        total?: number;
+        totalPages?: number;
+        page?: number;
+        pageSize?: number;
+      };
+      return {
+        meetings: data.meetings ?? [],
+        total: data.total,
+        totalPages: data.totalPages,
+        page: data.page ?? page,
+        pageSize: data.pageSize ?? pageSize,
+      };
     });
   });
   app.get(listRoute.path, listRoute.options, listRoute.handler as Handler);
@@ -146,12 +187,41 @@ export function registerMeetingServiceRoutes(app: RouteHost): void {
     params: meetingServiceIdParamsSchema,
     success: { data: meetingServiceResultSchema },
     errors: { [ErrorCode.VALIDATION_FAILED]: {}, [ErrorCode.INTERNAL_ERROR]: {} },
-    description: 'Read the transcript and minutes of one meeting',
+    description: 'Read the transcript and minutes of one meeting collection',
     tags: ['meeting-service'],
   }, async (req, reply) => {
     await respond(req, reply, async () => {
-      const response = await upstream(`admin/meetings/${encodeURIComponent(idParam(req))}/result`);
-      return await response.json() as unknown;
+      const collectionResponse = await upstream(`admin/collections/${encodeURIComponent(idParam(req))}`);
+      const collection = await collectionResponse.json() as CollectionDetail;
+      const transcriptParts = collection.transcriptParts ?? [];
+      const members = collection.members ?? [];
+      const recordingId = members[0]?.id;
+      let recording: RecordingResult = {};
+      if (recordingId) {
+        try {
+          const recordingResponse = await upstream(`admin/meetings/${encodeURIComponent(recordingId)}/result`);
+          recording = await recordingResponse.json() as RecordingResult;
+        } catch {
+          recording = {};
+        }
+      }
+      const transcriptText = typeof collection.transcriptText === 'string'
+        ? collection.transcriptText
+        : transcriptParts.map((part) => part.text ?? '').join('\n\n');
+      return {
+        ...recording,
+        id: collection.id ?? recording.id,
+        title: collection.title ?? null,
+        state: collection.state ?? recording.state,
+        minutesMarkdown: collection.minutesMarkdown ?? recording.minutesMarkdown ?? null,
+        minutesHtml: collection.minutesHtml ?? recording.minutesHtml ?? null,
+        revision: collection.revision ?? recording.revision,
+        edited: collection.edited,
+        transcriptText,
+        transcriptParts,
+        members,
+        recordingId,
+      };
     });
   });
   app.get(resultRoute.path, resultRoute.options, resultRoute.handler as Handler);

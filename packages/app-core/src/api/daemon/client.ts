@@ -2560,8 +2560,15 @@ export class DaemonKimiWebApi implements KimiWebApi {
     return this.http.post('/ui-preferences:import', { values, client_id: clientId });
   }
 
-  meetingServiceList(query?: { before?: string }): Promise<{ meetings: MeetingServiceMeeting[]; nextCursor?: string | null }> {
-    return this.http.get('/meeting-service/meetings', query && query.before ? { before: query.before } : undefined);
+  meetingServiceList(query?: { page?: number; pageSize?: number }): Promise<{
+    meetings: MeetingServiceMeeting[];
+    total?: number;
+    totalPages?: number;
+    page?: number;
+    pageSize?: number;
+    nextCursor?: string | null;
+  }> {
+    return this.http.get('/meeting-service/meetings', query);
   }
 
   meetingServiceResult(id: string): Promise<MeetingServiceResult> {
@@ -2604,6 +2611,14 @@ export class DaemonKimiWebApi implements KimiWebApi {
     const bytes = new Uint8Array(binary.length);
     for (let index = 0; index < binary.length; index++) bytes[index] = binary.charCodeAt(index);
     return new Blob([bytes], { type: data.media_type });
+  }
+
+  knowledgeStoreRead(kind: 'meetings' | 'library' | 'references'): Promise<unknown> {
+    return this.http.get<{ data: unknown }>(`/knowledge-store/${encodeURIComponent(kind)}`).then((envelope) => envelope.data);
+  }
+
+  knowledgeStoreWrite(kind: 'meetings' | 'library' | 'references', value: unknown): Promise<{ ok: boolean }> {
+    return this.http.put(`/knowledge-store/${encodeURIComponent(kind)}`, { value });
   }
 
   async uploadFile(input: { file: Blob; name?: string; onProgress?: (loaded: number, total: number) => void; signal?: AbortSignal }): Promise<{ id: string; name: string; mediaType: string; size: number }> {
