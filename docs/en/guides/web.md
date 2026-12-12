@@ -84,7 +84,7 @@ The file panel previews Office documents, PDF, CSV, images, audio, and video by 
 
 Clicking a file in the file tree keeps a tab named after the file. Clicking the same file again activates its existing tab and reloads the file content. You can switch, reorder, and close tabs individually, including in projects without a session. Switching tabs preserves the preview position of open files. Hidden audio and video pause; switch back to resume playback from the same position. Closing a tab releases its preview resources.
 
-Maximize a file, diff, dashboard, or other preview panel in the desktop app or Web UI, then click the "Tell Kimi what to do" capsule at the bottom to show the current main conversation's history and message box. Scroll up to read previous messages and load older history as needed. Switching between these preview tabs preserves your unsent draft and whether the overlay is expanded or collapsed; collapsing it also keeps your draft.
+Maximize a file, diff, or other preview panel in the desktop app or Web UI, then click the "Tell Kimi what to do" capsule at the bottom to show the current main conversation's history and message box. Scroll up to read previous messages and load older history as needed. Switching between these preview tabs preserves your unsent draft and whether the overlay is expanded or collapsed; collapsing it also keeps your draft. Dashboards do not show the chat overlay. Switch back to chat when needed; **用对话修改** (Modify in chat) on a custom dashboard carries the selected content's context with you.
 
 Browser and terminal panels are available only in the desktop app and use the same capsule. Browser chat floats over the original webpage. Expanding or collapsing it preserves the webpage's dimensions and scroll position, and the webpage outside the overlay remains clickable, editable, and scrollable.
 
@@ -133,6 +133,22 @@ For an open-source finance skill, preview the instructions and choose **安装�
 **上传技能** (Upload skill) accepts Markdown files and ZIP archives containing one `SKILL.md`. Uploads are limited to 5 MB and skill instructions to 1 MB. Review the name, purpose and instructions, then choose **安装到我的技能** (Install to my skills). Instructions are added to the conversation as a prompt. Role selections, workspace associations and manually uploaded skills are stored in the current browser. Native skills are installed on the server and managed under **Plugins** in Settings.
 
 ## Dashboard {#workspace-dashboard}
+
+Enable **Custom dashboards** (`custom_dashboard`) in experimental settings to use editable dashboards. Your first visit opens a securities preset with global indices, a watchlist, daily candles and volume, an A-share sample heatmap, and market clocks. This feature's interface is in Chinese. With the flag off, the saved market cards described below remain available.
+
+Drag a card's title to move it, drag its lower-right corner to resize it, and press `Escape` to cancel a drag. Grid and free layouts are saved separately. Narrow screens use a single-column view without overwriting the desktop layout. Focus the move handle and use arrow keys to move, or `Shift` + arrow keys to resize. Create blank or preset dashboards, edit titles, add or duplicate cards, undo removal, and expand cards. Restoring a preset first explains what will be replaced.
+
+Edit a watchlist to search securities by name or code, then check their market and currency before adding them. Reorder or empty the list; selecting a security changes only its explicitly linked chart. Charts support 60, 150, or 300 days, moving averages, and price adjustment. Indices use unadjusted data. Heatmaps cover the selected sample, not the whole market. Market clocks estimate regular sessions without a holiday calendar.
+
+Quotes come from Tencent's public data source and show source timestamps. The latest daily candle may still be in progress. A failed refresh keeps the last successful data and shows the failure; fetch time never replaces quote time. Automatic refresh runs only while the page is visible. Background updates require a separate scheduled task.
+
+The dashboard has no chat input. Choose an execution project and click **用对话修改** (Modify in chat) to open a new chat with the dashboard, selected card, or HTML element context in its draft. Add your instructions and send them yourself; opening the chat does not call the model. Changes use the project's existing trust and approval rules.
+
+Custom HTML supports styles, SVG charts, and DOM interactions such as buttons and inputs. Scripts run in a separate environment and use a host bridge for saved state and data. Direct network access, external libraries, Canvas, and scripts that depend on browser layout are unavailable. Open **管理数据来源** (Manage data sources) on the card to explicitly select and authorize project files or existing tasks. Changed or removed sources require fresh authorization before reuse. Task runs require confirmation. Syntax validation failures preserve the current version; runtime errors appear in the card, with rollback to the previous version available.
+
+Dashboards, layouts, and card state are stored on the current host and survive restarts or browser changes. Simultaneous edits report a conflict and reload rather than silently overwriting another client. Existing project market cards remain accessible from their dashboard entry.
+
+### Saved market cards
 
 Open **Dashboard** from the sidebar to see saved market cards from all visible projects in the desktop app or browser. On a narrow screen, open it from the switcher at the top of the page. Each card shows its project and remains available after you close the original chat. Select a card to see its closing price, trade date, and source.
 

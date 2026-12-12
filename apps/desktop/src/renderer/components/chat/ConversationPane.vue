@@ -141,7 +141,8 @@ const previewChatActive = computed(() =>
   panelApi?.isVisible() === true &&
   panelApi.isExpanded() &&
   panelApi.activeTabType() !== null &&
-  panelApi.activeTabType() !== 'btw',
+  panelApi.activeTabType() !== 'btw' &&
+  panelApi.activeTabType() !== 'dashboard',
 );
 const previewChatHost = computed(() => panelApi?.pfcHost() ?? null);
 const uiDocument = computed(() => previewChatActive.value ? previewChatHost.value?.ownerDocument ?? document : document);

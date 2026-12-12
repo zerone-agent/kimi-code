@@ -24,6 +24,7 @@ const AGENT_TOOLS = [
   'CronList',
   'CronDelete',
   'CreateMarketCard',
+  'EditDashboard',
   'RefreshMarketCard',
   'ReadMediaFile',
   'TodoList',
@@ -44,6 +45,7 @@ const AGENT_TOOLS = [
 ] as const;
 
 const CODER_TOOLS = [
+  'EditDashboard',
   'NotifyUser',
   'Bash',
   'CronCreate',

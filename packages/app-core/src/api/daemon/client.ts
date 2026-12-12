@@ -1,5 +1,6 @@
 import { sha256 } from '@noble/hashes/sha2.js';
 import { bytesToHex } from '@noble/hashes/utils.js';
+import { createDashboardApi } from '../dashboard';
 import { buildRestUrl, buildWsUrl } from '../config';
 import { noopTracer } from '../../contracts';
 import { logWarn } from '../../lib/log';
@@ -498,6 +499,10 @@ export class DaemonKimiWebApi implements KimiWebApi {
 
   dispose(): void {
     this.http.dispose();
+  }
+
+  getDashboardApi() {
+    return createDashboardApi(this.http);
   }
 
   async getHealth(): Promise<{ status: 'ok'; uptimeSec: number }> {

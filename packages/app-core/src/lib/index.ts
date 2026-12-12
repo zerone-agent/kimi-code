@@ -96,3 +96,4 @@ export * from './workspaceOrder';
 export * from './workspacePathInput';
 export * from './workspacePicker';
 export * from './worktreeDiskReminder';
+export * from './dashboardSandbox';

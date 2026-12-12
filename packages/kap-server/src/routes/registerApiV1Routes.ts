@@ -26,6 +26,8 @@ import { registerInteractionsRoutes } from './interactions';
 import { registerDebugRoutes } from '../transport/registerDebugRoutes';
 import { registerWorkspaceTaskRoutes } from './workspaceTasks';
 import { registerMarketCardRoutes } from './marketCards';
+import { registerDashboardRoutes } from './dashboard';
+import { registerDashboardBindingRoutes } from './dashboardBindings';
 import { registerMeetingServiceRoutes } from './meetingService';
 import { registerKnowledgeStoreRoutes } from './knowledgeStore';
 import { registerMetaRoute } from './meta';
@@ -241,6 +243,8 @@ export async function registerApiV1Routes(
       );
       registerWorkspaceTaskRoutes(apiV1 as unknown as Parameters<typeof registerWorkspaceTaskRoutes>[0], core);
       registerMarketCardRoutes(apiV1 as unknown as Parameters<typeof registerMarketCardRoutes>[0], core);
+      registerDashboardRoutes(apiV1 as unknown as Parameters<typeof registerDashboardRoutes>[0], core);
+      registerDashboardBindingRoutes(apiV1 as unknown as Parameters<typeof registerDashboardBindingRoutes>[0], core);
       registerMeetingServiceRoutes(apiV1 as unknown as Parameters<typeof registerMeetingServiceRoutes>[0]);
       registerKnowledgeStoreRoutes(
         apiV1 as unknown as Parameters<typeof registerKnowledgeStoreRoutes>[0],

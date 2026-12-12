@@ -146,7 +146,7 @@ export class AgentPlanService extends Service implements IAgentPlanService {
       });
     }
 
-    if (toolName === 'CreateMarketCard' || toolName === 'RefreshMarketCard') {
+    if (toolName === 'CreateMarketCard' || toolName === 'RefreshMarketCard' || toolName === 'EditDashboard') {
       return legacyStartingDecision(context, {
         veto: denyToolExecution(
           this.toolApproval.formatDenyMessage(
