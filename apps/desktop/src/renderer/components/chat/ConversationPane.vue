@@ -131,7 +131,7 @@ const screenshotProps = computed(() => ({
 
 const client = useKimiWebClient();
 const securities = useSecurities();
-const securitiesHome = computed(() => client.experimentalFlags.value['securities_workspace'] === true && !starting.value && !previewChatActive.value);
+const securitiesHome = computed(() => !starting.value && !previewChatActive.value);
 const securitiesRoleLabel = computed(() => securitiesRoles.find(item => item.id === securities.role.value)?.title);
 const securitiesSelection = computed(() => securities.selectedByWorkspace.value[client.activeWorkspaceId.value ?? '']);
 const securitiesContextOpen = ref(false);
@@ -329,7 +329,7 @@ function pickWorkspace(id: string): void {
 
 function selectSecuritiesWorkspace(event: Event): void {
   const id = (event.target as HTMLSelectElement).value;
-  client.openWorkspaceDraft(id);
+  pickWorkspace(id);
 }
 
 safeRemove(STORAGE_KEYS.contentAlign);
@@ -1055,72 +1055,6 @@ defineExpose({ loadComposerForEdit, prependComposerTaskPrompt, insertSecuritiesP
               </span>
             </div>
             <div v-if="!starting && !previewChatActive && !securitiesHome" class="ws-pill-row">
-              <div v-if="hasWorkspaces" class="ws-anchor">
-                <Tooltip :text="t('conversation.switchWorkspace')">
-                  <button
-                    ref="wsChipRef"
-                    type="button"
-                    class="chip-trigger ws-chip"
-                    :class="{ open: wsPickOpen }"
-                    aria-haspopup="dialog"
-                    :aria-expanded="wsPickOpen"
-                    @click.stop="toggleWsPick"
-                  >
-                    <WorkspaceIcon :host-id="activeHostId" status="all" />
-                    <span class="ws-chip-name">{{ activeWorkspaceLabel }}</span>
-                    <Icon class="chip-trigger-chev" name="chevron-down" size="sm" />
-                  </button>
-                </Tooltip>
-                <Menu
-                  v-if="wsPickOpen"
-                  ref="wsPanelRef"
-                  class="ws-panel"
-                  :class="{ up: wsPickUp }"
-                  :style="wsPickMaxHeight ? { maxHeight: wsPickMaxHeight } : undefined"
-                  role="dialog"
-                  :aria-label="t('conversation.switchWorkspace')"
-                  @keydown="onWsPanelKeydown"
-                >
-                  <MenuSearch
-                    ref="wsSearchRef"
-                    v-model="workspaceQuery"
-                    class="ws-search"
-                    divider
-                    :placeholder="t('workspace.projectSearchPlaceholder')"
-                    @navigate="focusWsItem"
-                    @escape="closeWsPick(true)"
-                    @click.stop
-                    @keydown.stop
-                  />
-                  <div class="ws-list" role="listbox" :aria-label="t('conversation.switchWorkspace')">
-                    <MenuItem
-                      v-for="w in filteredWorkspaces"
-                      :key="w.id"
-                      class="ws-row"
-                      role="option"
-                      :selected="w.id === activeWorkspaceId"
-                      :description="hostsStore().workspacePathLabel(w, t)"
-                      :disabled="hostsStore().blocked(w.hostId)"
-                      @click.stop="pickWorkspace(w.id)"
-                    >
-                      <template #icon><WorkspaceIcon :host-id="w.hostId" status="all" /></template>
-                      <span class="ws-name">{{ w.name }}</span>
-                    </MenuItem>
-                    <div v-if="filteredWorkspaces.length === 0" class="ws-empty">
-                      {{ t('workspace.projectSearchNoResults') }}
-                    </div>
-                  </div>
-                  <MenuItem separator />
-                  <MenuItem role="button" @click.stop="closeWsPick(); emit('addWorkspace')">
-                    <Icon name="folder-plus" />
-                    <span>{{ t('conversation.addWorkspace') }}</span>
-                  </MenuItem>
-                </Menu>
-              </div>
-              <button v-else type="button" class="chip-trigger ws-chip ws-ghost" @click="emit('addWorkspace')">
-                <Icon name="folder-plus" />
-                <span>{{ t('conversation.addWorkspace') }}</span>
-              </button>
               <template v-if="chatActive && hasWorkspaces">
                 <CreateEnvironmentPicker :workspace-id="activeWorkspaceId" />
                 <CreateSourceBranchPicker :workspace-id="activeWorkspaceId" />
@@ -1164,12 +1098,74 @@ defineExpose({ loadComposerForEdit, prependComposerTaskPrompt, insertSecuritiesP
               <div v-if="!simpleChat" class="workspace-picker">
                 <label for="conversation-workspace">工作台</label>
                 <div class="workspace-select-wrap">
-                  <SecuritiesIcon name="briefcase-2" />
-                  <select id="conversation-workspace" aria-label="选择对话工作台" :value="activeWorkspaceId ?? ''" @change="selectSecuritiesWorkspace">
-                    <option disabled value="">请选择工作台</option>
-                    <option v-for="workspace in workspaces" :key="workspace.id" :value="workspace.id">{{ workspace.name }}</option>
-                  </select>
-                  <SecuritiesIcon name="chevron-down" />
+                  <div v-if="hasWorkspaces" class="ws-anchor">
+                    <Tooltip :text="t('conversation.switchWorkspace')">
+                      <button
+                        id="conversation-workspace"
+                        aria-label="选择对话工作台"
+                        ref="wsChipRef"
+                        type="button"
+                        class="chip-trigger ws-chip"
+                        :class="{ open: wsPickOpen }"
+                        aria-haspopup="dialog"
+                        :aria-expanded="wsPickOpen"
+                        @click.stop="toggleWsPick"
+                      >
+                        <WorkspaceIcon :host-id="activeHostId" status="all" />
+                        <span class="ws-chip-name">{{ activeWorkspaceLabel }}</span>
+                        <Icon class="chip-trigger-chev" name="chevron-down" size="sm" />
+                      </button>
+                    </Tooltip>
+                    <Menu
+                      v-if="wsPickOpen"
+                      ref="wsPanelRef"
+                      class="ws-panel"
+                      :class="{ up: wsPickUp }"
+                      :style="wsPickMaxHeight ? { maxHeight: wsPickMaxHeight } : undefined"
+                      role="dialog"
+                      :aria-label="t('conversation.switchWorkspace')"
+                      @keydown="onWsPanelKeydown"
+                    >
+                      <MenuSearch
+                        ref="wsSearchRef"
+                        v-model="workspaceQuery"
+                        class="ws-search"
+                        divider
+                        :placeholder="t('workspace.projectSearchPlaceholder')"
+                        @navigate="focusWsItem"
+                        @escape="closeWsPick(true)"
+                        @click.stop
+                        @keydown.stop
+                      />
+                      <div class="ws-list" role="listbox" :aria-label="t('conversation.switchWorkspace')">
+                        <MenuItem
+                          v-for="w in filteredWorkspaces"
+                          :key="w.id"
+                          class="ws-row"
+                          role="option"
+                          :selected="w.id === activeWorkspaceId"
+                          :description="hostsStore().workspacePathLabel(w, t)"
+                          :disabled="hostsStore().blocked(w.hostId)"
+                          @click.stop="pickWorkspace(w.id)"
+                        >
+                          <template #icon><WorkspaceIcon :host-id="w.hostId" status="all" /></template>
+                          <span class="ws-name">{{ w.name }}</span>
+                        </MenuItem>
+                        <div v-if="filteredWorkspaces.length === 0" class="ws-empty">
+                          {{ t('workspace.projectSearchNoResults') }}
+                        </div>
+                      </div>
+                      <MenuItem separator />
+                      <MenuItem role="button" @click.stop="closeWsPick(); emit('addWorkspace')">
+                        <Icon name="folder-plus" />
+                        <span>{{ t('conversation.addWorkspace') }}</span>
+                      </MenuItem>
+                    </Menu>
+                  </div>
+                  <button v-else id="conversation-workspace" aria-label="选择对话工作台" type="button" class="chip-trigger ws-chip ws-ghost" @click="emit('addWorkspace')">
+                    <Icon name="folder-plus" />
+                    <span>{{ t('conversation.addWorkspace') }}</span>
+                  </button>
                 </div>
                 <button class="securities-context" type="button" aria-label="查看工作上下文" aria-haspopup="dialog" @click="securitiesContextOpen = true">
                   {{ securitiesRoleLabel }} · {{ securitiesSelection?.title || '使用本台资料' }}
@@ -1193,7 +1189,7 @@ defineExpose({ loadComposerForEdit, prependComposerTaskPrompt, insertSecuritiesP
                   <label>当前岗位<span>{{ securitiesRoleLabel }}</span></label>
                   <label>工作台<select :value="activeWorkspaceId ?? ''" aria-label="当前工作台" @change="selectSecuritiesWorkspace">
                     <option disabled value="">请选择工作台</option>
-                    <option v-for="workspace in workspaces" :key="workspace.id" :value="workspace.id">{{ workspace.name }}</option>
+                    <option v-for="workspace in workspaces" :key="workspace.id" :value="workspace.id" :disabled="hostsStore().blocked(workspace.hostId)">{{ workspace.name }} · {{ hostsStore().workspacePathLabel(workspace, t) }}</option>
                   </select></label>
                   <label>运行环境<span v-if="activeWorkspaceId" class="securities-environment"><CreateEnvironmentPicker :workspace-id="activeWorkspaceId" /><CreateSourceBranchPicker :workspace-id="activeWorkspaceId" /></span><span v-else>选择工作台后设置</span></label>
                   <label>资料范围<span>{{ securitiesSelection?.materials || '当前工作台与已添加材料' }}</span></label>
@@ -1586,10 +1582,10 @@ defineExpose({ loadComposerForEdit, prependComposerTaskPrompt, insertSecuritiesP
 .attachment-summary { cursor: pointer; background: transparent; border: 0; padding: 0; color: #5f6b7c; font-size: 12px; white-space: nowrap; }
 .workspace-picker { display: flex; align-items: center; gap: 12px; width: 100%; padding-top: 18px; font-size: 13px; color: #5f6b7c; }
 .workspace-select-wrap { position: relative; min-width: 210px; max-width: 330px; color: #2b3f94; }
-.workspace-select-wrap select { width: 100%; min-height: 42px; padding: 8px 36px 8px 38px; border: 1px solid #e0e5ee; border-radius: 7px; appearance: none; font: inherit; font-weight: 500; color: inherit; background: #f5f7fa; cursor: pointer; }
-.workspace-select-wrap svg { position: absolute; top: 50%; transform: translateY(-50%); width: 17px; height: 17px; pointer-events: none; }
-.workspace-select-wrap svg:first-child { left: 12px; }
-.workspace-select-wrap svg:last-child { right: 12px; }
+.workspace-select-wrap .ws-anchor { width: 100%; }
+.workspace-select-wrap .ws-chip { width: 100%; min-height: 42px; padding: 8px 12px; gap: 9px; border: 1px solid #e0e5ee; border-radius: 7px; font: inherit; font-weight: 500; color: inherit; background: #f5f7fa; cursor: pointer; }
+.workspace-select-wrap .ws-chip :deep(.kw-icon) { width: 17px; height: 17px; }
+.workspace-select-wrap .chip-trigger-chev { margin-left: auto; }
 .workspace-picker .securities-context { padding: 0; border: 0; color: #657287; background: transparent; cursor: pointer; }
 .workspace-picker .securities-context:hover { color: #2b3f94; }
 .mode-switch { display: flex; padding: 4px; gap: 4px; background: #f5f7fa; border-radius: 9px; }

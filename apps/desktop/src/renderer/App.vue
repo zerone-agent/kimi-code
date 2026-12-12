@@ -1531,9 +1531,6 @@ function returnFromCapabilities(): void {
   else workspaces.openNewSessionDraft();
 }
 
-watch(client.experimentalFlags, flags => {
-  if (client.mainView.value === 'capabilities' && flags['securities_workspace'] !== true) workspaces.openNewSessionDraft();
-});
 const panelTabsRef = ref<InstanceType<typeof PanelTabs> | null>(null);
 
 const layoutMotion = useLayoutMotion({
@@ -2952,7 +2949,7 @@ const conversationPaneBindings = computed(() => ({
          with ConversationPane via v-show so the chat keeps its state. -->
     <WorkspaceTaskCenterView v-if="!workbenchState.active && mainView === 'taskCenter'" :mobile="isMobile" @conversation="openTaskConversation" @add-workspace="requestWorkspaceDialog()" />
     <WorkspaceDashboardView v-if="!workbenchState.active && (mainView === 'dashboard' || client.dashboardTarget.value)" :mobile="isMobile" />
-    <SecuritiesCapabilities v-if="!workbenchState.active && mainView === 'capabilities' && client.experimentalFlags.value['securities_workspace']" @prompt="openSecuritiesTask" @plugin="(title, text) => openSecuritiesTask(undefined, text, title)" @back="returnFromCapabilities" />
+    <SecuritiesCapabilities v-if="!workbenchState.active && mainView === 'capabilities'" @prompt="openSecuritiesTask" @plugin="(title, text) => openSecuritiesTask(undefined, text, title)" @back="returnFromCapabilities" />
     <SessionAdminView
       v-show="!workbenchState.active && mainView === 'sessionAdmin'"
       :batch-running="sessionAdminBatchRunning"

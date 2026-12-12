@@ -296,9 +296,9 @@ function createPreviewPanel() {
   return { api, expanded, tab, target };
 }
 
-it('updates the role and recommendations when switching securities workspaces', async () => {
+it.each([undefined, false, true])('updates the role and recommendations when switching securities workspaces with retired flag %s', async (enabled) => {
   showProjects();
-  mockExperimentalFlags.value = { securities_workspace: true };
+  mockExperimentalFlags.value = enabled === undefined ? {} : { securities_workspace: enabled };
   mockWorkspacesView.value = [{ ...localWs, name: '投顾工作台' }, { ...remoteWs, name: '投研工作台' }];
   const { el } = mountPane(DesktopConversationPane);
   await nextTick();
@@ -309,8 +309,8 @@ it('updates the role and recommendations when switching securities workspaces', 
   expect(el.querySelector('.home-rec-grid')?.textContent).not.toContain('智能客户回访');
 });
 
-it('shows the four securities shortcuts and sends the selected market question', async () => {
-  mockExperimentalFlags.value = { securities_workspace: true };
+it.each([undefined, false, true])('shows the four securities shortcuts and sends the selected market question with retired flag %s', async (enabled) => {
+  mockExperimentalFlags.value = enabled === undefined ? {} : { securities_workspace: enabled };
   const { el, onSubmit } = mountPane(DesktopConversationPane);
   await nextTick();
   el.querySelector<HTMLButtonElement>('[aria-label="查看工作上下文"]')!.click();
@@ -330,7 +330,6 @@ it('shows the four securities shortcuts and sends the selected market question',
 
 it.each([false, true])('sends a securities recommendation on click with workspace selected %s', async (withWorkspace) => {
   if (withWorkspace) showLocalProject();
-  mockExperimentalFlags.value = { securities_workspace: true };
   useSecurities().selectRole('research');
   const { el, onSubmit, onAddWorkspace, onOpenWorkspaceFiles } = mountPane(DesktopConversationPane);
   await nextTick();
@@ -403,6 +402,17 @@ describe.each([['desktop', DesktopConversationPane]])('%s ConversationPane proje
     filtered[0]!.click();
     await nextTick();
     expect(onSelectWorkspace).toHaveBeenCalledExactlyOnceWith('ws-remote');
+
+    el.querySelector<HTMLButtonElement>('[aria-label="查看工作上下文"]')!.click();
+    await nextTick();
+    const contextPicker = document.querySelector<HTMLSelectElement>('select[aria-label="当前工作台"]')!;
+    expect(contextPicker.options[2]?.textContent).toContain('GPU 开发机 · /home/ubuntu/trainer');
+    expect(contextPicker.options[2]?.disabled).toBe(false);
+    contextPicker.value = 'ws-remote';
+    contextPicker.dispatchEvent(new Event('change'));
+    await nextTick();
+    expect(onSelectWorkspace).toHaveBeenCalledTimes(2);
+    expect(onSelectWorkspace).toHaveBeenNthCalledWith(2, 'ws-remote');
   });
 
   it('disables projects whose host failed to connect', async () => {
@@ -424,6 +434,16 @@ describe.each([['desktop', DesktopConversationPane]])('%s ConversationPane proje
     await nextTick();
     expect(onSelectWorkspace).not.toHaveBeenCalled();
     expect(el.querySelector('.ws-panel')).not.toBeNull();
+
+    el.querySelector<HTMLButtonElement>('[aria-label="查看工作上下文"]')!.click();
+    await nextTick();
+    const contextPicker = document.querySelector<HTMLSelectElement>('select[aria-label="当前工作台"]')!;
+    expect(contextPicker.options[2]?.disabled).toBe(true);
+    expect(contextPicker.options[2]?.textContent).toContain('GPU 开发机 · /home/ubuntu/trainer');
+    contextPicker.value = 'ws-remote';
+    contextPicker.dispatchEvent(new Event('change'));
+    await nextTick();
+    expect(onSelectWorkspace).not.toHaveBeenCalled();
   });
 
   it('offers only add project when no project exists, even with an SSH host configured', async () => {
@@ -434,8 +454,10 @@ describe.each([['desktop', DesktopConversationPane]])('%s ConversationPane proje
     const { el, onAddWorkspace } = mountPane(Pane);
     await nextTick();
 
-    const chip = el.querySelector<HTMLButtonElement>('.ws-chip')!;
-    chip.click();
+    el.querySelector<HTMLButtonElement>('[aria-label="查看工作上下文"]')!.click();
+    await nextTick();
+    const addProject = [...document.querySelectorAll<HTMLButtonElement>('.context-actions button')].find(button => button.textContent?.includes('新建项目'))!;
+    addProject.click();
     await nextTick();
     expect(onAddWorkspace).toHaveBeenCalledOnce();
     expect(el.querySelector('.ws-panel')).toBeNull();
@@ -443,7 +465,7 @@ describe.each([['desktop', DesktopConversationPane]])('%s ConversationPane proje
 });
 
 describe('desktop ConversationPane worktree create flow', () => {
-  it('places the Environment button right of the project selector and the branch button after it', async () => {
+  it('offers the Environment button and then the branch button in the work context', async () => {
     showLocalProject();
     const store = useNewSessionEnvironment();
     store.branchesByWorkspace = { 'ws-local': { status: 'ready', info: repo } };
@@ -451,14 +473,16 @@ describe('desktop ConversationPane worktree create flow', () => {
     const { el } = mountPane(DesktopConversationPane);
     await nextTick();
 
-    const row = el.querySelector<HTMLElement>('.ws-pill-row')!;
-    expect([...row.children].map((child) => child.className.split(' ')[0])).toEqual(['ws-anchor', 'wce']);
+    el.querySelector<HTMLButtonElement>('[aria-label="查看工作上下文"]')!.click();
+    await nextTick();
+    const row = document.querySelector<HTMLElement>('.securities-environment')!;
+    expect([...row.children].map((child) => child.className.split(' ')[0])).toEqual(['wce']);
     expect(row.querySelector('.wce-chip-name')?.textContent).toBe('本地');
     expect(row.querySelector('.wsb')).toBeNull();
 
     store.selectEnvironment('worktree');
     await nextTick();
-    expect([...row.children].map((child) => child.className.split(' ')[0])).toEqual(['ws-anchor', 'wce', 'wsb']);
+    expect([...row.children].map((child) => child.className.split(' ')[0])).toEqual(['wce', 'wsb']);
     expect(row.querySelector('.wce-chip-name')?.textContent).toBe('工作树');
     expect(row.querySelector('.wsb-chip-name')?.textContent).toBe('main');
   });
@@ -466,8 +490,11 @@ describe('desktop ConversationPane worktree create flow', () => {
   it('hides both buttons when there is no project', async () => {
     const { el } = mountPane(DesktopConversationPane);
     await nextTick();
-    expect(el.querySelector('.wce')).toBeNull();
-    expect(el.querySelector('.wsb')).toBeNull();
+    el.querySelector<HTMLButtonElement>('[aria-label="查看工作上下文"]')!.click();
+    await nextTick();
+    expect(document.querySelector('.wce')).toBeNull();
+    expect(document.querySelector('.wsb')).toBeNull();
+    expect(document.querySelector('.securities-context-details')?.textContent).toContain('选择工作台后设置');
   });
 
   it('stops worktree creation on a double Esc even though no turn is running', async () => {

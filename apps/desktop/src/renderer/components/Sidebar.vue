@@ -442,7 +442,7 @@ function onLogoClick(): void {
           <Icon name="ft-database" />
           <span>{{ t('library.title') }}</span>
         </button>
-        <button v-if="client.experimentalFlags.value['securities_workspace']" class="dashboard-entry plugin-entry" type="button" :aria-current="client.mainView.value === 'capabilities' ? 'page' : undefined" @click="workbenchState.active = false; client.openCapabilities()">
+        <button class="dashboard-entry plugin-entry" type="button" :aria-current="client.mainView.value === 'capabilities' ? 'page' : undefined" @click="workbenchState.active = false; client.openCapabilities()">
           <SecuritiesIcon name="apps" /><span>插件</span>
         </button>
       </div>

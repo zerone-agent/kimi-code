@@ -189,7 +189,7 @@ export function createSessionRoute(rawState: ExtendedState, deps: SessionRouteDe
 
   function applyLocation(to: RouteLocationNormalized): void {
     const location = { pathname: stripRcDevicePrefix(to.path) };
-    if (location.pathname === '/capabilities' && rawState.experimentalFlags['securities_workspace'] === true) {
+    if (location.pathname === '/capabilities') {
       rawState.mainView = 'capabilities';
       return;
     }
@@ -342,7 +342,6 @@ export function createSessionRoute(rawState: ExtendedState, deps: SessionRouteDe
   }
 
   function openCapabilities(): void {
-    if (rawState.experimentalFlags['securities_workspace'] !== true) return;
     rawState.mainView = 'capabilities';
     writeUrl('/capabilities', 'push');
   }

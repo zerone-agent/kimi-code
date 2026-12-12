@@ -56,11 +56,11 @@ it('offers the task center without a project or conversation and marks the globa
   }
 });
 
-it('adds only the gated plugins entry while retaining the original sidebar identity and actions', async () => {
+it.each([undefined, false, true])('offers plugins with retired flag %s while retaining the original sidebar identity and actions', async (enabled) => {
   const host = document.createElement('div');
   const app = createApp({ render: () => h(Sidebar) }).use(createKimiI18n({ locale: 'en' }));
   document.body.append(host);
-  experimentalFlags.value = { securities_workspace: true };
+  experimentalFlags.value = enabled === undefined ? {} : { securities_workspace: enabled };
   app.mount(host);
   try {
     const actions = host.querySelector('.sidebar-actions')!;

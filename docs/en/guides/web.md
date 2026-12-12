@@ -111,7 +111,7 @@ CSV files can switch between table and source views; file links with line number
 
 ## Securities workspace {#securities-workspace}
 
-Enable **证券办公** (Securities workspace) under experimental features in Settings to open the Yanxu new-chat page and the **插件** (Plugins) sidebar entry. Both desktop and web support this feature, with Chinese interface text.
+The Yanxu new-chat page and the **插件** (Plugins) sidebar entry are available by default on desktop and web, with Chinese interface text. This feature is generally available and no longer appears under experimental features. The old `securities_workspace` setting and `KIMI_CODE_EXPERIMENTAL_SECURITIES_WORKSPACE` environment variable no longer control its visibility.
 
 1. Select **证券分析师** (Securities analyst) or **投资顾问** (Investment advisor) on the new-chat page. Use the work-context control below the composer to choose a workspace. Switching roles restores the workspace previously selected for that role.
 2. Select a morning brief, daily industry intelligence, research-report review, client follow-up or account explanation to send the task and start a conversation. The current draft and attached materials are included. The conversation requests any missing company or client scope, dates and materials.

@@ -422,9 +422,13 @@ describe('server-v2 /api/v1 plugins', () => {
       });
       return new Response(new Uint8Array(archive));
     });
-    const result = await call('POST', '/api/v1/plugins', { source: 'zerone:baoyu-skills' });
-    expect(result.body.code, result.body.msg).toBe(0);
-    expect(result.body.data).toMatchObject({ id: 'zerone-baoyu-skills', skill_count: 2, enabled: true });
+    try {
+      const result = await call('POST', '/api/v1/plugins', { source: 'zerone:baoyu-skills' });
+      expect(result.body.code, result.body.msg).toBe(0);
+      expect(result.body.data).toMatchObject({ id: 'zerone-baoyu-skills', skill_count: 2, enabled: true });
+    } finally {
+      await call('POST', '/api/v1/plugins/zerone-baoyu-skills:remove');
+    }
   });
 
   it('installs, lists, disables, enables, and removes a custom plugin', async () => {
