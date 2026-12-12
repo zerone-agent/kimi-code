@@ -48,6 +48,7 @@ export {
 export { ensurePointerTracking, isSyntheticPointerMove } from './composables/pointerMovement';
 export { installImeCompositionLatch, isImeKeyEvent } from './composables/imeComposition';
 export { useImeComposition } from './composables/useImeComposition';
+export { useClassAnimation } from './composables/useClassAnimation';
 export { UiDocumentKey, useUiDocument } from './composables/uiDocument';
 export {
   dragOverlayScrollbarThumb,

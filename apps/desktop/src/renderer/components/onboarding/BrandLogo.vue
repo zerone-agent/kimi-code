@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { onBeforeUnmount, ref, useId } from 'vue';
+import { ref, useId } from 'vue';
+import { useClassAnimation } from '@moonshot-ai/app-ui';
 
 withDefaults(defineProps<{ size?: number; variant?: 'system' | 'light' | 'dark' | 'theme'; canary?: boolean }>(), {
   size: 64,
@@ -10,17 +11,7 @@ withDefaults(defineProps<{ size?: number; variant?: 'system' | 'light' | 'dark' 
 const faceId = `bl-face-${useId()}`;
 
 const logoRef = ref<SVGSVGElement | null>(null);
-let blinkTimer: ReturnType<typeof setTimeout> | undefined;
-function blinkOnce(): void {
-  const el = logoRef.value;
-  if (!el) return;
-  el.classList.remove('blink-now');
-  void el.getBoundingClientRect();
-  el.classList.add('blink-now');
-  clearTimeout(blinkTimer);
-  blinkTimer = setTimeout(() => el.classList.remove('blink-now'), 300);
-}
-onBeforeUnmount(() => clearTimeout(blinkTimer));
+const blinkOnce = useClassAnimation(logoRef, 'blink-now', 300);
 </script>
 
 <template>

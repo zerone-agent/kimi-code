@@ -1,9 +1,11 @@
 <script setup lang="ts">
 defineProps<{ size: number }>();
+
+const brandMarkUrl = `${import.meta.env.BASE_URL}yanxu-mark.svg`;
 </script>
 
 <template>
-  <img class="yanxu-brand-mark" src="/yanxu-mark.svg" alt="" :width="size" :height="size" />
+  <img class="yanxu-brand-mark" :src="brandMarkUrl" alt="" :width="size" :height="size" />
 </template>
 
 <style scoped>

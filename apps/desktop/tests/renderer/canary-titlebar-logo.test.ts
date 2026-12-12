@@ -8,7 +8,8 @@ vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }));
 vi.mock('@moonshot-ai/app-client/composables', () => ({
   useCanaryChannel: () => ({ isCanaryBuild: mocks.isCanaryBuild }),
 }));
-vi.mock('@moonshot-ai/app-ui', () => ({
+vi.mock('@moonshot-ai/app-ui', async (importOriginal) => ({
+  ...await importOriginal<typeof import('@moonshot-ai/app-ui')>(),
   Icon: { template: '<span />' },
   IconButton: { template: '<button><slot /></button>' },
 }));
@@ -23,6 +24,7 @@ vi.mock('../../src/renderer/components/UpdateIndicator.vue', () => ({
 }));
 
 import CustomTitleBar from '../../src/renderer/components/window/CustomTitleBar.vue';
+import BrandLogo from '../../src/renderer/components/onboarding/BrandLogo.vue';
 
 let app: App | undefined;
 let host: HTMLDivElement | undefined;
@@ -32,9 +34,33 @@ afterEach(() => {
   host?.remove();
   app = undefined;
   host = undefined;
+  vi.unstubAllEnvs();
 });
 
 describe('Windows title bar logo', () => {
+  it.each([
+    [false, '/'],
+    [true, '/'],
+    [false, '/preview/'],
+    [true, './'],
+  ])('shows Yanxu branding for canary %s with base %s', (isCanaryBuild, base) => {
+    mocks.isCanaryBuild.value = isCanaryBuild;
+    vi.stubEnv('BASE_URL', base);
+    host = document.createElement('div');
+    document.body.append(host);
+    app = createApp({
+      render: () => h(CustomTitleBar, { sidebarCollapsed: false, fullscreen: false }),
+    });
+    app.mount(host);
+
+    expect(host.querySelector('header')?.getAttribute('aria-label')).toBe('华泰研序');
+    expect(host.querySelector('.custom-titlebar-brand')?.textContent).toBe('华泰研序');
+    expect(host.querySelector('.yanxu-brand-mark')?.getAttribute('src')).toBe(`${base}yanxu-mark.svg`);
+    expect(host.querySelector('.brand-logo')).toBeNull();
+  });
+});
+
+describe('Kimi provider logo', () => {
   it.each([
     [
       false,
@@ -45,11 +71,10 @@ describe('Windows title bar logo', () => {
       { gradient: ['#F0A500', '#FFC61A', '#FFD964'], head: '#FFC61A', dash: '#FFC61A', dot: '#F0A500' },
     ],
   ])('uses the expected palette when isCanaryBuild is %s', (isCanaryBuild, palette) => {
-    mocks.isCanaryBuild.value = isCanaryBuild;
     host = document.createElement('div');
     document.body.append(host);
     app = createApp({
-      render: () => h(CustomTitleBar, { sidebarCollapsed: false, fullscreen: false }),
+      render: () => h(BrandLogo, { size: 24, variant: 'theme', canary: isCanaryBuild }),
     });
     app.mount(host);
 
