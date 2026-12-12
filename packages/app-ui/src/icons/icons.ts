@@ -15,6 +15,7 @@ import { SIZE_PX, type IconSize } from '../iconResolver';
 
 import KimiAdd from '~icons/kimi/add';
 import KimiAddConversation from '~icons/kimi/add-conversation';
+import KimiAppsAdd from '~icons/kimi/apps-add';
 import KimiArchive from '~icons/kimi/archive';
 import KimiBrowser from '~icons/kimi/browser';
 import KimiAt from '~icons/kimi/at';
@@ -264,6 +265,7 @@ import RawTablerFolderSymlink from '~icons/tabler/folder-symlink?raw';
 
 import RawKimiAdd from '~icons/kimi/add?raw';
 import RawKimiAddConversation from '~icons/kimi/add-conversation?raw';
+import RawKimiAppsAdd from '~icons/kimi/apps-add?raw';
 import RawKimiArchive from '~icons/kimi/archive?raw';
 import RawKimiBrowser from '~icons/kimi/browser?raw';
 import RawKimiAt from '~icons/kimi/at?raw';
@@ -503,6 +505,7 @@ export type IconName =
   | 'volume-off'
   | 'volume'
   | 'plus'
+  | 'apps-add'
   | 'chat-new'
   | 'calendar-close'
   | 'calendar-schedule'
@@ -760,6 +763,7 @@ export const ICONS: Record<IconName, IconEntry> = {
   'volume-off': entry(RiVolumeMuteLine, RawVolumeMuteLine),
   volume: entry(RiVolumeUpLine, RawVolumeUpLine),
   plus: entry(KimiAdd, RawKimiAdd),
+  'apps-add': entry(KimiAppsAdd, RawKimiAppsAdd),
   'chat-new': entry(KimiAddConversation, RawKimiAddConversation),
   'calendar-close': entry(RiCalendarCloseLine, RawCalendarCloseLine),
   'calendar-schedule': entry(RiCalendarScheduleLine, RawCalendarScheduleLine),

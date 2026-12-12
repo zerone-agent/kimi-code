@@ -80,10 +80,11 @@ let submitted: string[] = [];
 let sessionSeq = 0;
 let currentSid = '';
 
-function mountComposer(): void {
+function mountComposer(extraAddItems?: { label: string; action: () => void }[]): void {
   submitted = [];
   app = createApp({
     render: () => h(Composer, {
+      extraAddItems,
       onSubmit: (payload: { text: string }) => { submitted.push(payload.text); },
     }),
   });
@@ -175,6 +176,34 @@ afterEach(() => {
 });
 
 describe('Composer inline slash menu', () => {
+  it('shows and runs multiple workspace-specific Add menu actions', async () => {
+    const addMaterials = vi.fn();
+    const addPlugin = vi.fn();
+    app?.unmount();
+    mountComposer([
+      { label: '添加共享资料', action: addMaterials },
+      { label: '添加插件', action: addPlugin },
+    ]);
+    await nextTick();
+
+    host.querySelector<HTMLButtonElement>('.composer-attach')?.click();
+    await nextTick();
+    const items = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')];
+    expect(items.map((item) => item.textContent?.trim())).toContain('添加共享资料');
+    expect(items.map((item) => item.textContent?.trim())).toContain('添加插件');
+
+    items.find((item) => item.textContent?.includes('添加插件'))!.click();
+    expect(addPlugin).toHaveBeenCalledOnce();
+    expect(addMaterials).not.toHaveBeenCalled();
+
+    host.querySelector<HTMLButtonElement>('.composer-attach')?.click();
+    await nextTick();
+    [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')]
+      .find((item) => item.textContent?.includes('添加共享资料'))!
+      .click();
+    expect(addMaterials).toHaveBeenCalledOnce();
+  });
+
   it('keeps the same draft and binds selection and slash menus to the adopted document', async () => {
     const frame = document.createElement('iframe');
     document.body.append(frame);

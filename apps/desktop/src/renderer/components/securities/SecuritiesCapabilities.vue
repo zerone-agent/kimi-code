@@ -4,7 +4,7 @@ import { computed, nextTick, onMounted, ref, watch } from 'vue';
 import { unzipSync, strFromU8 } from 'fflate';
 import { v4 as randomUUID } from 'uuid';
 import { useI18n } from 'vue-i18n';
-import { Dialog, Icon } from '@moonshot-ai/app-ui';
+import { Dialog, Icon, Switch } from '@moonshot-ai/app-ui';
 import { PluginsPanel } from '@moonshot-ai/app-components';
 import {
   Markdown,
@@ -13,6 +13,7 @@ import {
 } from '@moonshot-ai/app-markdown';
 import {
   CUSTOM_INSTALL_ROW_ID,
+  pluginRowShowsInstall,
   useMcpAuthorization,
   usePlugins,
   type PluginViewModel,
@@ -50,7 +51,7 @@ const emit = defineEmits<{
   back: [];
 }>();
 const { locale } = useI18n();
-const { rows, state, refresh, loadPluginCapabilities, installSource } = usePlugins({ locale });
+const { rows, state, refresh, loadPluginCapabilities, installSource, installRow, setEnabled, busyKey } = usePlugins({ locale });
 const authorization = useMcpAuthorization();
 const pluginCapabilities = ref<Record<string, AppPluginCapabilities>>({});
 const capabilityErrors = ref<Record<string, string>>({});
@@ -475,6 +476,19 @@ function openPluginImport(preset?: OpenFinancePlugin): void {
   importOpen.value = true;
 }
 
+function pluginInstallBusy(row: PluginViewModel): boolean {
+  return state.busy[busyKey(row.installId, 'install')] === true || row.capability?.install.running === true;
+}
+
+async function installPluginCard(row: PluginViewModel): Promise<void> {
+  if (pluginInstallBusy(row)) return;
+  await installRow(row);
+}
+
+function pluginToggleBusy(row: PluginViewModel): boolean {
+  return row.installedPlugin !== undefined && state.busy[busyKey(row.installedPlugin.id, 'toggle')] === true;
+}
+
 async function useSkill(skill: SecuritiesSkill): Promise<void> {
   const row = skill.zeroneName ? nativeSkillRow(skill) : undefined;
   if (row?.installedPlugin?.enabled && !row.installedPlugin.hasErrors) {
@@ -783,19 +797,18 @@ function saveUpload(): void {
                   <p v-if="plugin.description">{{ plugin.description }}</p>
                   <div class="plugin-catalog-footer">
                     <template v-if="'row' in plugin">
-                      <span class="plugin-connection" :class="{ 'status-success': plugin.status.startsWith('已') }">{{ plugin.status }}</span>
-                      <button class="link-button" type="button" @click="selectedPluginKey = plugin.key">
-                        查看详情 ↗
-                      </button>
+                      <span class="plugin-connection" :class="{ 'status-success': plugin.row.installedPlugin || plugin.status.startsWith('已') }">{{ plugin.row.installedPlugin ? '已安装' : plugin.status }}</span>
+                      <div class="plugin-card-actions">
+                        <button class="btn" type="button" :disabled="!pluginRowShowsInstall(plugin.row) || pluginInstallBusy(plugin.row) || plugin.row.capabilityUnavailable || plugin.row.cloudOnly || plugin.row.capability?.supported === false" @click="installPluginCard(plugin.row)">{{ pluginInstallBusy(plugin.row) ? '正在安装…' : plugin.row.installedPlugin ? plugin.row.updateAvailable ? '更新' : '已安装' : '安装' }}</button>
+                        <Switch :model-value="plugin.row.installedPlugin?.enabled ?? false" :disabled="!plugin.row.installedPlugin || pluginToggleBusy(plugin.row) || plugin.row.installedPlugin.managed" :label="`启用${plugin.title}`" @update:model-value="plugin.row.installedPlugin && setEnabled(plugin.row.installedPlugin.id, $event)" />
+                        <button class="link-button" type="button" @click="selectedPluginKey = plugin.key">查看详情 ↗</button>
+                      </div>
                     </template>
                     <template v-else-if="'href' in plugin">
-                      <a
-                        class="link-button"
-                        :href="plugin.href"
-                        :aria-label="`在 Kimi 市场查看${plugin.title}`"
-                        target="_blank"
-                        rel="noopener noreferrer"
-                      >在 Kimi 市场查看 ↗</a>
+                      <div class="plugin-card-actions">
+                        <a class="link-button" :href="plugin.href" :aria-label="`在 Kimi 市场查看${plugin.title}`" target="_blank" rel="noopener noreferrer">安装 ↗</a>
+                        <Switch :model-value="false" :disabled="true" :label="`启用${plugin.title}`" />
+                      </div>
                       <button
                         v-if="plugin.datasource && datasourcePlugin"
                         class="link-button"
@@ -803,13 +816,11 @@ function saveUpload(): void {
                         @click="useDatasource(plugin.datasource)"
                       >{{ datasourcePlugin.row.installedPlugin?.enabled ? '用 Datasource 查询 ↗' : '配置 Datasource ↗' }}</button>
                     </template>
-                    <button
-                      v-else
-                      class="link-button"
-                      type="button"
-                      :aria-label="`安装${plugin.title}`"
-                      @click="openPluginImport(plugin)"
-                    >安装 MCP ↗</button>
+                    <div v-else class="plugin-card-actions">
+                      <button class="btn" type="button" :aria-label="`安装${plugin.title}`" @click="openPluginImport(plugin)">安装</button>
+                      <Switch :model-value="false" :disabled="true" :label="`启用${plugin.title}`" />
+                      <a class="link-button" :href="plugin.repository" target="_blank" rel="noopener noreferrer">查看详情 ↗</a>
+                    </div>
                   </div>
                 </div>
               </article>
@@ -904,7 +915,7 @@ function saveUpload(): void {
                   <p>{{ skill.description }}</p>
                   <div class="skill-meta">
                     <span>{{ skill.publisher }}</span
-                    ><span v-if="skill.date || scope === 'mine'" class="skill-meta-date">{{ skillTime(skill) }}</span>
+                    ><span class="skill-meta-date">{{ skillTime(skill) }}</span>
                   </div>
                 </button>
                 <div class="skill-card-footer">
