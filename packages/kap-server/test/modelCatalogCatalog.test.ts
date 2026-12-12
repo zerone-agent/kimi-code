@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { IConfigService } from '@moonshot-ai/agent-core-v2';
+import { ZERONE_ROUTER_BASE_URL } from '@moonshot-ai/kimi-code-oauth/zerone-router';
 import { createModelCatalog, type ModelCatalog } from '@moonshot-ai/testkit/services';
 import { parse as parseToml } from 'smol-toml';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -685,6 +686,42 @@ describe('server-v2 /api/v1 catalog browse + import endpoints', () => {
     });
     return registry;
   }
+
+  it('keeps registry ownership when the imported id and endpoint match the built-in Router', async () => {
+    const registry = serveRegistry({
+      'zerone-router': {
+        id: 'zerone-router',
+        name: 'Registry models',
+        api: ZERONE_ROUTER_BASE_URL,
+        type: 'openai',
+        models: { 'other-example': { id: 'other-example', limit: { context: 64000 } } },
+      },
+    });
+    await boot();
+    const imported = await postJson<{ providers: Array<Record<string, unknown>> }>(
+      '/api/v1/providers:import_registry',
+      { url: REGISTRY_URL, api_key: 'YOUR_REGISTRY_KEY' },
+    );
+    expect(imported.status).toBe(201);
+    expect(imported.body.data.providers).toContainEqual(expect.objectContaining({ id: 'zerone-router', is_zerone_router: false }));
+    const listed = await getJson<{ items: Array<Record<string, unknown>> }>('/api/v1/providers');
+    expect(listed.body.data.items).toContainEqual(expect.objectContaining({ id: 'zerone-router', is_zerone_router: false }));
+    expect(JSON.stringify(listed.body.data)).not.toContain('YOUR_REGISTRY_KEY');
+    expect(JSON.stringify(listed.body.data)).not.toContain(REGISTRY_URL);
+    registry.verify();
+  });
+
+  it.each([
+    { ownership: 'builtin', identity: true, credential: 'api_key = "YOUR_API_KEY"' },
+    { ownership: 'oauth', identity: false, credential: 'oauth = { storage = "file", key = "oauth/example" }' },
+  ])('projects only a safe built-in identity for $ownership Router providers', async ({ identity, credential }) => {
+    await boot(`[providers.zerone-router]\ntype = "openai"\nbase_url = "${ZERONE_ROUTER_BASE_URL}"\n${credential}\n`);
+    const listed = await getJson<{ items: Array<Record<string, unknown>> }>('/api/v1/providers');
+    expect(listed.body.data.items).toContainEqual(expect.objectContaining({ id: 'zerone-router', is_zerone_router: identity }));
+    const value = JSON.stringify(listed.body.data);
+    expect(value).not.toContain('YOUR_API_KEY');
+    expect(value).not.toContain('oauth/example');
+  });
 
   it('imports every valid registry entry with a source blob and full model metadata', async () => {
     const registry = serveRegistry(REGISTRY_DOC);

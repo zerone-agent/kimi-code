@@ -3,6 +3,7 @@ import { createApp, h, nextTick, ref, type App, type Ref } from 'vue';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { createKimiI18n } from '@moonshot-ai/app-i18n';
 import type { AppProvider } from '@moonshot-ai/app-core/api';
+import { DaemonKimiWebApi } from '@moonshot-ai/app-core/api';
 import { ZERONE_ROUTER_BASE_URL, ZERONE_ROUTER_DASHBOARD_URL } from '@moonshot-ai/app-core/lib';
 
 const fakes = vi.hoisted(() => ({
@@ -10,7 +11,7 @@ const fakes = vi.hoisted(() => ({
     providers: Ref<AppProvider[]>;
     config: Ref<{ models: Record<string, unknown> }>;
     managedProviderStatus: Ref<string>;
-    loadProviders: ReturnType<typeof vi.fn>;
+    loadProviders: ReturnType<typeof vi.fn<() => Promise<void>>>;
     loadModels: ReturnType<typeof vi.fn>;
     loadConfig: ReturnType<typeof vi.fn>;
     connectZeroneRouter: ReturnType<typeof vi.fn>;
@@ -43,6 +44,7 @@ const routerProvider: AppProvider = {
   type: 'openai',
   baseUrl: ZERONE_ROUTER_BASE_URL,
   hasApiKey: true,
+  isZeroneRouter: true,
   status: 'connected',
   models: ['zerone-router/auto', 'zerone-router/kimi-example'],
 };
@@ -227,7 +229,7 @@ it('keeps configured Router in built-in subscriptions without experimental setti
 });
 
 it('requires editing the existing provider when its id conflicts with the built-in connection', async () => {
-  fakes.client.providers.value = [{ ...routerProvider, displayName: 'Private models', baseUrl: 'https://example.test/v1' }];
+  fakes.client.providers.value = [{ ...routerProvider, displayName: 'Private models', baseUrl: 'https://example.test/v1', isZeroneRouter: false }];
   await mount();
   await openRouter();
   expect(host.querySelector('input[type="password"]')).toBeNull();
@@ -237,10 +239,51 @@ it('requires editing the existing provider when its id conflicts with the built-
 });
 
 it('keeps a custom provider with the same id and another endpoint out of the built-in connection', async () => {
-  fakes.client.providers.value = [{ ...routerProvider, displayName: 'Private models', baseUrl: 'https://example.test/v1' }];
+  fakes.client.providers.value = [{ ...routerProvider, displayName: 'Private models', baseUrl: 'https://example.test/v1', isZeroneRouter: false }];
   await mount();
   button('Private models').click();
   await nextTick();
   expect(host.querySelector('[aria-label="Advanced provider settings"]')?.textContent).toBe('zerone-router');
+  expect(fakes.client.connectZeroneRouter).not.toHaveBeenCalled();
+});
+
+it.each([
+  { name: 'Built-in Router', identity: true },
+  { name: 'Registry models', identity: false },
+  { name: 'OAuth models', identity: false },
+  { name: 'Existing custom models', identity: undefined },
+])('preserves $name ownership after loading the provider response through the real client', async ({ name, identity }) => {
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({
+    code: 0,
+    msg: '',
+    request_id: 'provider-example',
+    data: { items: [{
+      id: 'zerone-router',
+      display_name: name,
+      type: 'openai',
+      base_url: ZERONE_ROUTER_BASE_URL,
+      has_api_key: true,
+      status: 'connected',
+      is_zerone_router: identity,
+    }] },
+  })));
+  const api = new DaemonKimiWebApi({
+    origin: 'https://example.test',
+    identity: { clientId: 'test-client', clientName: 'Test', clientVersion: '0', clientUiMode: 'web' },
+  });
+  fakes.client.loadProviders.mockImplementation(async () => {
+    fakes.client.providers.value = await api.listProviders();
+  });
+
+  await mount();
+  expect(host.textContent?.includes(name)).toBe(identity !== true);
+  await openRouter();
+  expect(host.querySelector('input[type="password"]') !== null).toBe(identity === true);
+  expect(Array.from(host.querySelectorAll('button')).some((entry) => entry.textContent?.includes('Update key'))).toBe(identity === true);
+  if (identity !== true) {
+    button('Edit existing provider').click();
+    await nextTick();
+  }
+  expect(host.querySelector('[aria-label="Advanced provider settings"]')?.textContent).toBe(identity === true ? undefined : 'zerone-router');
   expect(fakes.client.connectZeroneRouter).not.toHaveBeenCalled();
 });

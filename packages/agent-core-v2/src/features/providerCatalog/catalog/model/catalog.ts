@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { isZeroneRouterProvider } from '@moonshot-ai/kimi-code-oauth/zerone-router';
 
 import type { LlmEndpoint, LlmModelSpec } from '@moonshot-ai/core/llm/request';
 import type { Protocol, ProtocolProviderOptions } from '#/features/providerCatalog/catalog/protocol/protocol';
@@ -18,6 +19,7 @@ export interface Model {
   readonly reasoningKey?: string;
   readonly providerType?: string;
   readonly providerName: string;
+  readonly isZeroneRouter?: boolean;
   readonly providerOptions?: ProtocolProviderOptions;
 }
 
@@ -54,6 +56,7 @@ export const providerCatalogItemSchema = z.object({
   default_model: z.string().min(1).optional(),
   api_key_env: z.string().optional(),
   has_api_key: z.boolean(),
+  is_zerone_router: z.boolean().optional(),
   status: providerCatalogStatusSchema,
   models: z.array(z.string().min(1)).optional(),
 });
@@ -137,6 +140,7 @@ export function toProtocolProvider(
     default_model: defaultModel,
     api_key_env: provider.apiKeyEnv,
     has_api_key: credential.hasApiKey,
+    is_zerone_router: isZeroneRouterProvider(providerId, provider),
     status: credential.hasCredentialConflict
       ? 'error'
       : credential.hasApiKey || credential.hasOAuthToken || credential.supportsAmbientCredential

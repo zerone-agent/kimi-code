@@ -184,6 +184,7 @@ describe('Zerone Router connection', () => {
     ['zerone-router', { type: 'anthropic', baseUrl: ZERONE_ROUTER_BASE_URL }, false],
     ['zerone-router', { type: 'openai', baseUrl: `${ZERONE_ROUTER_BASE_URL}?key=value` }, false],
     ['zerone-router', { type: 'openai', baseUrl: ZERONE_ROUTER_BASE_URL, oauth: {} }, false],
+    ['zerone-router', { type: 'openai', baseUrl: ZERONE_ROUTER_BASE_URL, source: { kind: 'apiJson' } }, false],
   ] as const)('recognizes only the built-in provider %s %j', (id, provider, expected) => {
     expect(isZeroneRouterProvider(id, provider)).toBe(expected);
   });

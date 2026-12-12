@@ -836,7 +836,7 @@ GET /api/v1/plugins/{tail}: operation
 GET /api/v1/plugins: operation
 GET /api/v1/providers response 200.code: enum 0
 GET /api/v1/providers response 200.data.items: array
-GET /api/v1/providers response 200.data.items[]: shape 3a3d3703
+GET /api/v1/providers response 200.data.items[]: shape eb6b7f9d
 GET /api/v1/providers response 200.data: object closed
 GET /api/v1/providers response 200.details: any optional
 GET /api/v1/providers response 200.msg: string
@@ -852,6 +852,7 @@ GET /api/v1/providers/{provider_id} response 200<code=0>.data.default_model: str
 GET /api/v1/providers/{provider_id} response 200<code=0>.data.display_name: string minLength=1 optional
 GET /api/v1/providers/{provider_id} response 200<code=0>.data.has_api_key: boolean
 GET /api/v1/providers/{provider_id} response 200<code=0>.data.id: string minLength=1
+GET /api/v1/providers/{provider_id} response 200<code=0>.data.is_zerone_router: boolean optional
 GET /api/v1/providers/{provider_id} response 200<code=0>.data.models: array optional
 GET /api/v1/providers/{provider_id} response 200<code=0>.data.models[]: string minLength=1
 GET /api/v1/providers/{provider_id} response 200<code=0>.data.status: enum "connected"|"error"|"unconfigured"
@@ -2943,7 +2944,7 @@ POST /api/v1/providers request.type: enum "anthropic"|"bedrock"|"google-genai"|"
 POST /api/v1/providers request: object
 POST /api/v1/providers response 200: oneOf
 POST /api/v1/providers response 200<code=0>.code: enum 0
-POST /api/v1/providers response 200<code=0>.data: shape 3a3d3703
+POST /api/v1/providers response 200<code=0>.data: shape eb6b7f9d
 POST /api/v1/providers response 200<code=0>.details: any optional
 POST /api/v1/providers response 200<code=0>.msg: string
 POST /api/v1/providers response 200<code=0>.request_id: string
@@ -3012,13 +3013,13 @@ POST /api/v1/providers{action} response 200<code=0>.data<#0>.unchanged: array
 POST /api/v1/providers{action} response 200<code=0>.data<#0>.unchanged[]: string minLength=1
 POST /api/v1/providers{action} response 200<code=0>.data<#0>: object closed
 POST /api/v1/providers{action} response 200<code=0>.data<#1>.models_imported: integer minimum=0 maximum=9007199254740991
-POST /api/v1/providers{action} response 200<code=0>.data<#1>.provider: shape 3a3d3703
+POST /api/v1/providers{action} response 200<code=0>.data<#1>.provider: shape eb6b7f9d
 POST /api/v1/providers{action} response 200<code=0>.data<#1>: object closed
 POST /api/v1/providers{action} response 200<code=0>.data<#2>.credential_env: object optional
 POST /api/v1/providers{action} response 200<code=0>.data<#2>.credential_env{*}: string optional
 POST /api/v1/providers{action} response 200<code=0>.data<#2>.models_imported: integer minimum=0 maximum=9007199254740991
 POST /api/v1/providers{action} response 200<code=0>.data<#2>.providers: array
-POST /api/v1/providers{action} response 200<code=0>.data<#2>.providers[]: shape 3a3d3703
+POST /api/v1/providers{action} response 200<code=0>.data<#2>.providers[]: shape eb6b7f9d
 POST /api/v1/providers{action} response 200<code=0>.data<#2>: object closed
 POST /api/v1/providers{action} response 200<code=0>.details: any optional
 POST /api/v1/providers{action} response 200<code=0>.msg: string
@@ -4813,7 +4814,7 @@ PUT /api/v1/providers/{provider_id} request.type: enum "anthropic"|"bedrock"|"go
 PUT /api/v1/providers/{provider_id} request: object
 PUT /api/v1/providers/{provider_id} response 200: oneOf
 PUT /api/v1/providers/{provider_id} response 200<code=0>.code: enum 0
-PUT /api/v1/providers/{provider_id} response 200<code=0>.data.provider: shape 3a3d3703
+PUT /api/v1/providers/{provider_id} response 200<code=0>.data.provider: shape eb6b7f9d
 PUT /api/v1/providers/{provider_id} response 200<code=0>.data: object closed
 PUT /api/v1/providers/{provider_id} response 200<code=0>.details: any optional
 PUT /api/v1/providers/{provider_id} response 200<code=0>.msg: string
@@ -5914,16 +5915,6 @@ shape 3a0bc7bd.data: enum null nullable
 shape 3a0bc7bd.details: any optional
 shape 3a0bc7bd.msg: string
 shape 3a0bc7bd.request_id: string
-shape 3a3d3703.api_key_env: string optional
-shape 3a3d3703.base_url: string minLength=1 optional
-shape 3a3d3703.default_model: string minLength=1 optional
-shape 3a3d3703.display_name: string minLength=1 optional
-shape 3a3d3703.has_api_key: boolean
-shape 3a3d3703.id: string minLength=1
-shape 3a3d3703.models: array optional
-shape 3a3d3703.models[]: string minLength=1
-shape 3a3d3703.status: enum "connected"|"error"|"unconfigured"
-shape 3a3d3703.type: string minLength=1
 shape 3c3e0d22.data: string minLength=1
 shape 3c3e0d22.kind: enum "base64"
 shape 3c3e0d22.media_type: string minLength=1
@@ -6449,6 +6440,17 @@ shape eb0e2a5b.data: enum null nullable
 shape eb0e2a5b.details: any optional
 shape eb0e2a5b.msg: string
 shape eb0e2a5b.request_id: string
+shape eb6b7f9d.api_key_env: string optional
+shape eb6b7f9d.base_url: string minLength=1 optional
+shape eb6b7f9d.default_model: string minLength=1 optional
+shape eb6b7f9d.display_name: string minLength=1 optional
+shape eb6b7f9d.has_api_key: boolean
+shape eb6b7f9d.id: string minLength=1
+shape eb6b7f9d.is_zerone_router: boolean optional
+shape eb6b7f9d.models: array optional
+shape eb6b7f9d.models[]: string minLength=1
+shape eb6b7f9d.status: enum "connected"|"error"|"unconfigured"
+shape eb6b7f9d.type: string minLength=1
 shape ee019e32.activity: enum "background"|"idle"|"turn"
 shape ee019e32.archived: boolean optional
 shape ee019e32.archived_at: any optional

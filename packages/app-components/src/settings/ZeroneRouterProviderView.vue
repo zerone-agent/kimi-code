@@ -106,6 +106,7 @@ async function disconnect(): Promise<void> {
     <section class="settings-group zrp-routing" aria-labelledby="zerone-router-routing-title">
       <h4 id="zerone-router-routing-title" class="zrp-label">{{ t('providers.router.routingTitle') }}</h4>
       <p class="zrp-hint">{{ t('providers.router.routingDescription') }}</p>
+      <p class="zrp-hint">{{ t('providers.router.routingStatus') }}</p>
       <div class="zrp-route-branches">
         <div class="zrp-route-branch">
           <p class="zrp-route-condition">{{ t('providers.router.sensitiveRequest') }}</p>

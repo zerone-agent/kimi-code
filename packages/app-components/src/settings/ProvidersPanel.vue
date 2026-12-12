@@ -3,7 +3,7 @@ import { computed, onMounted, onUnmounted, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import type { AppProvider } from '@moonshot-ai/app-core/api';
 import { MANAGED_KIMI_CODE_PROVIDER_ID } from '@moonshot-ai/app-core/api';
-import { isZeroneRouterProvider, providerDisplayName, providerModelRows, ZERONE_ROUTER_PROVIDER_ID, ZERONE_ROUTER_NAME } from '@moonshot-ai/app-core/lib';
+import { providerDisplayName, providerModelRows, ZERONE_ROUTER_PROVIDER_ID, ZERONE_ROUTER_NAME } from '@moonshot-ai/app-core/lib';
 import { useKimiWebClient } from '@moonshot-ai/app-client/client';
 import { Badge, Button, Icon, Spinner } from '@moonshot-ai/app-ui';
 import AddProviderPage from './AddProviderPage.vue';
@@ -33,15 +33,15 @@ const flashId = ref('');
 let flashTimer = 0;
 
 const routerProvider = computed(() =>
-  client.providers.value.find((provider) => isZeroneRouterProvider(provider.id, provider)),
+  client.providers.value.find((provider) => provider.isZeroneRouter === true),
 );
 const routerConflict = computed(() =>
-  client.providers.value.find((provider) => provider.id === ZERONE_ROUTER_PROVIDER_ID && !isZeroneRouterProvider(provider.id, provider)),
+  client.providers.value.find((provider) => provider.id === ZERONE_ROUTER_PROVIDER_ID && provider.isZeroneRouter !== true),
 );
 
 const customProviders = computed<AppProvider[]>(() =>
   [...client.providers.value]
-    .filter((p) => p.id !== MANAGED_KIMI_CODE_PROVIDER_ID && !isZeroneRouterProvider(p.id, p))
+    .filter((p) => p.id !== MANAGED_KIMI_CODE_PROVIDER_ID && p.isZeroneRouter !== true)
     .sort((a, b) => a.id.localeCompare(b.id)),
 );
 

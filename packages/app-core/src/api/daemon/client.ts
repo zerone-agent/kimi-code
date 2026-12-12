@@ -2216,6 +2216,7 @@ export class DaemonKimiWebApi implements KimiWebApi {
     const data = await this.http.post<WireImportCatalogProviderResult>(
       '/providers:connect_zerone_router',
       { api_key: apiKey },
+      { sensitive: true },
     );
     return { provider: toAppProvider(data.provider), modelsImported: data.models_imported };
   }

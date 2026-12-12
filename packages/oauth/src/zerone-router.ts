@@ -13,9 +13,9 @@ export interface ZeroneRouterModel {
 
 export function isZeroneRouterProvider(
   id: string,
-  provider: { type?: string; baseUrl?: string; oauth?: unknown },
+  provider: { type?: string; baseUrl?: string; oauth?: unknown; source?: unknown },
 ): boolean {
-  if (id !== ZERONE_ROUTER_PROVIDER_ID || provider.type !== 'openai' || provider.oauth !== undefined) {
+  if (id !== ZERONE_ROUTER_PROVIDER_ID || provider.type !== 'openai' || provider.oauth !== undefined || provider.source !== undefined) {
     return false;
   }
   if (provider.baseUrl === undefined) return false;
@@ -95,7 +95,8 @@ export function applyZeroneRouterConfig(
       type: typeof existing['type'] === 'string' ? existing['type'] : undefined,
       baseUrl: typeof existing['baseUrl'] === 'string' ? existing['baseUrl'] : undefined,
       oauth: existing['oauth'],
-    }) || existing['source'] !== undefined
+      source: existing['source'],
+    })
   )) {
     throw new Error('The Zerone Router provider ID is already used by another provider.');
   }

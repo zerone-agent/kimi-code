@@ -1017,6 +1017,7 @@ export interface AppProvider {
   baseUrl?: string;
   defaultModel?: string;
   hasApiKey: boolean;
+  isZeroneRouter?: boolean;
   status: 'connected' | 'error' | 'unconfigured';
   models?: string[];
 }

@@ -6216,6 +6216,9 @@
             "minLength": 1,
             "type": "string"
           },
+          "is_zerone_router": {
+            "type": "boolean"
+          },
           "models": {
             "items": {
               "minLength": 1,
@@ -15305,6 +15308,9 @@
                             "id": {
                               "minLength": 1,
                               "type": "string"
+                            },
+                            "is_zerone_router": {
+                              "type": "boolean"
                             },
                             "models": {
                               "items": {

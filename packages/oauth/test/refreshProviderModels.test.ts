@@ -173,6 +173,55 @@ describe('Zerone Router model refresh', () => {
     expect(host.setConfig).not.toHaveBeenCalled();
   });
 
+  it('refreshes a registry-owned Router id from its registry without filtering non-Kimi models', async () => {
+    const registryUrl = 'https://example.test/api.json';
+    const initial = routerConfig();
+    initial.providers[ZERONE_ROUTER_PROVIDER_ID] = {
+      ...initial.providers[ZERONE_ROUTER_PROVIDER_ID],
+      source: { kind: 'apiJson', url: registryUrl, apiKey: 'YOUR_REGISTRY_KEY' },
+    };
+    const host = makeRefreshHost(initial);
+    const fetchMock = vi.fn<typeof fetch>().mockImplementation(async (input) => {
+      expect(fetchInputUrl(input)).toBe(registryUrl);
+      return Response.json({
+        [ZERONE_ROUTER_PROVIDER_ID]: {
+          id: ZERONE_ROUTER_PROVIDER_ID,
+          name: 'Registry models',
+          type: 'openai',
+          api: ZERONE_ROUTER_BASE_URL,
+          models: { 'other-example': { id: 'other-example', limit: { context: 64000 }, tool_call: true } },
+        },
+      });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const result = await refreshProviderModels({ ...host, getConfig: async () => host.current(), resolveOAuthToken: vi.fn() });
+
+    expect(result.failed).toEqual([]);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(host.current().providers[ZERONE_ROUTER_PROVIDER_ID]?.['source']).toEqual(initial.providers[ZERONE_ROUTER_PROVIDER_ID]?.['source']);
+    expect(host.current().models?.['zerone-router/other-example']).toMatchObject({ model: 'other-example', maxContextSize: 64000 });
+  });
+
+  it('leaves an OAuth-owned Router id on its existing refresh path', async () => {
+    const initial = routerConfig();
+    initial.providers[ZERONE_ROUTER_PROVIDER_ID] = {
+      type: 'openai',
+      baseUrl: ZERONE_ROUTER_BASE_URL,
+      oauth: { storage: 'file', key: 'oauth/example' },
+    };
+    const host = makeRefreshHost(initial);
+    const fetchMock = vi.fn<typeof fetch>();
+    vi.stubGlobal('fetch', fetchMock);
+
+    const result = await refreshProviderModels({ ...host, getConfig: async () => host.current(), resolveOAuthToken: vi.fn() });
+
+    expect(result.failed).toEqual([]);
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(host.setConfig).not.toHaveBeenCalled();
+    expect(host.current()).toEqual(initial);
+  });
+
   it('stops the refresh after a rejected Router write instead of continuing with stale provider snapshots', async () => {
     const initial = routerConfig();
     initial.providers['moonshot-cn'] = { type: 'kimi', apiKey: 'YOUR_API_KEY' };

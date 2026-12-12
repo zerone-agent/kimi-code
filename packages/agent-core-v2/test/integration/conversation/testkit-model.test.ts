@@ -14,7 +14,9 @@ import { McpConnectionManager } from '#/mcpCore/connection-manager';
 import { HostEnvironmentService } from '#/os/backends/node-local/hostEnvironmentService';
 import { HostProcessService } from '#/os/backends/node-local/hostProcessService';
 import { IHostEnvironment } from '#/os/interface/hostEnvironment';
+import { IModelOAuthTokens } from '#/features/providerCatalog/catalog/model/model-oauth';
 import type { IHostProcess } from '#/os/interface/hostProcess';
+import { stubModelOAuthTokens, stubTokenProvider } from '../../stubs';
 
 import {
   MOCK_PROVIDER,
@@ -36,20 +38,38 @@ const test = base.extend<TestkitAgentFixtures>(testkitAgentFixtures());
 const completed = expect.objectContaining({ event: 'turn.ended', args: expect.objectContaining({ reason: 'completed' }) });
 
 base.for([
-  { provider: ZERONE_ROUTER_PROVIDER_ID, baseUrl: ZERONE_ROUTER_BASE_URL, modelId: 'auto', sendsCacheKey: false },
-  { provider: ZERONE_ROUTER_PROVIDER_ID, baseUrl: ZERONE_ROUTER_BASE_URL, modelId: 'kimi-example', sendsCacheKey: false },
-  { provider: 'openai', baseUrl: 'https://api.example.test/v1', modelId: 'example', sendsCacheKey: true },
-  { provider: ZERONE_ROUTER_PROVIDER_ID, baseUrl: 'https://api.example.test/v1', modelId: 'example', sendsCacheKey: true },
-])('preserves streamed tools and history while routing $provider/$modelId through $baseUrl', async ({ provider, baseUrl, modelId, sendsCacheKey }) => {
+  { provider: ZERONE_ROUTER_PROVIDER_ID, baseUrl: ZERONE_ROUTER_BASE_URL, modelId: 'auto', ownership: 'builtin', sendsCacheKey: false },
+  { provider: ZERONE_ROUTER_PROVIDER_ID, baseUrl: ZERONE_ROUTER_BASE_URL, modelId: 'kimi-example', ownership: 'builtin', sendsCacheKey: false },
+  { provider: 'openai', baseUrl: 'https://api.example.test/v1', modelId: 'example', ownership: 'custom', sendsCacheKey: true },
+  { provider: ZERONE_ROUTER_PROVIDER_ID, baseUrl: 'https://api.example.test/v1', modelId: 'example', ownership: 'custom', sendsCacheKey: true },
+  { provider: ZERONE_ROUTER_PROVIDER_ID, baseUrl: ZERONE_ROUTER_BASE_URL, modelId: 'example', ownership: 'registry', sendsCacheKey: true },
+  { provider: ZERONE_ROUTER_PROVIDER_ID, baseUrl: ZERONE_ROUTER_BASE_URL, modelId: 'example', ownership: 'oauth', sendsCacheKey: true },
+  { provider: ZERONE_ROUTER_PROVIDER_ID, baseUrl: ZERONE_ROUTER_BASE_URL, modelId: 'example', ownership: 'model-oauth', sendsCacheKey: true },
+  { provider: ZERONE_ROUTER_PROVIDER_ID, baseUrl: ZERONE_ROUTER_BASE_URL, modelId: 'example', ownership: 'implicit-type', sendsCacheKey: true },
+])('preserves streamed tools and history for $ownership $provider/$modelId through $baseUrl', async ({ provider, baseUrl, modelId, ownership, sendsCacheKey }) => {
   const home = await createTestHome('router-protocol');
   const model = createFakeModel();
+  const oauth = { storage: 'file', key: 'oauth/example' } as const;
   const agent = await openTestAgent(
     { model, cwd: home.workspace },
     configServices(() => ({
-      providers: { [provider]: { type: 'openai', apiKey: 'YOUR_API_KEY', baseUrl } },
-      models: { 'mock-model': { provider, model: modelId, maxContextSize: ZERONE_ROUTER_CONTEXT_SIZE, capabilities: ['tool_use'] } },
+      providers: { [provider]: {
+        ...(ownership === 'implicit-type' ? {} : { type: 'openai' }),
+        ...(ownership === 'oauth' ? { oauth } : { apiKey: 'YOUR_API_KEY' }),
+        ...(ownership === 'registry' ? { source: { kind: 'apiJson', url: 'https://example.test/api.json' } } : {}),
+        baseUrl,
+      } },
+      models: { 'mock-model': {
+        provider,
+        model: modelId,
+        maxContextSize: ZERONE_ROUTER_CONTEXT_SIZE,
+        capabilities: ['tool_use'],
+        ...(ownership === 'implicit-type' ? { protocol: 'openai' } : {}),
+        ...(ownership === 'model-oauth' ? { oauth } : {}),
+      } },
       defaultModel: 'mock-model',
     })),
+    appService(IModelOAuthTokens, stubModelOAuthTokens(stubTokenProvider(['YOUR_OAUTH_TOKEN']))),
     permissionModeServices('yolo'),
   );
   try {

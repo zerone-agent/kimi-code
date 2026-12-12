@@ -481,7 +481,6 @@ export async function refreshProviderModels(
   if (
     (targetId === undefined || targetId === ZERONE_ROUTER_PROVIDER_ID) &&
     routerProvider !== undefined &&
-    routerProvider.source === undefined &&
     isZeroneRouterProvider(ZERONE_ROUTER_PROVIDER_ID, routerProvider)
   ) {
     let routerWriteStarted = false;
