@@ -153,6 +153,22 @@ textarea:focus-visible {
   flex-direction: column;
   position: relative;
 }
+.real-chat-note {
+  margin: 0;
+  padding: 8px 16px;
+  color: var(--muted);
+  background: var(--soft);
+}
+.native-conversation {
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  display: flex;
+}
+.native-conversation > * {
+  flex: 1;
+  min-width: 0;
+}
 .conversation-head {
   height: 58px;
   flex-shrink: 0;

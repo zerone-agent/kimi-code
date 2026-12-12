@@ -30,6 +30,7 @@ import { useAppDialogs } from '@moonshot-ai/app-client/composables';
 
 const props = defineProps<{
   inactive?: boolean;
+  draftScopeKey?: string;
   interruptArmed?: boolean;
   sessionPlans?: Record<string, SessionPlan>;
   dockPanel: 'bash' | 'subagent' | 'todos' | 'goal' | 'plan' | null;
@@ -161,6 +162,7 @@ function openLatestPlan(): void {
 
 const composerRef = ref<{
   loadForEdit: (value: string, snapshot?: ComposerDocumentSnapshot) => boolean;
+  prependTaskPrompt: (prompt: string) => void;
   insertQuote: (quote: string, comment?: string, source?: string) => void;
   insertPathMention: (path: string, kind: 'file' | 'folder') => void;
   insertScreenshotAnnotation: (file: File, comment: string) => void;
@@ -197,6 +199,12 @@ function onPillClick(panel: 'bash' | 'subagent' | 'todos' | 'goal' | 'plan', e: 
 function loadForEdit(value: string, snapshot?: ComposerDocumentSnapshot): boolean {
   if (!composerRef.value) return false;
   composerRef.value.loadForEdit(value, snapshot);
+  return true;
+}
+
+function prependTaskPrompt(prompt: string): boolean {
+  if (!composerRef.value) return false;
+  composerRef.value.prependTaskPrompt(prompt);
   return true;
 }
 
@@ -421,7 +429,7 @@ onUnmounted(() => {
   workBodyResizeObserver = null;
 });
 
-defineExpose({ loadForEdit, insertQuote, insertScreenshotAnnotation, insertPathMention, addFiles, hasInsertableComposer, loadAttachmentsForEdit, restoreDraftEntries, focus, openModelMenu: (targetSid?: string) => composerRef.value?.openModelMenu?.(targetSid), anyPopupOpen, needsAttention: composerHidden, isEmpty, clearAfterDispatch });
+defineExpose({ loadForEdit, prependTaskPrompt, insertQuote, insertScreenshotAnnotation, insertPathMention, addFiles, hasInsertableComposer, loadAttachmentsForEdit, restoreDraftEntries, focus, openModelMenu: (targetSid?: string) => composerRef.value?.openModelMenu?.(targetSid), anyPopupOpen, needsAttention: composerHidden, isEmpty, clearAfterDispatch });
 </script>
 
 <template>
@@ -692,6 +700,7 @@ defineExpose({ loadForEdit, insertQuote, insertScreenshotAnnotation, insertPathM
         @action="runWorktreeAction"
       />
       <Composer
+        :draft-scope-key="draftScopeKey"
         :style="composerHidden ? { display: 'none' } : undefined"
         :status-note="props.statusNote"
         :session-submit-blocked-reason="props.sessionSubmitBlockedReason"

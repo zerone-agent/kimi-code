@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from 'vue';
+import { computed, nextTick, ref, useSlots, watch } from 'vue';
 import quotes from './quotes.json';
 import {
   activeDesk,
@@ -18,6 +18,8 @@ import {
   type Tab,
 } from './state';
 
+const emit = defineEmits<{ taskPrompt: [prompt: string]; selectMaterial: [material: Material] }>();
+const slots = useSlots();
 const desk = computed(activeDesk);
 const session = computed(activeSession);
 const roleChoice = ref<Role | null>(null);
@@ -386,6 +388,10 @@ function confirmCreate(): void {
 }
 function fillPrompt(prompt: string): void {
   if (!session.value) return;
+  if (slots.conversation) {
+    emit('taskPrompt', prompt);
+    return;
+  }
   session.value.input = [prompt, session.value.input].filter(Boolean).join('\n\n');
   void nextTick(() => composer.value?.focus());
 }
@@ -406,6 +412,11 @@ function clearMissingReport(current: Session): void {
   if (current.status === 'failed') current.status = 'idle';
 }
 function addMaterial(material: Material): void {
+  if (slots.conversation) {
+    emit('selectMaterial', { ...material });
+    modal.value = null;
+    return;
+  }
   if (
     !session.value ||
     session.value.materials.some(
@@ -1089,6 +1100,19 @@ function visibleShared(item: Material): boolean {
 
     <template v-else>
       <section class="conversation">
+        <template v-if="$slots.conversation">
+          <header class="conversation-head">
+            <div><strong>{{ desk.name }}</strong><span> / {{ session.name }}</span></div>
+            <div class="head-actions">
+              <button type="button" @click="panelHidden = !panelHidden">
+                {{ panelHidden ? '打开工作台' : '收起工作台' }}
+              </button>
+            </div>
+          </header>
+          <p class="real-chat-note">右栏行情和公告为演示资料，明确选择后会带入输入框。</p>
+          <div class="native-conversation"><slot name="conversation" /></div>
+        </template>
+        <template v-else>
         <header class="conversation-head">
           <div>
             <strong>{{ desk.name }}</strong
@@ -1377,6 +1401,7 @@ function visibleShared(item: Material): boolean {
             </div>
           </div>
         </Teleport>
+        </template>
       </section>
 
       <aside v-if="!panelHidden" class="work-panel" aria-label="工作台右栏">

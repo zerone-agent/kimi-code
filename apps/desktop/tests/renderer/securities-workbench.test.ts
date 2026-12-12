@@ -1,9 +1,12 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createApp, nextTick, type App } from 'vue';
+import { createApp, h, nextTick, type App } from 'vue';
 import Workbench from '../../src/renderer/securities/Workbench.vue';
 import WorkbenchNav from '../../src/renderer/securities/WorkbenchNav.vue';
+import { activateRealSession, formatMaterialQuote, workbenchDraftScope } from '../../src/renderer/securities/real-session';
 import {
+  bindKimiSession,
+  findWorkbenchSession,
   createDesk,
   newSession,
   openSession,
@@ -43,6 +46,111 @@ afterEach(() => {
 });
 
 describe('证券工作台前端演示', () => {
+  it('新建会话绑定 Kimi 后保存到本地工作台状态', async () => {
+    createDesk('research', '分析师台');
+    const session = newSession(securities.desks[0]!);
+    await nextTick();
+    expect(bindKimiSession(session, 'kimi-persisted')).toBe(true);
+    await nextTick();
+    const saved = JSON.parse(localStorage.getItem('kimi-securities-workbench-demo-v1')!);
+    expect(saved.desks[0].sessions.find((item: { id: string }) => item.id === session.id).kimiSessionId).toBe('kimi-persisted');
+  });
+
+  it('未绑定会话各用独立草稿范围，绑定后沿用真实会话范围', () => {
+    createDesk('research', '分析师台');
+    const desk = securities.desks[0]!;
+    const a = desk.sessions[0]!;
+    const b = newSession(desk);
+    expect(workbenchDraftScope(a)).not.toBe(workbenchDraftScope(b));
+    expect(bindKimiSession(a, 'kimi-a')).toBe(true);
+    expect(workbenchDraftScope(a)).toBeUndefined();
+  });
+
+  it('Kimi 空字符串草稿状态可以打开新的工作台会话', async () => {
+    createDesk('research', '分析师台');
+    const session = securities.desks[0]!.sessions[0]!;
+    const ready = await activateRealSession(session, {
+      select: async () => {}, openDraft: () => true, activeId: () => '', current: () => true,
+    });
+    expect(ready).toBe(true);
+  });
+
+  it('真实会话切换完成前不允许使用旧的活动会话', async () => {
+    createDesk('research', '分析师台');
+    const session = securities.desks[0]!.sessions[0]!;
+    bindKimiSession(session, 'kimi-a');
+    let activeId: string | null = 'other';
+    let finish!: () => void;
+    const gate = new Promise<void>((resolve) => { finish = resolve; });
+    let ready = false;
+    const pending = activateRealSession(session, {
+      select: async (id) => { await gate; activeId = id; },
+      openDraft: () => { activeId = null; return true; },
+      activeId: () => activeId,
+      current: () => true,
+    }).then((value) => { ready = value; });
+    expect(ready).toBe(false);
+    finish();
+    await pending;
+    expect(ready).toBe(true);
+    expect(activeId).toBe('kimi-a');
+    const stale = await activateRealSession(session, {
+      select: async () => {}, openDraft: () => true, activeId: () => 'other', current: () => true,
+    });
+    expect(stale).toBe(false);
+  });
+
+  it('选中演示资料后保留名称、版本、标识和正文', () => {
+    const quote = formatMaterialQuote({ id: 'm1', name: '合同公告', version: 'v1', kind: '公告', content: '合同金额 8 亿元' });
+    expect(quote.text).toContain('合同公告');
+    expect(quote.text).toContain('合同金额 8 亿元');
+    expect(quote.comment).toContain('v1');
+    expect(quote.comment).toContain('演示');
+    expect(quote.source).toContain('合同公告');
+  });
+
+  it('真实对话模式将岗位任务和选择的公告交给聊天输入框', async () => {
+    app.unmount();
+    createDesk('research', '分析师台');
+    const task = vi.fn();
+    const material = vi.fn();
+    app = createApp({ render: () => h(Workbench, { onTaskPrompt: task, onSelectMaterial: material }, { conversation: () => h('div', '真实会话') }) });
+    app.mount(host);
+    await nextTick();
+    await click('准备晨会简报');
+    expect(task).toHaveBeenCalledWith('请根据所选行情和公告准备晨会简报。');
+    await click('宁德时代关于签订重大合同的公告');
+    expect(material).not.toHaveBeenCalled();
+    await click('用于本次提问');
+    expect(material).toHaveBeenCalledWith(expect.objectContaining({ name: '宁德时代关于签订重大合同的公告', version: expect.stringContaining('v1'), content: expect.stringContaining('合同金额') }));
+  });
+
+  it('真实对话槽位与工作台右栏同时显示，不展示演示发送框', async () => {
+    app.unmount();
+    createDesk('research', '分析师台');
+    app = createApp({ render: () => h(Workbench, null, { conversation: () => h('div', '真实会话区域') }) });
+    app.mount(host);
+    await nextTick();
+    expect(host.textContent).toContain('真实会话区域');
+    expect(host.querySelector('[aria-label="工作台右栏"]')).not.toBeNull();
+    expect(host.textContent).not.toContain('本地演示');
+  });
+
+  it('真实会话关联不会覆盖现有会话，也不能被其他工作台会话复用', () => {
+    createDesk('research', '分析师台');
+    const desk = securities.desks[0]!;
+    const first = desk.sessions[0]!;
+    const second = newSession(desk);
+    expect(bindKimiSession(first, 'kimi-a')).toBe(true);
+    expect(findWorkbenchSession('kimi-a')?.id).toBe(first.id);
+    expect(bindKimiSession(second, 'kimi-a')).toBe(false);
+    expect(bindKimiSession(first, 'kimi-b')).toBe(false);
+    expect(first.kimiSessionId).toBe('kimi-a');
+    expect(second.kimiSessionId).toBeUndefined();
+    expect(bindKimiSession(second, 'kimi-b')).toBe(true);
+    expect(findWorkbenchSession('kimi-b')?.id).toBe(second.id);
+  });
+
   it('演示进度可展开，完成后保留折叠的状态说明', async () => {
     vi.useFakeTimers();
     createDesk('research', '分析师台');

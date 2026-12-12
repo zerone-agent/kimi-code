@@ -65,11 +65,12 @@ let app: App | undefined;
 let host: HTMLDivElement;
 let composer: InstanceType<typeof Composer>;
 
-function mountComposer(deferSubmitReset = false): void {
+function mountComposer(deferSubmitReset = false, draftScopeKey?: { value: string }): void {
   app = createApp({
     render: () => h(Composer, {
       ref: (value) => { composer = value as InstanceType<typeof Composer>; },
       deferSubmitReset,
+      draftScopeKey: draftScopeKey?.value,
     }),
   });
   app.use(createKimiI18n({ locale: 'zh' }));
@@ -81,6 +82,9 @@ function inputText(): string {
 }
 
 beforeEach(() => {
+  vi.spyOn(window, 'scrollBy').mockImplementation(() => {});
+  Object.defineProperty(Range.prototype, 'getClientRects', { configurable: true, value: () => [new DOMRect(0, 0, 10, 20)] });
+  Object.defineProperty(Range.prototype, 'getBoundingClientRect', { configurable: true, value: () => new DOMRect(0, 0, 10, 20) });
   const storage = new Map<string, string>();
   vi.stubGlobal('localStorage', {
     getItem: (key: string) => storage.get(key) ?? null,
@@ -117,9 +121,38 @@ afterEach(() => {
   app = undefined;
   host.remove();
   resetClientApi();
+  vi.restoreAllMocks();
 });
 
 describe('undo draft across session switches', () => {
+  it('keeps unsent drafts separate for two workbench scopes', async () => {
+    app?.unmount();
+    const scope = ref('securities:first');
+    mountComposer(false, scope);
+    composer.loadForEdit('会话 A 未发送');
+    await nextTick();
+    scope.value = 'securities:second';
+    await nextTick();
+    expect(inputText()).not.toContain('会话 A 未发送');
+    composer.loadForEdit('会话 B 未发送');
+    await nextTick();
+    scope.value = 'securities:first';
+    await nextTick();
+    expect(inputText()).toContain('会话 A 未发送');
+    expect(inputText()).not.toContain('会话 B 未发送');
+  });
+
+  it('prepends a task prompt while preserving existing input', async () => {
+    composer.loadForEdit('已有要求');
+    await nextTick();
+    composer.prependTaskPrompt('准备晨会简报');
+    await nextTick();
+    expect(inputText()).toContain('准备晨会简报');
+    expect(inputText()).toContain('已有要求');
+    expect(inputText().indexOf('准备晨会简报')).toBeLessThan(inputText().indexOf('已有要求'));
+  });
+
+
   it('clears a deferred composer only when dispatch is confirmed', async () => {
     app?.unmount();
     mountComposer(true);

@@ -85,6 +85,7 @@ export interface WorkbenchView {
 }
 export interface Session {
   id: string;
+  kimiSessionId?: string;
   name: string;
   customer: string;
   isGeneralHome?: boolean;
@@ -178,6 +179,17 @@ export function activeDesk(): Desk | undefined {
 }
 export function activeSession(): Session | undefined {
   return activeDesk()?.sessions.find((session) => session.id === securities.sessionId);
+}
+export function findWorkbenchSession(kimiSessionId: string): Session | undefined {
+  return securities.desks.flatMap((desk) => desk.sessions).find((session) => session.kimiSessionId === kimiSessionId);
+}
+export function bindKimiSession(session: Session, kimiSessionId: string): boolean {
+  const target = securities.desks.flatMap((desk) => desk.sessions).find((item) => item.id === session.id);
+  if (!target || !kimiSessionId || (target.kimiSessionId && target.kimiSessionId !== kimiSessionId)) return false;
+  const existing = findWorkbenchSession(kimiSessionId);
+  if (existing && existing.id !== target.id) return false;
+  target.kimiSessionId = kimiSessionId;
+  return true;
 }
 export function newSession(desk: Desk, customer = ''): Session {
   const isGeneralHome =
