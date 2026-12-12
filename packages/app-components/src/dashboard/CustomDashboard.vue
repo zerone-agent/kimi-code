@@ -11,9 +11,48 @@ import { arrangeDashboardCards, DASHBOARD_GAP, DASHBOARD_ROW_HEIGHT, placeDashbo
 const props = withDefaults(defineProps<{ api: DashboardApi; workspaceId?: string; executionWorkspaces?: { id: string; name: string }[]; active?: boolean; openingConversation?: boolean }>(), { executionWorkspaces: () => [], active: true });
 const emit = defineEmits<{ modify: [request: { board: Dashboard; target: DashboardEditTarget }]; legacy: [] }>();
 const foreground = ref(typeof document === 'undefined' || !document.hidden);
-const visible = computed(() => props.active && foreground.value);
+const showAllBoards = ref(false);
+const visible = computed(() => props.active && foreground.value && !showAllBoards.value);
 const data = useCustomDashboard(props.api, computed(() => props.workspaceId), visible);
 const { board, boards, activeId, loading, saving, error, quotes, series, marketErrors, refreshing, now } = data;
+const closedTabsKey = 'kimi-code.dashboard.closed-tabs';
+const closedBoardIds = ref(readClosedTabs());
+
+function readClosedTabs(): Set<string> {
+  try {
+    const stored: unknown = JSON.parse(localStorage.getItem(closedTabsKey) ?? '[]');
+    if (Array.isArray(stored)) return new Set(stored.filter((id): id is string => typeof id === 'string'));
+  } catch {
+    return new Set();
+  }
+  return new Set();
+}
+
+function saveClosedTabs() {
+  try {
+    localStorage.setItem(closedTabsKey, JSON.stringify([...closedBoardIds.value]));
+  } catch {
+    error.value = '无法保存标签状态，本次打开期间仍可关闭和重新打开标签。';
+  }
+}
+const openBoards = computed(() => boards.value.filter(item => !closedBoardIds.value.has(item.id)));
+
+function openBoard(id: string) {
+  if (closedBoardIds.value.delete(id)) saveClosedTabs();
+  showAllBoards.value = false;
+  activeId.value = id;
+}
+
+function closeBoard(id: string) {
+  const index = openBoards.value.findIndex(item => item.id === id);
+  closedBoardIds.value.add(id);
+  saveClosedTabs();
+  if (activeId.value !== id || showAllBoards.value) return;
+  const next = openBoards.value[index] ?? openBoards.value[index - 1];
+  if (next) openBoard(next.id);
+  else showAllBoards.value = true;
+}
+
 const canvas = ref<HTMLElement>();
 const width = ref(1000);
 const narrow = computed(() => width.value < 740);
@@ -127,7 +166,10 @@ async function saveBoardDetails() {
   const ok = modal.value === 'new'
     ? await data.create(boardTitle.value.trim(), newPreset.value)
     : board.value && await data.save({ ...board.value, title: boardTitle.value.trim(), description: boardDescription.value });
-  if (ok) modal.value = null;
+  if (ok) {
+    if (modal.value === 'new') openBoard(activeId.value);
+    modal.value = null;
+  }
 }
 async function changeExecution(value: string) {
   if (!board.value) return;
@@ -194,7 +236,14 @@ async function restoreWidget(widget: DashboardWidget) {
 async function confirmAction() {
   if (!board.value) return;
   let ok = false;
-  if (modal.value === 'delete') ok = await data.remove(board.value);
+  if (modal.value === 'delete') {
+    ok = await data.remove(board.value);
+    if (ok) {
+      const next = openBoards.value[0];
+      if (next) openBoard(next.id);
+      else showAllBoards.value = true;
+    }
+  }
   else if (modal.value === 'restore') {
     const fresh = createDashboard(board.value.title, true, board.value.workspace_id);
     ok = await data.save({ ...board.value, widgets: fresh.widgets, placements: fresh.placements, preset: fresh.preset, layout: 'grid' });
@@ -223,7 +272,20 @@ function modify() {
   emit('modify', { board: board.value, target: selected.value });
 }
 function visibilityChanged() { foreground.value = !document.hidden; }
-watch(activeId, () => { drag.cancel(); editing.value = null; selected.value = {}; expanded.value = undefined; undo.value = undefined; });
+watch(activeId, id => {
+  drag.cancel();
+  editing.value = null;
+  selected.value = {};
+  selecting.value = false;
+  expanded.value = undefined;
+  undo.value = undefined;
+  menu.value = undefined;
+  if (!showAllBoards.value && closedBoardIds.value.has(id)) {
+    const next = openBoards.value[0];
+    if (next) openBoard(next.id);
+    else showAllBoards.value = true;
+  }
+});
 watch(narrow, value => { if (value) drag.cancel(); });
 watch(canvas, element => {
   if (element) width.value = element.clientWidth;
@@ -239,12 +301,33 @@ onScopeDispose(() => document.removeEventListener('visibilitychange', visibility
 
 <template>
   <section class="custom-dashboard" :class="{ 'is-dragging': drag.active.value, 'is-narrow': narrow }" aria-label="自定义看板">
-    <nav class="board-tabs" aria-label="看板"><button v-for="item in boards" :key="item.id" :class="{ current: activeId === item.id }" @click="activeId = item.id"><span class="tab-icon">▦</span>{{ item.title }}</button><button class="new-board" aria-label="新建看板" @click="openModal('new')">＋</button><button class="legacy-link" @click="emit('legacy')">项目行情卡 ↗</button></nav>
+    <nav class="board-tabs" aria-label="看板">
+      <button :class="{ current: showAllBoards }" :aria-pressed="showAllBoards" @click="showAllBoards = true">全部看板</button>
+      <div v-for="item in openBoards" :key="item.id" class="board-tab" :class="{ current: !showAllBoards && activeId === item.id }">
+        <button :aria-pressed="!showAllBoards && activeId === item.id" @click="openBoard(item.id)"><span class="tab-icon">▦</span>{{ item.title }}</button>
+        <button class="tab-close" :aria-label="`关闭看板标签：${item.title}`" :disabled="saving" @click="closeBoard(item.id)">×</button>
+      </div>
+      <button class="new-board" aria-label="新建看板" @click="openModal('new')">＋</button>
+      <button class="legacy-link" @click="emit('legacy')">项目行情卡 ↗</button>
+    </nav>
     <div v-if="error" class="board-message error" role="alert">{{ error }}<button aria-label="关闭提示" @click="error = ''">×</button></div>
     <div v-if="undo && board?.id === undo.board.id" class="board-message" role="status">{{ undo.label }}<button :disabled="saving" @click="undoRemoval">撤销</button><button aria-label="关闭撤销提示" @click="undo = undefined">×</button></div>
-    <div v-if="loading && !board" class="board-empty" role="status">正在打开看板…</div>
+    <section v-if="showAllBoards" class="board-directory" aria-label="全部看板">
+      <h1>全部看板</h1>
+      <p v-if="loading && !boards.length" role="status">正在加载看板…</p>
+      <p v-else-if="!boards.length">暂无看板</p>
+      <ul v-else>
+        <li v-for="item in boards" :key="item.id">
+          <button @click="openBoard(item.id)">
+            <strong>{{ item.title }}</strong>
+            <span>{{ item.placements.length }} 张卡片</span>
+          </button>
+        </li>
+      </ul>
+    </section>
+    <div v-else-if="loading && !board" class="board-empty" role="status">正在打开看板…</div>
     <div v-else-if="!board" class="board-empty"><span class="empty-symbol">▦</span><h1>从一个看板开始</h1><p>选择证券观察预设，或搭建属于你的工作台。</p><button class="primary" @click="openModal('new')">新建看板</button><button v-if="error" @click="data.reload">重新加载</button></div>
-    <template v-if="board">
+    <template v-if="board && !showAllBoards">
       <header class="board-header"><div class="board-heading"><span class="eyebrow">YOUR DAILY OBSERVATORY</span><h1>{{ board.title }}<span class="live-dot" :class="{ loading: refreshing }" /></h1><p>{{ board.description || '你的观察、数据与想法，都在这里。' }}</p></div><div class="board-tools"><span class="save-status" role="status">{{ saving ? '保存中…' : '已保存' }}</span><button class="tool-button" :disabled="saving" @click="openModal('add')">＋ 添加卡片</button><button class="tool-button" :class="{ chosen: selecting }" @click="selecting = !selecting">选择修改目标</button><button class="tool-button" :disabled="saving || openingConversation" @click="modify">{{ openingConversation ? '正在打开聊天…' : '用对话修改 ↗' }}</button><button class="icon-button" :disabled="refreshing" aria-label="刷新行情" @click="data.refresh()">↻</button><div class="menu-anchor"><button class="icon-button" aria-label="看板更多操作" :aria-expanded="menu === 'board'" @click="menu = menu === 'board' ? undefined : 'board'">•••</button><div v-if="menu === 'board'" class="action-menu"><button @click="openModal('board')">编辑名称与说明</button><button :disabled="saving" @click="data.save({ ...board, layout: board.layout === 'grid' ? 'free' : 'grid' }); menu = undefined">切换为{{ board.layout === 'grid' ? '自由' : '网格' }}布局</button><button @click="openModal('arrange')">整理当前布局</button><button @click="openModal('restore')">恢复证券预设…</button><button class="danger" @click="openModal('delete')">删除看板…</button></div></div></div></header>
       <div class="board-subline"><span>{{ board.layout === 'grid' ? '网格布局' : '自由布局' }}<span class="separator">/</span>{{ board.placements.length }} 张卡片</span><span>{{ narrow ? '窄屏自动排列，保留桌面布局' : '拖动标题移动 · 拖动右下角缩放' }}</span><label class="conversation-workspace">对话项目<select :value="board.execution_workspace_id ?? ''" aria-label="对话修改使用的项目" :disabled="saving" @change="changeExecution(($event.target as HTMLSelectElement).value)"><option value="">选择项目</option><option v-for="workspace in executionWorkspaces" :key="workspace.id" :value="workspace.id">{{ workspace.name }}</option></select></label></div>
       <div v-if="selecting || selected.widget_id" class="selection-notice"><span>{{ selected.widget_id ? `已选择：${board.widgets.find(widget => widget.id === selected.widget_id)?.title ?? '卡片'}${selected.selector ? ' · 已标注元素' : ''}` : '点击卡片或自定义内容中的元素，选择修改目标。' }}</span><button v-if="selected.widget_id" @click="selected = {}">改为整个看板</button><button @click="selecting = false; selected = {}">取消选择</button></div>
@@ -270,6 +353,16 @@ onScopeDispose(() => document.removeEventListener('visibilitychange', visibility
 <style scoped>
 .custom-dashboard { --dashboard-paper: var(--color-bg, #fff); --dashboard-ink: var(--color-text, #191d20); color: var(--dashboard-ink); min-height: 100%; padding: 0 clamp(16px, 2.7vw, 40px) 20px; position: relative; isolation: isolate; }
 button, input, textarea, select { font: inherit; color: inherit; }button { cursor: pointer; }button:disabled { opacity: .45; cursor: default; }button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-visible { outline: 2px solid var(--color-accent, #3583bd); outline-offset: 3px; }
+.board-tab { display: flex; flex: none; align-items: center; border-radius: 8px; }
+.board-tab.current { background: color-mix(in srgb, var(--color-text) 6%, transparent); }
+.board-tab.current button { color: var(--color-text); }
+.board-tabs .tab-close { padding-inline: 8px; margin-right: 4px; font-size: 16px; }
+.board-tabs .tab-close:hover:not(:disabled) { background: color-mix(in srgb, var(--color-text) 10%, transparent); }
+.board-directory { padding-block: 24px; }
+.board-directory ul { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr)); gap: 12px; padding: 0; list-style: none; }
+.board-directory li button { display: flex; flex-direction: column; gap: 6px; width: 100%; padding: 16px; text-align: left; overflow-wrap: anywhere; border: 1px solid var(--color-line); border-radius: 8px; background: transparent; color: var(--color-text); }
+.board-directory li button:hover { background: color-mix(in srgb, var(--color-text) 6%, transparent); }
+.board-directory li span { color: var(--color-text-muted); font-size: 12px; }
 .board-tabs { display: flex; align-items: center; gap: 5px; margin: 0 calc(clamp(16px, 2.7vw, 40px) * -1); padding: 9px clamp(16px, 2.7vw, 40px); border-bottom: 1px solid var(--color-line); overflow-x: auto; }.board-tabs button { white-space: nowrap; border: 0; border-radius: 8px; background: transparent; padding: 9px 13px; font-size: 12px; color: var(--color-text-muted); }.board-tabs button.current { color: var(--color-text); background: color-mix(in srgb, var(--color-text) 6%, transparent); }.tab-icon { margin-right: 8px; }.board-tabs .new-board { font-size: 20px; padding: 4px 12px; }.board-tabs .legacy-link { margin-left: auto; font-size: 10px; }
 .board-header { display: flex; align-items: center; justify-content: space-between; gap: 20px; padding: 29px 0 20px; }.eyebrow { color: var(--color-text-muted); font-size: 9px; font-weight: 550; letter-spacing: .17em; }.board-heading h1 { font-size: clamp(24px, 3vw, 34px); font-weight: 580; letter-spacing: -.05em; margin: 8px 0; display: flex; align-items: center; gap: 12px; }.board-heading p { margin: 0; color: var(--color-text-muted); font-size: 11px; line-height: 1.7; max-width: 600px; }.live-dot { width: 5px; height: 5px; background: #c54a37; }.live-dot.loading { opacity: .35; }
 .board-tools { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; flex-shrink: 0; }.save-status { font-size: 9px; color: var(--color-text-muted); margin-right: 6px; }.tool-button { border: 1px solid var(--color-line); border-radius: 7px; background: transparent; padding: 8px 11px; font-size: 11px; }.tool-button:hover, .tool-button.chosen { background: color-mix(in srgb, var(--color-text) 5%, transparent); }.icon-button { display: inline-grid; place-items: center; border: 0; background: transparent; width: 27px; height: 27px; border-radius: 5px; font-size: 17px; color: var(--color-text-muted); }.icon-button:hover { background: color-mix(in srgb, var(--color-text) 6%, transparent); color: var(--color-text); }

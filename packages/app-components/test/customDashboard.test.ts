@@ -13,6 +13,7 @@ let resize: ResizeObserverCallback | undefined;
 let viewportWidth = 1000;
 
 beforeEach(() => {
+  localStorage.removeItem('kimi-code.dashboard.closed-tabs');
   viewportWidth = 1000;
   vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
   vi.stubGlobal('ResizeObserver', class {
@@ -69,6 +70,36 @@ it('opens conversation editing through a button while keeping the dashboard free
   const edit = [...card.querySelectorAll<HTMLButtonElement>('.action-menu button')].find(button => button.textContent === '用对话修改')!;
   edit.click();
   expect(modified).toHaveBeenLastCalledWith({ board, target: { widget_id: board.widgets[1]!.id, widget_revision: 0 } });
+});
+
+it('remembers closed tabs after remount and reopens them with their cards', async () => {
+  const board = createDashboard('Securities', true);
+  const { root, api } = await mount(board);
+  root.querySelector<HTMLButtonElement>('[aria-label="关闭看板标签：Securities"]')!.click();
+  await nextTick();
+
+  expect(root.querySelector('.board-tab')).toBeNull();
+  expect(root.querySelector('.board-header')).toBeNull();
+  expect(api.remove).not.toHaveBeenCalled();
+
+  app?.unmount();
+  host?.remove();
+  const { root: reopenedRoot, api: reopenedApi } = await mount(board);
+  expect(reopenedRoot.querySelector('.board-tab')).toBeNull();
+  expect(reopenedRoot.querySelector('.board-header')).toBeNull();
+
+  const directory = reopenedRoot.querySelector('[aria-label="全部看板"]')!;
+  expect(directory.querySelector('button')?.textContent).toContain('Securities');
+  directory.querySelector<HTMLButtonElement>('button')!.click();
+  await nextTick();
+
+  expect(reopenedRoot.querySelector('.board-tab button')?.textContent).toContain('Securities');
+  expect(reopenedRoot.querySelectorAll('.dashboard-card')).toHaveLength(board.widgets.length);
+  expect(reopenedApi.remove).not.toHaveBeenCalled();
+  app?.unmount();
+  host?.remove();
+  const { root: restoredRoot } = await mount(board);
+  expect(restoredRoot.querySelector('.board-tab button')?.textContent).toContain('Securities');
 });
 
 it.each(['hkHSCEI', 'hkHSTECH'])('uses the searched %s index identity to save an unadjusted chart', async symbol => {
