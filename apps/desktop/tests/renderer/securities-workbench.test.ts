@@ -213,6 +213,21 @@ describe('证券工作台前端演示', () => {
     expect(host.textContent).not.toContain('粘贴的报告正文');
   });
 
+  it('关注列表有摘要但缺少日K样例时说明两者范围', async () => {
+    createDesk('research', '分析师台');
+    await nextTick();
+    const market = [...host.querySelectorAll('button')].find((button) => button.textContent?.trim() === '行情');
+    expect(market).toBeDefined();
+    market!.click();
+    await nextTick();
+    await click('比亚迪');
+    expect(host.textContent).toContain('暂无该证券行情（日 K 样例）');
+    expect(host.textContent).toContain('关注组涨跌为独立演示摘要');
+    await click('宁德时代');
+    expect(host.querySelector('[aria-label="演示日K图"]')).not.toBeNull();
+    expect(host.textContent).not.toContain('暂无该证券行情（日 K 样例）');
+  });
+
   it('从共享公告查看行情后返回原公告版本和原右栏', async () => {
     createDesk('research', '分析师台');
     const desk = securities.desks[0]!;

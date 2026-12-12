@@ -1552,7 +1552,7 @@ function visibleShared(item: Material): boolean {
                 />
               </button>
             </div>
-            <div v-else class="empty">暂无该证券行情</div>
+            <div v-else class="empty">暂无该证券行情（日 K 样例）。关注组涨跌为独立演示摘要。</div>
             <div class="chart-controls">
               <span>点击图上交易日查看证据</span
               ><button
