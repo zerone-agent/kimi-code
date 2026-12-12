@@ -2,15 +2,18 @@
 import { computed, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import type { Session, WorkspaceGroup, WorkspaceView } from '../../types';
+import HostedChatNavigation from '../../hostedChat/HostedChatNavigation.vue';
+import HostedChatSidebarTabs from '../../hostedChat/HostedChatSidebarTabs.vue';
 import type { SessionCreatedSource } from '../../../shared/track-events';
 import {
   copyTextToClipboard,
   loadMobileSwitcherViewMode,
   nativePath,
   saveMobileSwitcherViewMode,
+  type HostedChatSection,
   type SidebarViewMode,
 } from '@moonshot-ai/app-core/lib';
-import { SESSIONS_EXPAND_BATCH } from '@moonshot-ai/app-client/client';
+import { SESSIONS_EXPAND_BATCH, type SidebarArea } from '@moonshot-ai/app-client/client';
 import { BottomSheet, RcDeviceSwitcher } from '@moonshot-ai/app-components';
 import { Icon, IconButton, Menu, MenuItem, SegmentedControl, Tooltip } from '@moonshot-ai/app-ui';
 import { WorkspaceIcon } from '@moonshot-ai/app-components/support';
@@ -23,6 +26,10 @@ const props = withDefaults(
     groups: WorkspaceGroup[];
     flatSessions: Session[];
     pinnedSessions: Session[];
+    hostedChatEnabled?: boolean;
+    area?: SidebarArea;
+    hostedChatId?: string;
+    hostedChatSection?: HostedChatSection;
     flatHasMore?: boolean;
     flatLoadingMore?: boolean;
     activeWorkspaceId: string | null;
@@ -33,6 +40,8 @@ const props = withDefaults(
   {
     flatHasMore: false,
     flatLoadingMore: false,
+    hostedChatEnabled: false,
+    area: 'work',
     activeWorkspaceId: null,
     attentionBySession: () => ({}),
     attentionByWorkspace: () => ({}),
@@ -43,6 +52,9 @@ const emit = defineEmits<{
   'update:modelValue': [open: boolean];
   select: [selection: { sessionId: string; source: SessionCreatedSource }];
   create: [];
+  openHostedChat: [id?: string];
+  openHostedChatSection: [section: HostedChatSection];
+  switchArea: [area: SidebarArea];
   openDashboard: [];
   openTaskCenter: [];
   createInWorkspace: [workspaceId: string];
@@ -75,6 +87,16 @@ function onCreate(): void {
   close();
 }
 
+function onOpenHostedChat(id?: string): void {
+  emit('openHostedChat', id);
+  close();
+}
+
+function onOpenHostedChatSection(section: HostedChatSection): void {
+  emit('openHostedChatSection', section);
+  close();
+}
+
 function onAddWorkspace(): void {
   emit('addWorkspace');
   close();
@@ -88,9 +110,9 @@ const viewOptions = computed(() => [
 watch(viewMode, (mode) => saveMobileSwitcherViewMode(mode));
 
 watch(
-  () => [props.modelValue, viewMode.value] as const,
-  ([open, mode]) => {
-    if (open && mode === 'flat') emit('ensureFlatSessions');
+  () => [props.modelValue, viewMode.value, props.area] as const,
+  ([open, mode, area]) => {
+    if (open && area === 'work' && mode === 'flat') emit('ensureFlatSessions');
   },
   { immediate: true },
 );
@@ -222,6 +244,16 @@ function onDeleteWorkspace(ws: WorkspaceView): void {
   >
     <RcDeviceSwitcher />
 
+    <HostedChatSidebarTabs v-if="hostedChatEnabled" :area="area" @change="emit('switchArea', $event)" />
+    <HostedChatNavigation
+      v-if="hostedChatEnabled && area === 'chat'"
+      mobile
+      :session-id="hostedChatId"
+      :section="hostedChatSection"
+      @open-session="onOpenHostedChat"
+      @open-section="onOpenHostedChatSection"
+    />
+    <template v-else>
     <div class="actions">
       <button type="button" class="newrow secondary" @click="emit('openTaskCenter'); close()">{{ t('workspace.taskCenter.title') }}</button>
       <button type="button" class="newrow secondary" @click="emit('openDashboard'); close()">{{ t('workspace.market.dashboard') }}</button>
@@ -234,7 +266,6 @@ function onDeleteWorkspace(ws: WorkspaceView): void {
         {{ t('sidebar.newWorkspace') }}
       </button>
     </div>
-
     <div class="view-tabs">
       <SegmentedControl v-model="viewMode" :options="viewOptions" size="sm" />
     </div>
@@ -387,6 +418,7 @@ function onDeleteWorkspace(ws: WorkspaceView): void {
         </button>
       </div>
     </div>
+    </template>
   </BottomSheet>
 </template>
 

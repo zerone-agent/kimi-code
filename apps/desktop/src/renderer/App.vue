@@ -28,6 +28,12 @@ import SecuritiesCapabilities from './components/securities/SecuritiesCapabiliti
 import { useSecurities } from './components/securities/useSecurities';
 import type { SecuritiesSkill } from './components/securities/catalog';
 import Sidebar from './components/Sidebar.vue';
+import HostedChatView from './hostedChat/HostedChatView.vue';
+import HostedChatCredentialsSettings from './hostedChat/HostedChatCredentialsSettings.vue';
+import HostedChatPluginsView from './hostedChat/HostedChatPluginsView.vue';
+import HostedChatInspirationView from './hostedChat/HostedChatInspirationView.vue';
+import { hostedSessions, refreshHostedSessions } from './hostedChat/api';
+import { createHostedChatSetup } from './hostedChat/setup';
 import SecuritiesWorkbench from './securities/Workbench.vue';
 import { activeSession as activeSecuritiesSession, bindKimiSession, securities as workbenchState, type Material as SecuritiesMaterial, type Session as SecuritiesSession } from './securities/state';
 import { activateRealSession, formatMaterialQuote, workbenchDraftScope } from './securities/real-session';
@@ -257,8 +263,26 @@ async function openTaskConversation(source: TaskSessionSource, anchor?: { turnNu
     client.notify({ severity: 'warning', title: t('workspace.taskCenter.notFound') });
   }
 }
-const nonChatViews = new Set(['dashboard', 'taskCenter', 'capabilities', 'meetings', 'library']);
+const nonChatViews = new Set(['dashboard', 'taskCenter', 'capabilities', 'meetings', 'library', 'hostedChat']);
 const showChatPanels = computed(() => !workbenchState.active && !nonChatViews.has(client.mainView.value));
+const hostedChatEnabled = computed(() => client.experimentalFlags.value['hosted_chat'] === true);
+const hostedChatSection = client.hostedChatSection;
+const hostedChatSetup = createHostedChatSetup(t);
+const hostedChatSettingsRequested = ref(false);
+function useHostedInspiration(prompt: string): void {
+  hostedChatSetup.useInspiration(prompt);
+  client.openHostedChat();
+}
+const mobileViewLabel = computed(() => {
+  if (showChatPanels.value) return '';
+  if (client.mainView.value === 'taskCenter') return t('workspace.taskCenter.title');
+  if (client.mainView.value === 'capabilities') return '插件';
+  if (client.mainView.value === 'hostedChat') {
+    return hostedChatSection.value ? t(`hostedChat.sections.${hostedChatSection.value}`) : t('hostedChat.chatTab');
+  }
+  return t('workspace.market.dashboard');
+});
+watch(hostedChatEnabled, (enabled) => { if (enabled) void refreshHostedSessions().catch(() => undefined); }, { immediate: true });
 const showNativeWorkbench = computed(() => workbenchState.active && !workbenchState.selecting && Boolean(activeSecuritiesSession()));
 const securitiesDraftScope = computed(() => {
   const session = activeSecuritiesSession();
@@ -1645,6 +1669,40 @@ const {
   openQuickModelMenu: (targetSid?: string) => conversationPaneRef.value?.openModelMenu(targetSid),
 });
 
+function openHostedChatCredentials(): void {
+  hostedChatSettingsRequested.value = true;
+  openProviderSettings();
+}
+
+function onHostedChatCredentialsSaved(): void {
+  if (hostedChatSettingsRequested.value) {
+    hostedChatSettingsRequested.value = false;
+    showSettings.value = false;
+    showMobileSettings.value = false;
+    settingsInitialTab.value = undefined;
+    mobileSettingsInitialTab.value = undefined;
+  }
+  hostedChatSetup.reloadAfterCredentialsChange();
+  hostedSessions.value = [];
+  void refreshHostedSessions().catch(() => undefined);
+}
+
+watch([showSettings, showMobileSettings], ([desktopOpen, mobileOpen]) => {
+  if (!desktopOpen && !mobileOpen) hostedChatSettingsRequested.value = false;
+});
+
+let promptedForHostedChatCredentials = false;
+watchEffect(() => {
+  if (!hostedChatEnabled.value || mainView.value !== 'hostedChat' || hostedChatSection.value === 'inspiration' || hostedChatSetup.config.value?.configured) {
+    promptedForHostedChatCredentials = false;
+    return;
+  }
+  if (hostedChatSetup.config.value?.configured !== false || !initialized.value || !uiPreferencesSynced.value) return;
+  if (showServerAuth.value || interruptiveOverlayOpen.value || promptedForHostedChatCredentials) return;
+  promptedForHostedChatCredentials = true;
+  openHostedChatCredentials();
+}, { flush: 'post' });
+
 useCliSessionImportNotice({
   enabled: computed(() => initialized.value && !showOnboarding.value),
   onEvent: (event) => {
@@ -2885,6 +2943,9 @@ const conversationPaneBindings = computed(() => ({
         :col-width="sideWidth"
         @select="workbenchState.active = false; handleSelectSession($event)"
         @create="workbenchState.active = false; runShortcutAction('newSession', 'button')"
+        @open-hosted-chat="workbenchState.active = false; client.openHostedChat($event)"
+        @open-hosted-chat-section="workbenchState.active = false; client.openHostedChatSection($event)"
+        @switch-area="workbenchState.active = false; client.switchSidebarArea($event)"
         @open-task-center="workbenchState.active = false; client.openTaskCenter()"
         @open-dashboard="workbenchState.active = false; client.openDashboard()"
         @open-meetings="workbenchState.active = false; openMeetingsView()"
@@ -2917,7 +2978,7 @@ const conversationPaneBindings = computed(() => ({
     <MobileTopBar
       v-else
       :workspace="showChatPanels ? visibleWorkspace : null"
-      :label="showChatPanels ? '' : mainView === 'capabilities' ? '插件' : t(mainView === 'taskCenter' ? 'workspace.taskCenter.title' : 'workspace.market.dashboard')"
+      :label="mobileViewLabel"
       :session-title="showChatPanels ? sessionViews.activeSessionTitle : ''"
       :status="showChatPanels ? activeDisplayStatus : 'idle'"
       @open-switcher="showMobileSwitcher = true"
@@ -2943,6 +3004,29 @@ const conversationPaneBindings = computed(() => ({
       ref="conversationPaneRef"
       v-show="!workbenchState.active && mainView === 'chat'"
       v-bind="conversationPaneBindings"
+    />
+
+    <HostedChatPluginsView
+      v-if="mainView === 'hostedChat' && hostedChatEnabled && hostedChatSection === 'plugins'"
+      class="hosted-chat"
+      :setup="hostedChatSetup"
+      :key="hostedChatSetup.credentialsRevision.value"
+      @open-draft="client.openHostedChat()"
+      @configure-credentials="openHostedChatCredentials"
+    />
+    <HostedChatInspirationView
+      v-else-if="mainView === 'hostedChat' && hostedChatEnabled && hostedChatSection === 'inspiration'"
+      class="hosted-chat"
+      @choose="useHostedInspiration"
+      @back="client.openHostedChat()"
+    />
+    <HostedChatView
+      v-else-if="mainView === 'hostedChat'"
+      :id="client.hostedChatId.value"
+      :research="hostedChatEnabled && hostedChatSection === 'research'"
+      :setup="hostedChatSetup"
+      @open="client.openHostedChat($event)"
+      @configure-credentials="openHostedChatCredentials"
     />
 
     <!-- Session admin page (/admin/sessions): a full-pane main view switched
@@ -3135,7 +3219,11 @@ const conversationPaneBindings = computed(() => ({
       @login="() => { showSettings = false; openLogin(); }"
       @logout="confirmLogout"
       @close="showSettings = false; settingsInitialTab = undefined; settingsBrowserSection = 'settings'"
-    />
+    >
+      <template v-if="hostedChatEnabled" #provider-credentials>
+        <HostedChatCredentialsSettings :on-saved="onHostedChatCredentialsSaved" :focus-on-open="hostedChatSettingsRequested" />
+      </template>
+    </SettingsDialog>
     </ErrorBoundary>
 
     <!-- Status panel overlay (/status) — renders current client state -->
@@ -3232,6 +3320,10 @@ const conversationPaneBindings = computed(() => ({
       :groups="mobileWorkspaceGroups"
       :flat-sessions="flatSessions"
       :pinned-sessions="pinnedSessions"
+      :hosted-chat-enabled="hostedChatEnabled"
+      :area="hostedChatEnabled && mainView === 'hostedChat' ? 'chat' : 'work'"
+      :hosted-chat-id="client.hostedChatId.value"
+      :hosted-chat-section="hostedChatSection"
       :flat-has-more="flatSessionsHasMore"
       :flat-loading-more="flatSessionsLoadingMore"
       @open-task-center="client.openTaskCenter()"
@@ -3242,6 +3334,9 @@ const conversationPaneBindings = computed(() => ({
       :attention-by-workspace="attentionByWorkspace"
       @select="handleSelectSession($event)"
       @create="runShortcutAction('newSession', 'button')"
+      @open-hosted-chat="client.openHostedChat($event)"
+      @open-hosted-chat-section="client.openHostedChatSection($event)"
+      @switch-area="client.switchSidebarArea($event)"
       @create-in-workspace="handleCreateSessionInWorkspace($event)"
       @add-workspace="requestWorkspaceDialog()"
       @rename="(id, title) => renameSession(id, title)"
@@ -3285,7 +3380,11 @@ const conversationPaneBindings = computed(() => ({
       @set-font-scale="setFontScaleFromSettings($event, 'mobile_settings')"
       @login="() => { showMobileSettings = false; openLogin(); }"
       @logout="confirmLogout"
-    />
+    >
+      <template v-if="hostedChatEnabled" #provider-credentials>
+        <HostedChatCredentialsSettings :on-saved="onHostedChatCredentialsSaved" />
+      </template>
+    </MobileSettingsSheet>
     </div>
     <UpdateDialog v-if="updateTracker.dialogOpen.value" />
     <PrPreviewModal v-if="prPreview.available.value || prPreview.modalOpen.value" v-model:open="prPreview.modalOpen.value" />
@@ -3410,7 +3509,8 @@ const conversationPaneBindings = computed(() => ({
 .app > .side { grid-column: 1; grid-row: 1 / -1; }
 .side-handle { grid-column: 2; grid-row: 1 / -1; }
 .app:not(.mobile) > .con { grid-column: 3; grid-row: 1; }
-
+.app:not(.mobile) > .hosted-chat { grid-column: 3; grid-row: 1; }
+.app.mobile > .hosted-chat { grid-column: 1; grid-row: 2; }
 .right-panel-live {
   position: absolute;
   top: var(--space-1);

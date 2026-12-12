@@ -1654,7 +1654,9 @@ defineExpose({ confirmDiscard });
              refetches providers/models on mount, so reopening the tab always
              shows fresh data. -->
         <section v-if="activeTab === 'providers'" class="panel">
-          <ProvidersPanel @login="emit('login')" />
+          <ProvidersPanel @login="emit('login')">
+            <template #credentials><slot name="provider-credentials" /></template>
+          </ProvidersPanel>
         </section>
 
         <section v-if="activeTab === 'plugins'" class="panel">

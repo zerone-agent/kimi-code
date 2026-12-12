@@ -2,10 +2,10 @@
 
 Kimi Code CLI 通过环境变量控制少数运行时行为：迁移数据目录、关闭遥测、不改配置文件临时切换模型。
 
-::: warning 重要：API 密钥不在这里配置
+::: warning 重要：常规供应商 API 密钥不在这里配置
 `KIMI_API_KEY`、`ANTHROPIC_API_KEY`、`OPENAI_API_KEY` 等密钥变量**不会**从 shell 环境变量自动读取。在终端里 `export KIMI_API_KEY=xxx` 不会让任何供应商获得密钥。密钥必须写在 `config.toml` 的 `[providers.<name>]` 段或 `[providers.<name>.env]` 子表里。
 
-例外包括：`KIMI_MODEL_*` 系列、供应商的 `api_key_env` 字段，以及少数由厂商 SDK 直接从 shell 读取的凭证（`GOOGLE_APPLICATION_CREDENTIALS`，以及 Amazon Bedrock 的 AWS 凭证链）。详见[用环境变量定义模型](#用环境变量定义模型kimi_model_)和[供应商凭证键](#供应商凭证键写在-configtoml-里)。
+例外包括：`KIMI_MODEL_*` 系列、供应商的 `api_key_env` 字段、实验性 Hosted Chat 的凭证 `KIMI_HOSTED_AGENTS_API_KEY`，以及少数由厂商 SDK 直接从 shell 读取的凭证（`GOOGLE_APPLICATION_CREDENTIALS`，以及 Amazon Bedrock 的 AWS 凭证链）。详见[用环境变量定义模型](#用环境变量定义模型kimi_model_)和[供应商凭证键](#供应商凭证键写在-configtoml-里)。
 
 背景说明见[配置覆盖：供应商凭证](./overrides.md#供应商凭证)。
 :::
@@ -96,6 +96,10 @@ KIMI_BASE_URL = "https://api.moonshot.ai/v1"
 :::
 
 供应商类型与字段的完整说明见[平台与模型](./providers.md)。
+
+## Hosted Chat
+
+实验性的 [Hosted Chat](../guides/web.md#hosted-chat) 服务端通过 `KIMI_HOSTED_AGENTS_API_KEY` 访问 Kimi Hosted Agents。在服务端进程环境中同时设置 `KIMI_CODE_EXPERIMENTAL_HOSTED_CHAT=1`。这不会配置常规模型供应商。Shell 中的 `KIMI_API_KEY` 仍不会影响常规供应商或 Hosted Chat。
 
 ## OAuth 与托管端点
 

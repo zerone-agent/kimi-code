@@ -11,6 +11,7 @@ import {
   type DevBackendState,
 } from '../api/devBackend';
 import { logWarn } from '@moonshot-ai/app-core/lib';
+import type { HostedChatSection } from '@moonshot-ai/app-core/lib';
 import {
   openTabAttention,
   canDropWorkspaceFolders,
@@ -32,11 +33,13 @@ import { useVibrancy } from '../composables/useVibrancy';
 import { useSessionMentions, useSidebarTabs } from '@moonshot-ai/app-core/composables';
 import { resolvedBindingKeys, shortcutTooltip } from '../composables/useShortcuts';
 import { canOpenDirectoryInNative, openDirectoryInNative } from '../lib/nativeOpenIn';
-import { useKimiWebClient } from '@moonshot-ai/app-client/client';
+import { useKimiWebClient, type SidebarArea } from '@moonshot-ai/app-client/client';
 import { sessionViewsStore, sessionsStore, workspacesStore } from '@moonshot-ai/app-client/stores';
 import { track } from '@moonshot-ai/app-client/contracts';
 import type { SessionCreatedSource } from '../../shared/track-events';
 import { Icon, IconButton, Kbd, Menu, MenuItem, Pill, SegmentedControl } from '@moonshot-ai/app-ui';
+import HostedChatNavigation from '../hostedChat/HostedChatNavigation.vue';
+import HostedChatSidebarTabs from '../hostedChat/HostedChatSidebarTabs.vue';
 
 const { t } = useI18n();
 
@@ -84,6 +87,9 @@ withDefaults(
 const emit = defineEmits<{
   select: [selection: { sessionId: string; source: SessionCreatedSource }];
   create: [];
+  openHostedChat: [id?: string];
+  openHostedChatSection: [section: HostedChatSection];
+  switchArea: [area: SidebarArea];
   openDashboard: [];
   openTaskCenter: [];
   openMeetings: [];
@@ -102,6 +108,8 @@ const emit = defineEmits<{
 }>();
 
 const client = useKimiWebClient();
+const hostedChatEnabled = computed(() => client.experimentalFlags.value['hosted_chat'] === true);
+const showHostedChat = computed(() => hostedChatEnabled.value && client.mainView.value === 'hostedChat');
 const sessionViews = sessionViewsStore();
 const workspaces = workspacesStore();
 const sessionStore = sessionsStore();
@@ -414,9 +422,22 @@ function onLogoClick(): void {
 
       <RcDeviceSwitcher />
 
+      <HostedChatSidebarTabs
+        v-if="hostedChatEnabled"
+        :area="showHostedChat ? 'chat' : 'work'"
+        @change="emit('switchArea', $event)"
+      />
+      <HostedChatNavigation
+        v-if="showHostedChat"
+        :session-id="client.hostedChatId.value"
+        :section="client.hostedChatSection.value"
+        @open-session="emit('openHostedChat', $event)"
+        @open-section="emit('openHostedChatSection', $event)"
+      />
+
       <!-- Sidebar actions share one container so New chat and Search are true
            sibling controls. The optional workspace action occupies column 2. -->
-      <div class="sidebar-actions">
+      <div v-show="!showHostedChat" class="sidebar-actions">
         <button class="btn-new-chat" type="button" @click.stop="emit('create')">
           <Icon name="chat-new" />
           <span>{{ t('sidebar.newChat') }}</span>
@@ -452,7 +473,7 @@ function onLogoClick(): void {
            skips them and pins statusTab to 'open'. Flat/grouped is a display
            switch inside the two session tabs (the section label's switcher
            below). -->
-      <div v-if="sidebarTabs" class="status-tabs">
+      <div v-if="sidebarTabs" v-show="!showHostedChat" class="status-tabs">
         <SegmentedControl
           class="status-seg"
           size="sm"
@@ -465,6 +486,7 @@ function onLogoClick(): void {
       <WorkbenchNav v-if="!desktopBridge" />
 
       <SessionListPanel
+        v-show="!showHostedChat"
         ref="panelRef"
         :status-tab="statusTab"
         :can-edit-workspace="true"
@@ -482,7 +504,7 @@ function onLogoClick(): void {
 
       <!-- Footer: account area (user menu) pinned under the session list, with
            the settings entry pinned at its right edge. -->
-      <div class="side-footer" :class="{ 'side-footer--shadowed': panelRef?.sessionsCanScrollDown }">
+      <div class="side-footer" :class="{ 'side-footer--shadowed': !showHostedChat && panelRef?.sessionsCanScrollDown }">
         <div class="side-footer-account">
           <UserMenu
             @login="emit('login')"

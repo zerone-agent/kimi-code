@@ -52,4 +52,5 @@ mac_keys
 test-results/
 playwright-report/
 tests/e2e/run-records/
+/.idea/
 /.workbuddy/memory/*.md

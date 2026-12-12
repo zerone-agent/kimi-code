@@ -6,6 +6,7 @@ import type {
   KimiClientState,
   ThinkingLevel,
 } from '@moonshot-ai/app-core/api';
+import type { HostedChatSection } from '@moonshot-ai/app-core/lib';
 import type { ComposerDocumentSnapshot } from '@moonshot-ai/app-composer/model';
 
 export type { GitStatusEntry } from '@moonshot-ai/app-core/api';
@@ -60,7 +61,8 @@ export interface QueuedPrompt extends PromptEnvelope {
 
 export type ManagedMembership = 'member' | 'free' | null;
 
-export type MainView = 'chat' | 'sessionAdmin' | 'dashboard' | 'taskCenter' | 'capabilities' | 'meetings' | 'library';
+export type MainView = 'chat' | 'hostedChat' | 'sessionAdmin' | 'dashboard' | 'taskCenter' | 'capabilities' | 'meetings' | 'library';
+export type SidebarArea = 'work' | 'chat';
 
 export interface ExtendedState extends KimiClientState {
   sessionStatusSettledBySession: Record<string, true>;
@@ -101,6 +103,8 @@ export interface ExtendedState extends KimiClientState {
   doneSessionsLoadingMore: boolean;
   doneSessionsSeeded: boolean;
   mainView: MainView;
+  hostedChatId?: string;
+  hostedChatSection?: HostedChatSection;
   taskCenterTarget: import('@moonshot-ai/app-core/lib').TaskCenterPage | null;
   dashboardTarget: import('@moonshot-ai/app-core/lib').DashboardTarget | null;
 }

@@ -1,6 +1,6 @@
 # Using Kimi Code in the browser
 
-Kimi Code Web is the browser-based graphical interface built into Kimi Code CLI: run `kimi web` in a terminal, and you can start sessions, chat, handle approvals, and review file changes in a browser — a friendlier interface, while sessions and data still live entirely on your machine.
+Kimi Code Web is the browser-based graphical interface built into Kimi Code CLI: run `kimi web` in a terminal, and you can start sessions, chat, handle approvals, and review file changes in a browser — a friendlier interface, while regular sessions and their data still live entirely on your machine. Experimental Hosted Chat sessions run in Kimi Hosted Agents.
 
 ![Kimi Code Web UI](../../media/kimi-web-ui.jpg)
 
@@ -61,6 +61,22 @@ The web UI and the CLI share the same login state, configuration (`config.toml`)
 Sidebar pins, order and layout, and whether you finished onboarding are kept in `ui-preferences.json` in your data directory (`~/.kimi-code/ui-preferences.json` by default) rather than in the browser, so Web on another port, Desktop, and Remote Control all show the same ones. Settings a browser already had are carried over the first time it connects.
 
 The web UI supports only a subset of the CLI's slash commands — see [Common slash commands](#common-slash-commands) above. Everything else usually has a point-and-click equivalent in the UI (the settings page, the model picker, the account menu, the task panel).
+
+### Hosted Chat (experimental) {#hosted-chat}
+
+Set `KIMI_CODE_EXPERIMENTAL_HOSTED_CHAT=1` in the Kimi Code server process environment, then restart it. If the API key is missing when you open Chat, Kimi Code opens **Settings → Model Providers**. Under **Kimi Hosted Agents**, save a KHA API key with access to hosted agents. The key is stored in the server’s local configuration directory, and you can return to Chat as soon as you save it. `KIMI_HOSTED_AGENTS_API_KEY=YOUR_API_KEY` remains available as a fallback. The sidebar shows **Work** for projects and regular sessions and **Chat** for hosted sessions and their history. **Inspiration** in Chat offers prompt cards for securities work.
+
+Select a card in **Inspiration** to open a new session with its prompt filled in and the Default agent selected. Review or edit the prompt before sending. In **Chat**, select **New Session**, type a message, and send it to create a hosted session and start the first task. Chat generates the title from your first message. When **金融投研建模助手** is available, Chat selects it by default and gives the project version priority if both versions are available. Otherwise, Chat tries to select a default agent. Use the selector at the bottom right of the message box to switch the agent for this session. Choose the execution environment for the next session in **Plugins**.
+
+The **华泰证券 · 研序** new session page offers four templates for reviewing the market, comparing companies, tracking an industry, and preparing a morning briefing. Select a card to fill the message box with an editable prompt. In **Deep Research**, you can enter a question, add attachments, or start with a template for industry research, company comparison, financial quality, or policy impact. Edit the prompt and select **Start research** to start a hosted session with the official Financial Deep Research Agent. Research and regular Chat drafts are saved separately. You can reopen a research session from the Chat history.
+
+In **Plugins**, select an agent to browse the full skill and plugin catalog. The items currently linked to the agent are checked. You can add or remove links for project agents. **Save configuration** creates a new agent version in KHA. New sessions use the latest version, and existing sessions use the version they started with. Official agent configurations are read-only. Select **Back to new session** to continue your draft.
+
+Use the plus button to add files of up to 20 MiB each. Files selected for a new Chat are attached before its first message is sent. Chat history and messages come from the remote session. The controls below each message let you copy its text and see when it was sent. Expand **Thinking** when KHA supplies thinking events. Drafts and edits to text output files are saved in this browser. You can stop a running task or explicitly resubmit the last message after a failure.
+
+The output panel lists delivered, versioned KHA artifacts and files in the remote `output` directory. You can edit and export local copies of text files, preview PDFs and images, and download other formats.
+
+Hosted Chat runs in the cloud and does not need a local working directory. KHA controls remote file availability and account permissions.
 
 How the two sides compare:
 
