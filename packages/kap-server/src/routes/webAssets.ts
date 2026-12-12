@@ -1,8 +1,9 @@
 import { createReadStream } from 'node:fs';
-import { stat } from 'node:fs/promises';
+import { readFile, stat } from 'node:fs/promises';
 import { extname, join, normalize, relative, resolve, sep } from 'node:path';
 
 import type { FastifyReply, FastifyRequest } from 'fastify';
+import { prepareWebDocument } from '../middleware/securityHeaders';
 
 interface WebAssetRouteHost {
   get(
@@ -47,6 +48,11 @@ async function serveWebAsset(
   const fileInfo = await stat(filePath).catch(() => undefined);
   if (fileInfo === undefined || !fileInfo.isFile()) {
     return reply.code(404).type('text/plain; charset=utf-8').send('Not found');
+  }
+
+  if (extname(filePath) === '.html') {
+    return reply.type(mimeType(filePath)).header('Cache-Control', cacheControl(assetsDir, filePath))
+      .send(prepareWebDocument(await readFile(filePath, 'utf8'), reply));
   }
 
   return reply

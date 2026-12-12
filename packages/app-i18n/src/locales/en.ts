@@ -46,6 +46,8 @@ import worktreeManage from './en/worktreeManage';
 import inspector from './en/inspector';
 import cliSessionImport from './en/cliSessionImport';
 import hostedChat from './en/hostedChat';
+import meeting from './en/meeting';
+import library from './en/library';
 
 export default {
   common,
@@ -96,4 +98,6 @@ export default {
   inspector,
   cliSessionImport,
   hostedChat,
+  meeting,
+  library,
 };

@@ -3,9 +3,9 @@ import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import type { AppMarketArtifactKind } from '@moonshot-ai/app-core/api';
 import { isMacosDesktop, type DashboardTarget } from '@moonshot-ai/app-core/lib';
 import { useKimiWebClient } from '@moonshot-ai/app-client/client';
-import { useMarketDashboard } from '@moonshot-ai/app-client/composables';
+import { useDashboardHost, useMarketDashboard } from '@moonshot-ai/app-client/composables';
 import { workspacesStore } from '@moonshot-ai/app-client/stores';
-import { MarketCardDetail, WorkspaceDashboard } from '@moonshot-ai/app-components';
+import { CustomDashboard, DashboardHtmlWidget, MarketCardDetail, WorkspaceDashboard } from '@moonshot-ai/app-components';
 import { useKimiI18n } from '@moonshot-ai/app-i18n';
 
 const props = defineProps<{ mobile?: boolean; project?: { workspaceId: string | null; cardId?: string } }>();
@@ -30,6 +30,8 @@ function openDashboard(workspaceId?: string, cardId?: string) {
   else client.openDashboard();
 }
 const overview = computed(() => target.value?.kind === 'overview');
+const showLegacy = ref(false);
+const { customError, customHost, customApi, customizable, executionWorkspaces, modifyDashboard, openingConversation } = useDashboardHost(computed(() => props.project?.workspaceId), client);
 const detail = computed(() => target.value?.kind === 'detail' ? target.value : undefined);
 const visible = ref(!document.hidden);
 function updateVisibility() { visible.value = !document.hidden; }
@@ -220,7 +222,16 @@ async function retryCard(workspaceId: string, cardId: string) {
 <template>
   <component :is="projectMode ? 'section' : 'main'" v-show="active" class="dashboard-main conversation-layout" :class="{ 'dashboard-panel': projectMode, 'dashboard-macos': isMacosDesktop && !props.mobile && !projectMode }">
     <div v-if="isMacosDesktop && !props.mobile && !projectMode" class="conversation-top-drag macos-desktop" aria-hidden="true" />
-    <div v-if="target && !projectMissing" v-show="overview" ref="grid" class="dashboard-scroll conversation-scroll" @scroll.passive="onOverviewScroll">
+    <div v-if="customizable && overview && !showLegacy && customApi" class="dashboard-scroll conversation-scroll">
+      <p v-if="customError" class="custom-error" role="alert">{{ customError }}</p>
+      <CustomDashboard :key="customHost ?? 'local'" :api="customApi" :active="active" :opening-conversation="openingConversation" :workspace-id="props.project?.workspaceId ?? undefined" :execution-workspaces="executionWorkspaces" @modify="modifyDashboard" @legacy="showLegacy = true">
+        <template #html-widget="slot">
+          <DashboardHtmlWidget :board="slot.board" :widget="slot.widget" :api="customApi" :workspaces="executionWorkspaces" :selecting="slot.selecting" @target="slot.onTarget" @saved="slot.onSaved" @error="slot.onError" />
+        </template>
+      </CustomDashboard>
+    </div>
+    <div v-if="target && !projectMissing" v-show="overview && (!customizable || showLegacy)" ref="grid" class="dashboard-scroll conversation-scroll" @scroll.passive="onOverviewScroll">
+      <button v-if="customizable" class="custom-return" @click="showLegacy = false">返回自定义看板</button>
       <WorkspaceDashboard :cards="cards" :projects="data.projects.value" :loading="loading"
         @open="openDashboard" @refresh="data.refresh" @reload="data.reload" @retry="retryCard" />
     </div>
@@ -251,4 +262,6 @@ async function retryCard(workspaceId: string, cardId: string) {
 .dashboard-macos { padding-top: var(--panel-head-h, 48px); }
 .dashboard-scroll { overflow: auto; }
 .detail-fallback { padding: clamp(18px, 4vw, 56px); }
+.custom-error { padding: 12px 24px; color: var(--color-danger, #b42318); }
+.custom-return { margin: 12px 24px 0; padding: 6px 12px; }
 </style>

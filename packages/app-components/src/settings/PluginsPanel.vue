@@ -24,6 +24,7 @@ import { pluginErrorMessage } from './pluginErrorMessage';
 import { usePluginCapabilityGuides } from './usePluginCapabilityGuides';
 
 const { t, locale } = useI18n();
+const props = defineProps<{ initialPluginId?: string; initialPluginView?: PluginView }>();
 const {
   state,
   rows,
@@ -65,6 +66,15 @@ const customOpen = ref(false);
 const customSource = ref('');
 const panelRef = ref<HTMLElement | null>(null);
 let detailsReturnRowId: string | null = null;
+
+watch([() => props.initialPluginId, () => props.initialPluginView, () => state.loaded], ([id, view, loaded]) => {
+  if (!id || !loaded) return;
+  const candidates = view === 'installed' ? installedRows.value : view === 'marketplace' ? marketplaceRows.value : rows.value;
+  const row = candidates.find(item => view === undefined ? item.id === id || item.installedPlugin?.id === id : selectionId(item, view) === id);
+  if (!row) return;
+  activeView.value = row.installedPlugin ? 'installed' : 'marketplace';
+  selectedRowId.value = selectionId(row, activeView.value);
+}, { immediate: true });
 
 function selectionId(row: PluginViewModel, view: PluginView): string {
   return view === 'installed' ? (row.installedPlugin?.id ?? row.id) : row.id;

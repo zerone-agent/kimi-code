@@ -12,6 +12,81 @@ export interface AppUiPreferences {
   readonly values: Record<string, unknown>;
 }
 
+export interface MeetingServiceMeeting {
+  readonly id: string;
+  readonly owner?: string;
+  readonly title?: string | null;
+  readonly state?: string;
+  readonly reason?: string;
+  readonly bytes?: number;
+  readonly recorded_at?: number;
+  readonly ended_at?: number;
+  readonly time_trust?: string;
+  readonly completed_at?: number | null;
+  readonly last_error?: string | null;
+  readonly reviewed?: boolean;
+  readonly transcript?: string;
+  readonly minutes?: string;
+  readonly segments?: readonly {
+    readonly id?: string;
+    readonly text: string;
+    readonly speaker?: string;
+    readonly time?: string;
+    readonly startSeconds?: number;
+    readonly endSeconds?: number;
+    readonly timeSource?: string;
+  }[];
+  readonly revision?: string | number;
+}
+
+export interface MeetingServiceResult {
+  readonly id?: string;
+  readonly title?: string | null;
+  readonly state?: string;
+  readonly recordingId?: string;
+  readonly transcriptText?: string;
+  readonly transcriptParts?: readonly { readonly recordingId?: string; readonly text?: string }[];
+  readonly reason?: string;
+  readonly reviewed?: boolean;
+  readonly reviewKey?: string | null;
+  readonly minutesMarkdown?: string | null;
+  readonly minutesHtml?: string | null;
+  readonly minutesRevision?: number;
+  readonly minutesSourceHash?: string | null;
+  readonly minutesEdited?: boolean;
+  readonly minutesEditedStale?: boolean;
+  readonly audioIntegrity?: string;
+  readonly captureStatus?: string;
+  readonly warning?: string;
+  readonly recordingTime?: {
+    readonly recordedAt?: number;
+    readonly endedAt?: number;
+    readonly timeTrust?: string;
+    readonly interval?: { readonly start: number; readonly end: number };
+  };
+  readonly processing?: {
+    readonly attempts?: number;
+    readonly retryAt?: number | null;
+    readonly failedStage?: string | null;
+    readonly lastError?: string | null;
+    readonly asrProgress?: number | null;
+  };
+  readonly transcript?: {
+    readonly versionId?: string;
+    readonly sha256?: string;
+    readonly segments?: readonly {
+      readonly id?: string;
+      readonly text: string;
+      readonly startSeconds?: number;
+      readonly endSeconds?: number;
+      readonly timeSource?: string;
+    }[];
+    readonly durationSeconds?: number;
+    readonly recordedAt?: number;
+    readonly timeTrust?: string;
+  } | null;
+}
+
 export interface AgentRef {
   readonly agentId: string;
   readonly role?: 'child' | 'member';
@@ -942,6 +1017,7 @@ export interface AppProvider {
   baseUrl?: string;
   defaultModel?: string;
   hasApiKey: boolean;
+  isZeroneRouter?: boolean;
   status: 'connected' | 'error' | 'unconfigured';
   models?: string[];
 }
@@ -1572,6 +1648,7 @@ export type PromptPredictionCancelReason =
   | 'shutdown';
 
 export interface KimiWebApi {
+  getDashboardApi?(): import('./dashboard').DashboardApi;
   dispose(): void;
   getHealth(): Promise<{ status: 'ok'; uptimeSec: number }>;
   getMeta(options?: ReadRequestOptions): Promise<ServerMeta>;
@@ -1735,9 +1812,10 @@ export interface KimiWebApi {
   listCatalogProviders(): Promise<AppCatalogProvider[]>;
   getCatalogProvider(catalogId: string): Promise<AppCatalogProvider>;
   importCatalogProvider(input: ImportCatalogProviderInput): Promise<ImportCatalogProviderResult>;
+  connectZeroneRouter(apiKey: string): Promise<ImportCatalogProviderResult>;
   importCustomRegistry(input: ImportCustomRegistryInput): Promise<ImportCustomRegistryResult>;
 
-  uploadFile(input: { file: Blob; name?: string; hostId?: string; onProgress?: (loaded: number, total: number) => void; signal?: AbortSignal }): Promise<{ id: string; name: string; mediaType: string; size: number }>;
+  uploadFile(input: { file: Blob; name?: string; hostId?: string; expiresInSec?: number; onProgress?: (loaded: number, total: number) => void; signal?: AbortSignal }): Promise<{ id: string; name: string; mediaType: string; size: number }>;
   getFileUrl(fileId: string): string;
   getFileBlob(fileId: string, options?: MediaBlobOptions): Promise<Blob>;
   getSessionMediaUrl(sessionId: string, fileId: string): string;
@@ -1783,6 +1861,24 @@ export interface KimiWebApi {
     values: Readonly<Record<string, unknown>>,
     clientId: string,
   ): Promise<{ revision: number; imported: string[]; skipped: string[] }>;
+  meetingServiceList(query?: { page?: number; pageSize?: number }): Promise<{
+    meetings: MeetingServiceMeeting[];
+    total?: number;
+    totalPages?: number;
+    page?: number;
+    pageSize?: number;
+    nextCursor?: string | null;
+  }>;
+  meetingServiceResult(id: string): Promise<MeetingServiceResult>;
+  meetingServiceConnect(baseUrl: string, token: string): Promise<{ connected: boolean; baseUrl: string }>;
+  meetingServiceDisconnect(): Promise<{ disconnected: boolean }>;
+  meetingServiceEditMinutes(id: string, input: { markdown: string; revision: number; sourceHash: string | null }): Promise<{ ok: boolean; revision: number }>;
+  meetingServiceReview(id: string, reviewKey: string): Promise<{ ok: boolean }>;
+  meetingServiceDelete(id: string): Promise<{ ok: boolean }>;
+  meetingServiceRetry(id: string): Promise<{ ok: boolean }>;
+  meetingServiceDownload(kind: 'audio' | 'minutes', id: string): Promise<Blob>;
+  knowledgeStoreRead(kind: 'meetings' | 'library' | 'references'): Promise<unknown>;
+  knowledgeStoreWrite(kind: 'meetings' | 'library' | 'references', value: unknown): Promise<{ ok: boolean }>;
   getSessionContextSummary(sessionId: string, agentId?: string, options?: ReadRequestOptions): Promise<SessionContextSummary>;
   getSessionContextItems(
     sessionId: string,

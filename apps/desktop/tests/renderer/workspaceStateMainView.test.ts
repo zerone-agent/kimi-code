@@ -223,6 +223,30 @@ async function createBoundState(options: SetupOptions) {
 }
 
 describe('mainView ↔ URL binding (session admin page)', () => {
+  it.each([undefined, false, true])('opens the securities catalog with retired flag %s and supports history back to chat', async (enabled) => {
+    useWorkspaces('ws1');
+    const { rawState, ws, url } = await createBoundState({ sessions: [pooledSession('a')], activeSessionId: 'a', initialPath: '/sessions/a' });
+    rawState.experimentalFlags = enabled === undefined ? {} : { securities_workspace: enabled };
+    ws.openCapabilities();
+    expect(rawState.mainView).toBe('capabilities');
+    expect(url.path()).toBe('/capabilities');
+    expect(rawState.activeSessionId).toBe('a');
+    await goBack();
+    await vi.waitFor(() => expect(rawState.mainView).toBe('chat'));
+    expect(rawState.activeSessionId).toBe('a');
+    await goForward();
+    await vi.waitFor(() => expect(rawState.mainView).toBe('capabilities'));
+  });
+
+  it.each([undefined, false, true])('restores the securities catalog deep link with retired flag %s without selecting a recent chat', async (enabled) => {
+    const { rawState, ws } = createState({ initialPath: '/capabilities', sessions: [pooledSession('a')] });
+    rawState.experimentalFlags = enabled === undefined ? {} : { securities_workspace: enabled };
+    await ws.load();
+    await ws.bindSessionRoute();
+    expect(rawState.mainView).toBe('capabilities');
+    expect(rawState.activeSessionId).toBeUndefined();
+  });
+
   it('restores a remote dashboard on boot and keeps rc query parameters on navigation', async () => {
     const initialPath = '/devices/device-a/workspaces/other/dashboard?rc=1&from=test';
     const { rawState, url, ws } = createState({ initialPath, sessions: [pooledSession('old')] });

@@ -109,7 +109,8 @@ export function restoreHostedChat(state: ExtendedState, location: Pick<Location,
 function onDraftPath(): boolean {
   if (typeof window === 'undefined') return false;
   const location = routeLocation();
-  return readHostedChatIdFromLocation(location) === undefined && !isSessionAdminLocation(location) && readDashboardTargetFromLocation(location) === undefined && readTaskCenterTargetFromLocation(location) === undefined && readSessionIdFromLocation(location) === undefined;
+  if (location.pathname === '/capabilities' || readHostedChatIdFromLocation(location) !== undefined) return false;
+  return !isSessionAdminLocation(location) && readDashboardTargetFromLocation(location) === undefined && readTaskCenterTargetFromLocation(location) === undefined && readSessionIdFromLocation(location) === undefined;
 }
 
 export interface SessionRouteDeps {
@@ -161,7 +162,7 @@ export function createSessionRoute(rawState: ExtendedState, deps: SessionRouteDe
       if (!deps.isCurrentNavigation(step) || outcome === 'ok') return true;
       warnLoadFailure(outcome);
       if (outcome === 'not-found') return replaceWith(rawState.sessions[0]?.id);
-      if (rawState.mainView === 'dashboard' || rawState.mainView === 'taskCenter') {
+      if (['dashboard', 'taskCenter', 'capabilities'].includes(rawState.mainView)) {
         return { ...replaceWith(undefined), path: routeLocation().pathname, state: undefined };
       }
       return rawState.mainView === 'sessionAdmin'
@@ -203,6 +204,10 @@ export function createSessionRoute(rawState: ExtendedState, deps: SessionRouteDe
 
   function applyLocation(to: RouteLocationNormalized): void {
     const location = { pathname: stripRcDevicePrefix(to.path) };
+    if (location.pathname === '/capabilities') {
+      rawState.mainView = 'capabilities';
+      return;
+    }
     if (restoreTaskCenter(rawState)) {
       const source = historyTaskSource();
       if (source !== undefined) deps.setActiveSessionId(undefined);
@@ -219,7 +224,7 @@ export function createSessionRoute(rawState: ExtendedState, deps: SessionRouteDe
       return;
     }
     if (restoreHostedChat(rawState, location)) return;
-    const returningFromWorkspaceView = rawState.mainView === 'dashboard' || rawState.mainView === 'taskCenter';
+    const returningFromWorkspaceView = ['dashboard', 'taskCenter', 'capabilities', 'meetings', 'library'].includes(rawState.mainView);
     rawState.mainView = 'chat';
     const id = readSessionIdFromLocation(location);
     if (id === undefined) {
@@ -369,6 +374,21 @@ export function createSessionRoute(rawState: ExtendedState, deps: SessionRouteDe
     writeSessionUrl(rawState.activeSessionId, 'push');
   }
 
+  function openMeetings(): void {
+    rawState.dashboardTarget = null;
+    rawState.mainView = 'meetings';
+  }
+
+  function openLibrary(): void {
+    rawState.dashboardTarget = null;
+    rawState.mainView = 'library';
+  }
+
+  function openCapabilities(): void {
+    rawState.mainView = 'capabilities';
+    writeUrl('/capabilities', 'push');
+  }
+
   function closeSessionAdmin(opts?: { urlMode?: 'push' | 'replace' }): void {
     if (rawState.mainView !== 'sessionAdmin') return;
     rawState.mainView = 'chat';
@@ -391,6 +411,7 @@ export function createSessionRoute(rawState: ExtendedState, deps: SessionRouteDe
     openHostedChat,
     openHostedChatSection,
     switchSidebarArea,
+    openCapabilities,
     openTaskCenter,
     openTaskConversation,
     openDraft,
@@ -399,6 +420,8 @@ export function createSessionRoute(rawState: ExtendedState, deps: SessionRouteDe
     watchDraftEntry,
     openSessionAdmin,
     closeSessionAdmin,
+    openMeetings,
+    openLibrary,
     bindSessionRoute,
     sessionRouter,
   };

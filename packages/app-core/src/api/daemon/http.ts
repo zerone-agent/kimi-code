@@ -213,7 +213,7 @@ export class DaemonHttpClient {
       if (!Number.isSafeInteger(opts.prefixBytes) || opts.prefixBytes < 1) {
         throw new RangeError('Media prefix size must be a positive integer');
       }
-      headers.Range = `bytes=0-${opts.prefixBytes - 1}`;
+      headers['Range'] = `bytes=0-${opts.prefixBytes - 1}`;
     }
     const startedAt = Date.now();
     this.tracer.restRequest?.({ method: 'GET', path, url, requestId, headers: traceRequestHeaders(headers) });

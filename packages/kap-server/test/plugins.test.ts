@@ -405,6 +405,32 @@ describe('server-v2 /api/v1 plugins', () => {
     return archive;
   }
 
+  it('installs all skills from a Zerone bundle with the shared runtime', async () => {
+    const currentFetch = globalThis.fetch;
+    vi.stubGlobal('fetch', async (input: string | URL | Request, init?: RequestInit) => {
+      const match = /^https:\/\/codeload.github.com\/JimLiu\/baoyu-skills\/zip\/([a-f0-9]{40})$/.exec(fetchInputUrl(input));
+      if (!match) return currentFetch(input, init);
+      const root = `baoyu-skills-${match[1]}`;
+      const archive = zipArchive({
+        [`${root}/LICENSE`]: 'Example license',
+        [`${root}/package.json`]: '{}',
+        [`${root}/package-lock.json`]: '{}',
+        [`${root}/packages/common/data.txt`]: 'shared',
+        [`${root}/scripts/data.txt`]: 'shared',
+        [`${root}/skills/baoyu-first/SKILL.md`]: '---\nname: baoyu-first\ndescription: First skill\n---\nFirst',
+        [`${root}/skills/baoyu-second/SKILL.md`]: '---\nname: baoyu-second\ndescription: Second skill\n---\nSecond',
+      });
+      return new Response(new Uint8Array(archive));
+    });
+    try {
+      const result = await call('POST', '/api/v1/plugins', { source: 'zerone:baoyu-skills' });
+      expect(result.body.code, result.body.msg).toBe(0);
+      expect(result.body.data).toMatchObject({ id: 'zerone-baoyu-skills', skill_count: 2, enabled: true });
+    } finally {
+      await call('POST', '/api/v1/plugins/zerone-baoyu-skills:remove');
+    }
+  });
+
   it('installs, lists, disables, enables, and removes a custom plugin', async () => {
     const empty = await call<{ plugins: unknown[] }>('GET', '/api/v1/plugins');
     expect(empty.body.data.plugins).toEqual([]);
@@ -443,6 +469,36 @@ describe('server-v2 /api/v1 plugins', () => {
     expect((await call('POST', '/api/v1/plugins/demo-plugin:enable')).body.code).toBe(0);
     expect((await call('POST', '/api/v1/plugins/demo-plugin:remove')).body.code).toBe(0);
     expect((await call<{ plugins: unknown[] }>('GET', '/api/v1/plugins')).body.data.plugins).toEqual([]);
+  });
+
+  it('installs an uploaded MCP config as a regular plugin and consumes the upload', async () => {
+    const form = new FormData();
+    form.append('file', new Blob([JSON.stringify({
+      name: 'imported-mcp',
+      interface: { displayName: 'External data' },
+      mcpServers: { data: { url: 'http://127.0.0.1:9/mcp' } },
+    })], { type: 'application/json' }), 'kimi.plugin.json');
+    const upload = await fetch(`${base}/api/v1/files`, {
+      method: 'POST',
+      headers: authHeaders(server as RunningServer),
+      body: form,
+    });
+    const envelope = (await upload.json()) as Envelope<{ id: string }>;
+    expect(envelope.code).toBe(0);
+    const installed = await call('POST', '/api/v1/plugins', { source: `upload:${envelope.data.id}` });
+    expect(installed.body).toMatchObject({
+      code: 0,
+      data: { id: 'imported-mcp', enabled: true, origin: 'custom', mcp_server_count: 1 },
+    });
+    try {
+      const capabilities = await call('GET', '/api/v1/plugins/imported-mcp');
+      expect(capabilities.body.data).toMatchObject({
+        mcp_servers: [{ name: 'data', enabled: true, transport: 'http' }],
+      });
+      expect((await call('POST', '/api/v1/plugins', { source: `upload:${envelope.data.id}` })).body.code).not.toBe(0);
+    } finally {
+      await call('POST', '/api/v1/plugins/imported-mcp:remove');
+    }
   });
 
   it('returns installed and marketplace capability details without installing', async () => {

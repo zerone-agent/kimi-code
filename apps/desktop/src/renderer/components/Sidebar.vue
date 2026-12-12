@@ -20,6 +20,9 @@ import {
 } from '@moonshot-ai/app-core/lib';
 import { SearchSessionsDialog } from '@moonshot-ai/app-components';
 import UpdateIndicator from './UpdateIndicator.vue';
+import SecuritiesIcon from './securities/SecuritiesIcon.vue';
+import WorkbenchNav from '../securities/WorkbenchNav.vue';
+import { securities as workbenchState } from '../securities/state';
 import DebugMenu from './DebugMenu.vue';
 import UserMenu from './UserMenu.vue';
 import HistoryNavButtons from './window/HistoryNavButtons.vue';
@@ -89,6 +92,8 @@ const emit = defineEmits<{
   switchArea: [area: SidebarArea];
   openDashboard: [];
   openTaskCenter: [];
+  openMeetings: [];
+  openLibrary: [];
   createInWorkspace: [workspaceId: string];
   addWorkspace: [];
   editWorkspace: [workspace: WorkspaceView];
@@ -113,8 +118,8 @@ const sessions = computed(() => sessionViews.sessionsForView);
 const pinnedSessions = computed(() => sessionViews.pinnedSessions);
 const pendingBySession = computed(() => sessionViews.pendingBySession);
 const unreadBySession = computed(() => sessionViews.unreadBySession);
-const activeWorkspaceId = computed(() => ['dashboard', 'taskCenter'].includes(client.mainView.value) ? null : workspaces.activeWorkspaceId);
-const activeId = computed(() => ['dashboard', 'taskCenter'].includes(client.mainView.value) ? '' : sessionStore.activeSessionId ?? '');
+const activeWorkspaceId = computed(() => ['dashboard', 'taskCenter', 'capabilities'].includes(client.mainView.value) ? null : workspaces.activeWorkspaceId);
+const activeId = computed(() => ['dashboard', 'taskCenter', 'capabilities'].includes(client.mainView.value) ? '' : sessionStore.activeSessionId ?? '');
 const flatSessions = client.flatSessions;
 const doneSessions = client.doneSessions;
 const backend = client.backend;
@@ -450,6 +455,17 @@ function onLogoClick(): void {
           <Icon name="folder-tree" />
           <span>{{ t('workspace.market.dashboard') }}</span>
         </button>
+        <button class="dashboard-entry" type="button" :aria-current="client.mainView.value === 'meetings' ? 'page' : undefined" @click="emit('openMeetings')">
+          <Icon name="microphone" />
+          <span>{{ t('meeting.title') }}</span>
+        </button>
+        <button class="dashboard-entry" type="button" :aria-current="client.mainView.value === 'library' ? 'page' : undefined" @click="emit('openLibrary')">
+          <Icon name="ft-database" />
+          <span>{{ t('library.title') }}</span>
+        </button>
+        <button class="dashboard-entry plugin-entry" type="button" :aria-current="client.mainView.value === 'capabilities' ? 'page' : undefined" @click="workbenchState.active = false; client.openCapabilities()">
+          <SecuritiesIcon name="apps" /><span>插件</span>
+        </button>
       </div>
 
       <!-- The 进行中 / 已完成 / 工作空间 tabs are the sidebar's top level when
@@ -466,6 +482,8 @@ function onLogoClick(): void {
           @update:model-value="setStatusTab"
         />
       </div>
+
+      <WorkbenchNav v-if="!desktopBridge" />
 
       <SessionListPanel
         v-show="!showHostedChat"
@@ -886,6 +904,12 @@ function onLogoClick(): void {
   font-family: var(--font-mono);
   color: var(--color-text-muted);
 }
+.sidebar-actions .plugin-entry[aria-current='page'] {
+  background: #eef1fb;
+  color: #2b3f94;
+  border-radius: 7px;
+}
+.sidebar-actions .plugin-entry svg { width: 20px; height: 20px; flex: none; }
 </style>
 
 <style scoped src="@moonshot-ai/app-components/sidebar-row-button.css"></style>

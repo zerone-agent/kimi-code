@@ -145,6 +145,7 @@ export function createWorkspaceRig(rawState: ExtendedState, deps: WorkspaceRigDe
     openHostedChat: sessionRoute.openHostedChat,
     openHostedChatSection: sessionRoute.openHostedChatSection,
     switchSidebarArea: sessionRoute.switchSidebarArea,
+    openCapabilities: sessionRoute.openCapabilities,
     openDraft: sessionRoute.openDraft,
     leaveToDraft: sessionRoute.leaveToDraft,
     leaveSession: sessionRoute.leaveSession,

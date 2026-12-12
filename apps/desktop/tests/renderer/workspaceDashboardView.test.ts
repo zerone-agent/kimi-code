@@ -14,6 +14,7 @@ const registeredProjects = ref<{ id: string; hostId?: string }[]>([]);
 const available = ref(new Set<string>());
 const client = {
   mainView, dashboardTarget,
+  experimentalFlags: ref<Record<string, boolean>>({}),
   openDashboard: (...args: [] | [workspaceId: string, cardId: string]) => {
     dashboardTarget.value = args.length ? { kind: 'detail', workspaceId: args[0], cardId: args[1] } : { kind: 'overview' };
   },
@@ -34,6 +35,7 @@ import WorkspaceDashboardView from '../../src/renderer/components/WorkspaceDashb
 
 beforeEach(() => {
   mainView.value = 'dashboard';
+  client.experimentalFlags.value = {};
   client.openDashboard();
   projectRows.value = ['A', 'B'].map(id => ({ id, name: `Project ${id}` }));
   registeredProjects.value = projectRows.value;

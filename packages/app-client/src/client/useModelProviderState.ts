@@ -208,11 +208,13 @@ export function useModelProviderState(
     }
   }
 
-  async function loadProviders(): Promise<void> {
+  async function loadProviders(): Promise<boolean> {
     try {
       store.setProviders(await api().listProviders());
+      return true;
     } catch (err) {
       pushOperationFailure('loadProviders', err);
+      return false;
     }
   }
 
@@ -438,14 +440,16 @@ export function useModelProviderState(
     }
   }
 
-  async function refreshProvider(id: string): Promise<void> {
+  async function refreshProvider(id: string): Promise<boolean> {
     try {
       const result = await api().refreshProvider(id);
       notifyProviderRefreshFailures('refreshProvider', result, [id]);
-      await Promise.all([loadProviders(), loadModels(), loadConfig()]);
-      await checkAuth();
+      const [providersOk, modelsOk, configResult] = await Promise.all([loadProviders(), loadModels(), loadConfig()]);
+      const authResult = await checkAuth();
+      return result.failed.length === 0 && providersOk && modelsOk && configResult !== 'failed' && authResult === 'proceed';
     } catch (err) {
       pushOperationFailure('refreshProvider', err);
+      return false;
     }
   }
 
@@ -532,6 +536,22 @@ export function useModelProviderState(
     } catch (err) {
       logError('[kimi-code] operation failed: importCatalogProvider', err);
       return err instanceof Error ? err.message : String(err);
+    }
+  }
+
+  async function connectZeroneRouter(apiKey: string): Promise<string | null> {
+    try {
+      await api().connectZeroneRouter(apiKey);
+      forgetRefreshFailures();
+      const [providersOk, modelsOk, configResult] = await Promise.all([loadProviders(), loadModels(), loadConfig()]);
+      const authResult = await checkAuth();
+      return providersOk && modelsOk && configResult !== 'failed' && authResult === 'proceed'
+        ? null
+        : t('providers.router.connectedReloadFailed');
+    } catch (err) {
+      return err instanceof DaemonApiError && apiKey.length > 0
+        ? err.message.replaceAll(apiKey, '[redacted]')
+        : t('providers.router.connectFailed');
     }
   }
 
@@ -623,6 +643,7 @@ export function useModelProviderState(
     getProvider,
     loadCatalogProviders,
     importCatalogProvider,
+    connectZeroneRouter,
     importCustomRegistry,
     refreshProvider,
     refreshAllProviders,

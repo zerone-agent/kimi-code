@@ -32,6 +32,7 @@ vi.mock('@moonshot-ai/app-client/client', () => ({
   turnFileChangesFetcher: () => async () => [],
   useKimiWebClient: () => ({
     onboarded: ref(true),
+    mainView: ref('chat'),
     dangerousBypassAuth: ref(false),
     turns: mockTurns,
     pendingApprovals: mockPendingApprovals,
@@ -71,6 +72,7 @@ vi.mock('@moonshot-ai/app-client/client', () => ({
     pendingTaskCancellations: ref({}),
     respondApproval: mockRespondApproval,
   }),
+  getClientApi: () => ({ listWorkspaceDirectory: async () => ({ items: [], truncated: false }) }),
 }));
 
 vi.mock('@moonshot-ai/app-client/composables', async (importOriginal) => {
@@ -114,9 +116,15 @@ vi.mock('@moonshot-ai/app-components', async (importOriginal) => {
       setup(props: { sessionSubmitBlockedReason?: string; beforeSubmit?: () => boolean }, { emit, expose }: { emit: (event: 'submit', payload: unknown) => void; expose: (api: unknown) => void }) {
         const draft = ref('');
         const input = ref<HTMLTextAreaElement | null>(null);
+        const submit = () => {
+          if (props.sessionSubmitBlockedReason || props.beforeSubmit?.() === false) return;
+          emit('submit', { text: draft.value, attachments: [] });
+        };
         expose({
           focus: () => input.value?.focus(),
           loadForEdit: (value: string) => { draft.value = value; },
+          insertPrompt: (value: string) => { draft.value += value; return true; },
+          submit,
           clearAfterDispatch: () => { draft.value = ''; },
           isEmpty: () => draft.value.length === 0,
           anyPopupOpen: false,
@@ -125,8 +133,7 @@ vi.mock('@moonshot-ai/app-components', async (importOriginal) => {
           'data-test-composer': '',
           onSubmit: (event: Event) => {
             event.preventDefault();
-            if (props.sessionSubmitBlockedReason || props.beforeSubmit?.() === false) return;
-            emit('submit', { text: draft.value, attachments: [] });
+            submit();
           },
         }, [
           props.sessionSubmitBlockedReason,
@@ -145,6 +152,7 @@ vi.mock('@moonshot-ai/app-components', async (importOriginal) => {
 });
 
 import DesktopConversationPane from '../../src/renderer/components/chat/ConversationPane.vue';
+import { useSecurities } from '../../src/renderer/components/securities/useSecurities';
 
 let app: App | undefined;
 let host: HTMLDivElement | undefined;
@@ -187,6 +195,7 @@ function sshHost(id: string, extra: Partial<AppHost> = {}): AppHost {
 function mountPane(component: unknown, options: { panel?: PanelApi; mobile?: boolean; mainView?: Ref<'chat' | 'taskCenter'> } = {}) {
   const onSelectWorkspace = vi.fn();
   const onAddWorkspace = vi.fn();
+  const onOpenWorkspaceFiles = vi.fn();
   const onInterrupt = vi.fn();
   const onSubmit = vi.fn();
   host = document.createElement('div');
@@ -202,6 +211,7 @@ function mountPane(component: unknown, options: { panel?: PanelApi; mobile?: boo
         sessionId: mockActiveSessionId.value,
         onSelectWorkspace,
         onAddWorkspace,
+        onOpenWorkspaceFiles,
         onInterrupt,
         onSubmit,
       }),
@@ -212,7 +222,7 @@ function mountPane(component: unknown, options: { panel?: PanelApi; mobile?: boo
   app.provide(SubagentEffortKey, () => undefined);
   if (options.panel !== undefined) app.provide(panelApiKey, options.panel);
   app.mount(host);
-  return { el: host, onSelectWorkspace, onAddWorkspace, onInterrupt, onSubmit };
+  return { el: host, onSelectWorkspace, onAddWorkspace, onOpenWorkspaceFiles, onInterrupt, onSubmit };
 }
 
 it('switches pending approval shortcuts with the active main view', async () => {
@@ -286,6 +296,71 @@ function createPreviewPanel() {
   return { api, expanded, tab, target };
 }
 
+it.each([undefined, false, true])('updates the role and recommendations when switching securities workspaces with retired flag %s', async (enabled) => {
+  showProjects();
+  mockExperimentalFlags.value = enabled === undefined ? {} : { securities_workspace: enabled };
+  mockWorkspacesView.value = [{ ...localWs, name: '投顾工作台' }, { ...remoteWs, name: '投研工作台' }];
+  const { el } = mountPane(DesktopConversationPane);
+  await nextTick();
+  expect(el.querySelector('.home-rec-grid')?.textContent).toContain('智能客户回访');
+  mockActiveWorkspaceId.value = remoteWs.id;
+  await nextTick();
+  expect(el.querySelector('.home-rec-grid')?.textContent).toContain('研究报告检查');
+  expect(el.querySelector('.home-rec-grid')?.textContent).not.toContain('智能客户回访');
+});
+
+it.each([undefined, false, true])('shows the four securities shortcuts and sends the selected market question with retired flag %s', async (enabled) => {
+  mockExperimentalFlags.value = enabled === undefined ? {} : { securities_workspace: enabled };
+  const { el, onSubmit } = mountPane(DesktopConversationPane);
+  await nextTick();
+  el.querySelector<HTMLButtonElement>('[aria-label="查看工作上下文"]')!.click();
+  await nextTick();
+  document.querySelector<HTMLButtonElement>('.mode-switch button:last-child')!.click();
+  await nextTick();
+  const cards = [...el.querySelectorAll<HTMLButtonElement>('.chat-suggestions button')];
+  expect(cards.map(card => card.querySelector('b')?.textContent)).toEqual([
+    '读懂市场', '比较公司', '跟踪行业', '准备晨会',
+  ]);
+  cards[0]!.click();
+  await nextTick();
+  expect(onSubmit).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+    text: '概括今天A股市场的主要变化，并说明可能影响哪些行业。',
+  }));
+});
+
+it.each([false, true])('sends a securities recommendation on click with workspace selected %s', async (withWorkspace) => {
+  if (withWorkspace) showLocalProject();
+  useSecurities().selectRole('research');
+  const { el, onSubmit, onAddWorkspace, onOpenWorkspaceFiles } = mountPane(DesktopConversationPane);
+  await nextTick();
+  const context = el.querySelector<HTMLButtonElement>('[aria-label="查看工作上下文"]')!;
+  expect(el.querySelector('[aria-label="选择对话工作台"]')).not.toBeNull();
+  expect(el.querySelectorAll('.home-recommendation')).toHaveLength(3);
+  el.querySelector<HTMLButtonElement>('.home-recommendation')!.click();
+  await nextTick();
+  expect(document.querySelector('[role="dialog"]')).toBeNull();
+  expect(onSubmit).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+    text: expect.stringContaining('根据已选行情准备一份晨会简报'),
+  }));
+  expect(context.textContent).toContain('证券分析师 · 晨会简报');
+  context.click();
+  await nextTick();
+  expect([...document.querySelectorAll('.context-actions button')].map((item) => item.textContent?.trim())).toEqual([
+    '新建项目', '插件', '资料库',
+  ]);
+  expect(el.querySelector('.ws-pill-row')).toBeNull();
+  const materials = [...document.querySelectorAll<HTMLButtonElement>('.context-actions button')].find(button => button.textContent?.includes('资料库'))!;
+  expect(materials.disabled).toBe(false);
+  materials.click();
+  expect(onOpenWorkspaceFiles).toHaveBeenCalledTimes(withWorkspace ? 1 : 0);
+  expect(onAddWorkspace).toHaveBeenCalledTimes(withWorkspace ? 0 : 1);
+  await nextTick();
+  context.click();
+  await nextTick();
+  expect(document.querySelector('[role="dialog"]')?.textContent).toContain('当前工作台与已添加材料');
+  expect(document.querySelector('[role="dialog"]')?.textContent).toContain('晨会简报');
+});
+
 describe.each([['desktop', DesktopConversationPane]])('%s ConversationPane project picker with SSH hosts', (_platform, Pane) => {
   it('passes the pending project trust reason to the new-session composer only while trust is being checked', async () => {
     showProjects();
@@ -327,6 +402,17 @@ describe.each([['desktop', DesktopConversationPane]])('%s ConversationPane proje
     filtered[0]!.click();
     await nextTick();
     expect(onSelectWorkspace).toHaveBeenCalledExactlyOnceWith('ws-remote');
+
+    el.querySelector<HTMLButtonElement>('[aria-label="查看工作上下文"]')!.click();
+    await nextTick();
+    const contextPicker = document.querySelector<HTMLSelectElement>('select[aria-label="当前工作台"]')!;
+    expect(contextPicker.options[2]?.textContent).toContain('GPU 开发机 · /home/ubuntu/trainer');
+    expect(contextPicker.options[2]?.disabled).toBe(false);
+    contextPicker.value = 'ws-remote';
+    contextPicker.dispatchEvent(new Event('change'));
+    await nextTick();
+    expect(onSelectWorkspace).toHaveBeenCalledTimes(2);
+    expect(onSelectWorkspace).toHaveBeenNthCalledWith(2, 'ws-remote');
   });
 
   it('disables projects whose host failed to connect', async () => {
@@ -348,6 +434,44 @@ describe.each([['desktop', DesktopConversationPane]])('%s ConversationPane proje
     await nextTick();
     expect(onSelectWorkspace).not.toHaveBeenCalled();
     expect(el.querySelector('.ws-panel')).not.toBeNull();
+
+    el.querySelector<HTMLButtonElement>('[aria-label="查看工作上下文"]')!.click();
+    await nextTick();
+    const contextPicker = document.querySelector<HTMLSelectElement>('select[aria-label="当前工作台"]')!;
+    expect(contextPicker.options[2]?.disabled).toBe(true);
+    expect(contextPicker.options[2]?.textContent).toContain('GPU 开发机 · /home/ubuntu/trainer');
+    contextPicker.value = 'ws-remote';
+    contextPicker.dispatchEvent(new Event('change'));
+    await nextTick();
+    expect(onSelectWorkspace).not.toHaveBeenCalled();
+  });
+
+  it.each<{ state: string; host: Partial<AppHost>; message: string; reconnect: boolean }>([
+    { state: 'disconnected', host: { status: 'disconnected', connectError: 'Connection refused' }, message: 'Connection refused', reconnect: true },
+    { state: 'disabled', host: { enabled: false }, message: '主机「GPU 开发机」未连接', reconnect: false },
+  ])('shows host recovery beside the empty composer and blocks submission when the active host becomes $state', async ({ host: update, message, reconnect }) => {
+    hostsStore().byId = { 'host-gpu': sshHost('host-gpu', { name: 'GPU 开发机' }) };
+    showProjects();
+    mockActiveWorkspaceId.value = remoteWs.id;
+    mockVisibleWorkspace.value = remoteWs;
+    const { el, onSubmit } = mountPane(Pane);
+    await nextTick();
+    expect(el.querySelector('.host-notice')).toBeNull();
+
+    const input = el.querySelector<HTMLTextAreaElement>('[aria-label="Test prompt"]')!;
+    input.value = '检查项目';
+    input.dispatchEvent(new Event('input'));
+    hostsStore().byId['host-gpu'] = sshHost('host-gpu', { name: 'GPU 开发机', ...update });
+    await nextTick();
+    el.querySelector<HTMLButtonElement>('[aria-label="Send test prompt"]')!.click();
+    await nextTick();
+    expect(onSubmit).not.toHaveBeenCalled();
+    expect(mockTrustGate).not.toHaveBeenCalled();
+    expect(input.value).toBe('检查项目');
+    expect(el.querySelector('.host-notice')?.textContent).toContain(message);
+    expect(el.querySelector('.host-notice-settings')).not.toBeNull();
+    expect(el.querySelector('.host-notice-reconnect') !== null).toBe(reconnect);
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
   });
 
   it('offers only add project when no project exists, even with an SSH host configured', async () => {
@@ -358,8 +482,10 @@ describe.each([['desktop', DesktopConversationPane]])('%s ConversationPane proje
     const { el, onAddWorkspace } = mountPane(Pane);
     await nextTick();
 
-    const chip = el.querySelector<HTMLButtonElement>('.ws-chip')!;
-    chip.click();
+    el.querySelector<HTMLButtonElement>('[aria-label="查看工作上下文"]')!.click();
+    await nextTick();
+    const addProject = [...document.querySelectorAll<HTMLButtonElement>('.context-actions button')].find(button => button.textContent?.includes('新建项目'))!;
+    addProject.click();
     await nextTick();
     expect(onAddWorkspace).toHaveBeenCalledOnce();
     expect(el.querySelector('.ws-panel')).toBeNull();
@@ -367,7 +493,7 @@ describe.each([['desktop', DesktopConversationPane]])('%s ConversationPane proje
 });
 
 describe('desktop ConversationPane worktree create flow', () => {
-  it('places the Environment button right of the project selector and the branch button after it', async () => {
+  it('offers the Environment button and then the branch button in the work context', async () => {
     showLocalProject();
     const store = useNewSessionEnvironment();
     store.branchesByWorkspace = { 'ws-local': { status: 'ready', info: repo } };
@@ -375,14 +501,16 @@ describe('desktop ConversationPane worktree create flow', () => {
     const { el } = mountPane(DesktopConversationPane);
     await nextTick();
 
-    const row = el.querySelector<HTMLElement>('.ws-pill-row')!;
-    expect([...row.children].map((child) => child.className.split(' ')[0])).toEqual(['ws-anchor', 'wce']);
+    el.querySelector<HTMLButtonElement>('[aria-label="查看工作上下文"]')!.click();
+    await nextTick();
+    const row = document.querySelector<HTMLElement>('.securities-environment')!;
+    expect([...row.children].map((child) => child.className.split(' ')[0])).toEqual(['wce']);
     expect(row.querySelector('.wce-chip-name')?.textContent).toBe('本地');
     expect(row.querySelector('.wsb')).toBeNull();
 
     store.selectEnvironment('worktree');
     await nextTick();
-    expect([...row.children].map((child) => child.className.split(' ')[0])).toEqual(['ws-anchor', 'wce', 'wsb']);
+    expect([...row.children].map((child) => child.className.split(' ')[0])).toEqual(['wce', 'wsb']);
     expect(row.querySelector('.wce-chip-name')?.textContent).toBe('工作树');
     expect(row.querySelector('.wsb-chip-name')?.textContent).toBe('main');
   });
@@ -390,8 +518,11 @@ describe('desktop ConversationPane worktree create flow', () => {
   it('hides both buttons when there is no project', async () => {
     const { el } = mountPane(DesktopConversationPane);
     await nextTick();
-    expect(el.querySelector('.wce')).toBeNull();
-    expect(el.querySelector('.wsb')).toBeNull();
+    el.querySelector<HTMLButtonElement>('[aria-label="查看工作上下文"]')!.click();
+    await nextTick();
+    expect(document.querySelector('.wce')).toBeNull();
+    expect(document.querySelector('.wsb')).toBeNull();
+    expect(document.querySelector('.securities-context-details')?.textContent).toContain('选择工作台后设置');
   });
 
   it('stops worktree creation on a double Esc even though no turn is running', async () => {
@@ -467,7 +598,7 @@ describe('desktop ConversationPane expanded preview conversation', () => {
     expect(el.querySelector('[data-preview-chat-open]')).toBeNull();
   });
 
-  it.each<PanelTabType>(['browser', 'term', 'diff', 'turn-diff', 'dashboard', 'agent', 'compaction', 'inspector', 'context'])(
+  it.each<PanelTabType>(['browser', 'term', 'diff', 'turn-diff', 'agent', 'compaction', 'inspector', 'context'])(
     'keeps the main conversation and draft available in the expanded %s preview', async (type) => {
       showLocalProject();
       mockActiveSessionId.value = 'session-example';
@@ -513,6 +644,52 @@ describe('desktop ConversationPane expanded preview conversation', () => {
       expect(input.value).toBe('请继续处理当前预览');
     },
   );
+
+  it.each([undefined, false, true])('keeps dashboard previews free of chat while preserving the main conversation with custom dashboard flag %s', async enabled => {
+    showLocalProject();
+    mockExperimentalFlags.value = enabled === undefined ? {} : { custom_dashboard: enabled };
+    mockActiveSessionId.value = 'session-example';
+    mockTurns.value = [{ id: 'earlier-reply', role: 'assistant', no: 1, text: '之前的回复' }];
+    const panel = createPreviewPanel();
+    panel.tab.value = { id: 'project-dashboard', type: 'dashboard' };
+    const { el, onSubmit } = mountPane(DesktopConversationPane, { panel: panel.api });
+    await nextTick();
+    const input = el.querySelector<HTMLTextAreaElement>('textarea[aria-label="Test prompt"]')!;
+    input.value = '请继续修改看板';
+    input.dispatchEvent(new Event('input'));
+    const chat = el.querySelector('[data-test-chat]');
+
+    panel.expanded.value = true;
+    await nextTick();
+    expect(panel.target.querySelector('.preview-chat-overlay')).toBeNull();
+    expect(panel.target.querySelector('.preview-chat-launcher')).toBeNull();
+    expect(panel.target.querySelector('textarea')).toBeNull();
+    expect(el.querySelector('textarea')).toBe(input);
+    expect(el.querySelector('[data-test-chat]')).toBe(chat);
+    expect(chat?.textContent).toContain('之前的回复');
+    expect(input.value).toBe('请继续修改看板');
+    expect(onSubmit).not.toHaveBeenCalled();
+
+    panel.tab.value = { id: 'file-preview', type: 'file' };
+    await nextTick();
+    panel.target.querySelector<HTMLButtonElement>('.preview-chat-launcher')!.click();
+    await nextTick();
+    expect(panel.target.querySelector('[data-preview-chat-open="true"] textarea')).toBe(input);
+    expect(input.value).toBe('请继续修改看板');
+
+    panel.tab.value = { id: 'project-dashboard', type: 'dashboard' };
+    await nextTick();
+    expect(panel.target.querySelector('.preview-chat-overlay')).toBeNull();
+    expect(panel.target.querySelector('.preview-chat-launcher')).toBeNull();
+    expect(el.querySelector('textarea')).toBe(input);
+    panel.expanded.value = false;
+    await nextTick();
+    expect(el.querySelector('[data-test-chat]')).toBe(chat);
+    expect(document.querySelectorAll('textarea[aria-label="Test prompt"]')).toHaveLength(1);
+    el.querySelector<HTMLButtonElement>('button[aria-label="Send test prompt"]')!.click();
+    await nextTick();
+    expect(onSubmit).toHaveBeenCalledExactlyOnceWith({ text: '请继续修改看板', attachments: [] });
+  });
 
   it('leaves the main conversation outside an expanded side chat', async () => {
     showLocalProject();

@@ -258,7 +258,8 @@ export function createWorkspaceBoot(rawState: ExtendedState, deps: WorkspaceBoot
       const dashboard = typeof window === 'undefined' ? undefined : readDashboardTargetFromLocation(routeLocation());
       if (dashboard !== undefined) showDashboard(rawState, dashboard);
       if (typeof window !== 'undefined') restoreHostedChat(rawState, routeLocation());
-      const permitsSessionSelection = () => rawState.mainView !== 'dashboard' && rawState.mainView !== 'taskCenter' && rawState.mainView !== 'hostedChat';
+      if (typeof window !== 'undefined' && routeLocation().pathname === '/capabilities') rawState.mainView = 'capabilities';
+      const permitsSessionSelection = () => !['dashboard', 'taskCenter', 'capabilities', 'hostedChat'].includes(rawState.mainView);
       const mostRecent = sessionsStore().sessions[0];
       const persisted = workspacesStore().storedActiveWorkspaceId;
       const persistedStillExists =

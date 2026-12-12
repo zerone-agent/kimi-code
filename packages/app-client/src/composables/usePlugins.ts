@@ -906,10 +906,13 @@ export function usePlugins(options: { locale?: MaybeRefOrGetter<string> } = {}) 
       if (row.catalogEntry === undefined) return 'failed';
       return installEntry(row.catalogEntry, options);
     },
-    installSource: async (source: string) => {
+    installSource: async (source: string): Promise<AppPluginSummary | undefined> => {
+      let installed: AppPluginSummary | undefined;
       await run(CUSTOM_INSTALL_ROW_ID, 'install', async () => {
-        applyInstalledLocally(await getClientApi().installPlugin(source));
+        installed = await getClientApi().installPlugin(source);
+        applyInstalledLocally(installed);
       });
+      return installed;
     },
     setupCapability,
     remove: async (id: string) => {

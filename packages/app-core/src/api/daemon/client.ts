@@ -1,5 +1,6 @@
 import { sha256 } from '@noble/hashes/sha2.js';
 import { bytesToHex } from '@noble/hashes/utils.js';
+import { createDashboardApi } from '../dashboard';
 import { buildRestUrl, buildWsUrl } from '../config';
 import { noopTracer } from '../../contracts';
 import { logWarn } from '../../lib/log';
@@ -11,6 +12,8 @@ import type {
   AppCatalogProvider,
   AppConfig,
   AppUiPreferences,
+  MeetingServiceMeeting,
+  MeetingServiceResult,
   EditableTextFile,
   AppHost,
   AppHostConnectFailure,
@@ -496,6 +499,10 @@ export class DaemonKimiWebApi implements KimiWebApi {
 
   dispose(): void {
     this.http.dispose();
+  }
+
+  getDashboardApi() {
+    return createDashboardApi(this.http);
   }
 
   async getHealth(): Promise<{ status: 'ok'; uptimeSec: number }> {
@@ -2210,6 +2217,15 @@ export class DaemonKimiWebApi implements KimiWebApi {
     return { provider: toAppProvider(data.provider), modelsImported: data.models_imported };
   }
 
+  async connectZeroneRouter(apiKey: string): Promise<ImportCatalogProviderResult> {
+    const data = await this.http.post<WireImportCatalogProviderResult>(
+      '/providers:connect_zerone_router',
+      { api_key: apiKey },
+      { sensitive: true },
+    );
+    return { provider: toAppProvider(data.provider), modelsImported: data.models_imported };
+  }
+
   async importCustomRegistry(
     input: ImportCustomRegistryInput,
   ): Promise<ImportCustomRegistryResult> {
@@ -2558,8 +2574,70 @@ export class DaemonKimiWebApi implements KimiWebApi {
     return this.http.post('/ui-preferences:import', { values, client_id: clientId });
   }
 
-  async uploadFile(input: { file: Blob; name?: string; onProgress?: (loaded: number, total: number) => void; signal?: AbortSignal }): Promise<{ id: string; name: string; mediaType: string; size: number }> {
+  meetingServiceList(query?: { page?: number; pageSize?: number }): Promise<{
+    meetings: MeetingServiceMeeting[];
+    total?: number;
+    totalPages?: number;
+    page?: number;
+    pageSize?: number;
+    nextCursor?: string | null;
+  }> {
+    return this.http.get('/meeting-service/meetings', query);
+  }
+
+  meetingServiceResult(id: string): Promise<MeetingServiceResult> {
+    return this.http.get(`/meeting-service/meetings/${encodeURIComponent(id)}/result`);
+  }
+
+  meetingServiceConnect(baseUrl: string, token: string): Promise<{ connected: boolean; baseUrl: string }> {
+    return this.http.post('/meeting-service/connect', { base_url: baseUrl, token }, { sensitive: true });
+  }
+
+  meetingServiceDisconnect(): Promise<{ disconnected: boolean }> {
+    return this.http.post('/meeting-service/disconnect', {});
+  }
+
+  meetingServiceEditMinutes(id: string, input: { markdown: string; revision: number; sourceHash: string | null }): Promise<{ ok: boolean; revision: number }> {
+    return this.http.put(`/meeting-service/meetings/${encodeURIComponent(id)}/minutes`, {
+      markdown: input.markdown,
+      revision: input.revision,
+      source_hash: input.sourceHash,
+    });
+  }
+
+  meetingServiceReview(id: string, reviewKey: string): Promise<{ ok: boolean }> {
+    return this.http.post(`/meeting-service/meetings/${encodeURIComponent(id)}/review`, { review_key: reviewKey });
+  }
+
+  meetingServiceDelete(id: string): Promise<{ ok: boolean }> {
+    return this.http.delete(`/meeting-service/meetings/${encodeURIComponent(id)}`);
+  }
+
+  meetingServiceRetry(id: string): Promise<{ ok: boolean }> {
+    return this.http.post(`/meeting-service/meetings/${encodeURIComponent(id)}/retry`, {});
+  }
+
+  async meetingServiceDownload(kind: 'audio' | 'minutes', id: string): Promise<Blob> {
+    const data = await this.http.get<{ base64: string; media_type: string }>(
+      `/meeting-service/meetings/${encodeURIComponent(id)}/download/${kind}`,
+    );
+    const binary = atob(data.base64);
+    const bytes = new Uint8Array(binary.length);
+    for (let index = 0; index < binary.length; index++) bytes[index] = binary.charCodeAt(index);
+    return new Blob([bytes], { type: data.media_type });
+  }
+
+  knowledgeStoreRead(kind: 'meetings' | 'library' | 'references'): Promise<unknown> {
+    return this.http.get<{ data: unknown }>(`/knowledge-store/${encodeURIComponent(kind)}`).then((envelope) => envelope.data);
+  }
+
+  knowledgeStoreWrite(kind: 'meetings' | 'library' | 'references', value: unknown): Promise<{ ok: boolean }> {
+    return this.http.put(`/knowledge-store/${encodeURIComponent(kind)}`, { value });
+  }
+
+  async uploadFile(input: Parameters<KimiWebApi['uploadFile']>[0]): Promise<{ id: string; name: string; mediaType: string; size: number }> {
     const formData = new FormData();
+    if (input.expiresInSec !== undefined) formData.append('expires_in_sec', String(input.expiresInSec));
     formData.append('file', input.file, input.name ?? (input.file instanceof File ? input.file.name : 'upload'));
     if (input.name !== undefined) {
       formData.append('name', input.name);

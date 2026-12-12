@@ -61,7 +61,7 @@ export interface QueuedPrompt extends PromptEnvelope {
 
 export type ManagedMembership = 'member' | 'free' | null;
 
-export type MainView = 'chat' | 'hostedChat' | 'sessionAdmin' | 'dashboard' | 'taskCenter';
+export type MainView = 'chat' | 'hostedChat' | 'sessionAdmin' | 'dashboard' | 'taskCenter' | 'capabilities' | 'meetings' | 'library';
 export type SidebarArea = 'work' | 'chat';
 
 export interface ExtendedState extends KimiClientState {
