@@ -3,6 +3,7 @@ import { createApp, h, nextTick, reactive, ref, type App } from 'vue';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createKimiI18n } from '@moonshot-ai/app-i18n';
 import type { PluginViewModel } from '@moonshot-ai/app-client/composables';
+import type { AppPluginSkillInfo } from '@moonshot-ai/app-core/api';
 import { strToU8, zipSync } from 'fflate';
 
 const fakes = vi.hoisted(() => ({
@@ -56,7 +57,7 @@ const state = reactive({
 });
 const authorizationStates = reactive<Record<string, { status: string }>>({});
 const loadPluginCapabilities = vi.fn(async () => ({
-  skills: [],
+  skills: [] as AppPluginSkillInfo[],
   mcpServers: [{ runtimeName: 'market-server', enabled: true }],
 }));
 const installSource = vi.fn();
@@ -355,10 +356,20 @@ describe('证券办公入口', () => {
   });
 
   it('已接入的 Kimi 和 Zerone 技能出现在全部和我的技能', async () => {
+    const prompt = vi.fn();
+    const installedPlugin = { id: 'zerone-market-demo', displayName: 'market-demo', enabled: true, state: 'ok', skillCount: 1 };
+    installSource.mockImplementation(async () => {
+      rows.value = [{ id: installedPlugin.id, displayName: installedPlugin.displayName, installedPlugin }] as PluginViewModel[];
+      return installedPlugin;
+    });
+    loadPluginCapabilities.mockResolvedValue({
+      skills: [{ name: 'market-demo' }],
+      mcpServers: [],
+    });
     fetchCatalog.mockResolvedValueOnce(Response.json({
       data: [{ id: 0, name: 'market-demo', description: '第三方市场介绍', category: '社区研究' }],
     }));
-    await mount(Capabilities);
+    await mount(Capabilities, { onPrompt: prompt });
     button('技能').click();
     await vi.waitFor(() => expect(host.textContent).toContain('第三方市场介绍'));
     expect(host.textContent).toContain('价值投资评分');
@@ -379,7 +390,15 @@ describe('证券办公入口', () => {
     const links = [...document.querySelectorAll('[role="dialog"] a')].map((link) => link.getAttribute('href'));
     expect(links).toContain('https://skills.zerone.run/zh/skill/market-demo');
     expect(links).toContain('https://skills-api.zerone.run/api/skills/market-demo/install?framework=codex&lang=zh');
-    expect(button('上传并安装技能').disabled).toBe(false);
+    expect(button('安装技能').disabled).toBe(false);
+    button('安装技能').click();
+    await vi.waitFor(() => expect(installSource).toHaveBeenCalledWith('zerone:market-demo'));
+    await vi.waitFor(() => expect(button('使用技能').disabled).toBe(false));
+    button('使用技能').click();
+    await vi.waitFor(() => expect(prompt).toHaveBeenCalledWith(
+      expect.objectContaining({ nativeSkill: 'zerone-market-demo:market-demo' }),
+      '请使用 market-demo 技能。',
+    ));
   });
 
   it('安装 Kimi 工作台技能后可以在对话中使用对应的完整任务', async () => {
