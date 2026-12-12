@@ -261,12 +261,13 @@ export const kimiFinancePlugins = ([
   ['19f89ab5-4592-8191-8000-000056c7bd26', '新华财经资讯', '公告资讯', '新', '浏览财经新闻、市场动态与经济分析。', '新华财经'],
   ['19eaf954-fa42-8439-8000-000058d6536e', '天眼查', '企业信息', '查', '核查企业登记、关联关系和风险信息。', ''],
 ] as const).map(([pluginId, title, category, symbol, description, datasource]) => ({
-  key: `kimi:${pluginId}`,
+  id: `kimi-${pluginId}`,
   title,
   category,
   symbol,
   description,
   datasource,
+  marketplaceId: pluginId,
   href: `${kimiPluginStore}?pluginId=${pluginId}`,
 }));
 

@@ -6,6 +6,7 @@ const entry = z.object({
   name: z.string().regex(/^[a-z0-9][a-z0-9_-]*$/i),
   description: z.string(),
   category: z.string(),
+  frameworks: z.array(z.string()).nullish(),
   updated_at: z.string().optional(),
 });
 const catalog = z.object({ data: z.array(entry) });
@@ -18,7 +19,10 @@ export function zeroneSite(language: ZeroneLanguage, name?: string): string {
 }
 
 async function read(path: string, language: ZeroneLanguage, signal: AbortSignal): Promise<Response> {
-  const response = await fetch(`${api}/${path}?lang=${language}`, {
+  const url = new URL(`${api}/${path}`);
+  url.searchParams.set('lang', language);
+  if (path === 'skills') url.searchParams.set('framework', 'insightflow');
+  const response = await fetch(url.href, {
     credentials: 'omit',
     signal: AbortSignal.any([signal, AbortSignal.timeout(10_000)]),
   });
@@ -28,14 +32,14 @@ async function read(path: string, language: ZeroneLanguage, signal: AbortSignal)
 
 export async function listZeroneSkills(language: ZeroneLanguage, signal: AbortSignal): Promise<ZeroneSkill[]> {
   const response = await read('skills', language, signal);
-  return catalog.parse(await response.json()).data;
+  return catalog.parse(await response.json()).data.filter((skill) => skill.frameworks?.includes('insightflow'));
 }
 
 export async function readZeroneSkill(name: string, language: ZeroneLanguage, signal: AbortSignal): Promise<string> {
   const response = await read(`skills/${encodeURIComponent(name)}/readme`, language, signal);
   const markdown = await response.text();
   return markdown.replace(
-    /\]\((?:\.\.\/)+(claudecode|claude|codex|cursor|kiro|opencode|openclaw|qoder|zerone)\/[a-z0-9_-]+\/INSTALL(?:-(zh|en))?\.md\)/gi,
+    /\]\((?:\.\.\/)+(claudecode|claude|codex|cursor|insightflow|kiro|opencode|openclaw|qoder|zerone)\/[a-z0-9_-]+\/INSTALL(?:-(zh|en))?\.md\)/gi,
     (_link, folder: string, locale: string | undefined) => {
       const framework = folder.toLowerCase() === 'claudecode' ? 'claude' : folder.toLowerCase();
       return `](${api}/skills/${encodeURIComponent(name)}/install?framework=${framework}&lang=${locale?.toLowerCase() ?? language})`;

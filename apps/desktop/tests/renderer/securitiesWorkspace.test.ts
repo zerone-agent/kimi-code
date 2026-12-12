@@ -242,6 +242,45 @@ describe('证券办公入口', () => {
     );
   });
 
+  it('仅在全部分类展示精选，具体分类保留普通技能卡片', async () => {
+    await mount(Capabilities);
+    button('技能').click();
+    await nextTick();
+    const filters = host.querySelector('[aria-label="证券技能分类"]')!;
+    expect(host.querySelector('.skill-featured')?.textContent).toContain('晨会简报');
+    button('晨会简报', filters).click();
+    await nextTick();
+    expect(host.querySelector('.skill-featured')).toBeNull();
+    expect(host.querySelector('.skill-catalog')?.textContent).toContain('晨会简报');
+    button('全部分类', filters).click();
+    await nextTick();
+    expect(host.querySelector('.skill-featured')?.textContent).toContain('晨会简报');
+  });
+
+  it('证券分类只列出当前范围和搜索中有技能的分类，失效的选择回到全部分类', async () => {
+    await mount(Capabilities, {});
+    button('技能').click();
+    await nextTick();
+    const filters = host.querySelector('[aria-label="证券技能分类"]')!;
+    button('公司研究', filters).click();
+    await nextTick();
+    expect(filters.textContent).toContain('客户服务');
+    button('机构').click();
+    await nextTick();
+    expect(filters.textContent).not.toContain('公司研究');
+    expect(button('全部分类', filters).getAttribute('aria-pressed')).toBe('true');
+    expect(host.querySelector('.skill-catalog')?.textContent).toContain('客户账户解释');
+
+    button('行业研究', filters).click();
+    const search = host.querySelector<HTMLInputElement>('[aria-label="搜索技能"]')!;
+    search.value = '客户账户解释';
+    search.dispatchEvent(new Event('input', { bubbles: true }));
+    await nextTick();
+    expect([...filters.querySelectorAll('button')].map(item => item.textContent?.trim())).toEqual(['全部分类', '客户服务']);
+    expect(button('全部分类', filters).getAttribute('aria-pressed')).toBe('true');
+    expect(host.querySelector('.skill-catalog')?.textContent).toContain('客户账户解释');
+  });
+
   it('搜索、安装技能并从详情在对话中启动同一任务', async () => {
     const prompt = vi.fn();
     await mount(Capabilities, { onPrompt: prompt });
@@ -397,6 +436,7 @@ describe('证券办公入口', () => {
     await mount(Capabilities, { onPlugin: plugin });
     const card = host.querySelector('.plugin-catalog-card')!;
     const installButton = button('安装', card);
+    expect(host.querySelector('.plugin-catalog-card [role="switch"]')).toBeNull();
     expect(installButton.disabled).toBe(false);
     installButton.click();
     await vi.waitFor(() => expect(installRow).toHaveBeenCalledWith(installedRow));
@@ -409,6 +449,7 @@ describe('证券办公入口', () => {
     } as PluginViewModel];
     await nextTick();
     const installedCard = host.querySelector('.plugin-catalog-card')!;
+    expect(installedCard.querySelector('.plugin-card-actions .btn')).toBeNull();
     const pluginSwitch = installedCard.querySelector<HTMLButtonElement>('[role="switch"]')!;
     expect(pluginSwitch.disabled).toBe(false);
     expect(pluginSwitch.getAttribute('aria-checked')).toBe('false');
@@ -443,12 +484,31 @@ describe('证券办公入口', () => {
     await mount(Capabilities);
     const finance = host.querySelector('[aria-labelledby="securities-kimi-finance-plugins"]')!;
     expect(finance.querySelectorAll('.plugin-catalog-card')).toHaveLength(6);
+    for (const card of finance.querySelectorAll('.plugin-catalog-card')) {
+      const install = card.querySelector<HTMLAnchorElement>('.plugin-card-actions a.btn')!;
+      expect(install.textContent).toBe('安装');
+      expect(install.target).toBe('_blank');
+      expect(install.href).toMatch(/^https:\/\/www\.kimi\.com\/plugins\?pluginId=/);
+      expect(install.href).toBe(card.querySelector<HTMLAnchorElement>('a.link-button')!.href);
+      expect(card.querySelector('button.btn')).toBeNull();
+    }
     button('公告资讯').click();
     await nextTick();
     expect(finance.querySelectorAll('.plugin-catalog-card')).toHaveLength(1);
-    const link = finance.querySelector('a')!;
+    const link = finance.querySelector('a.link-button')!;
     expect(link.getAttribute('aria-label')).toBe('在 Kimi 市场查看新华财经资讯');
     expect(link.getAttribute('href')).toBe('https://www.kimi.com/plugins?pluginId=19f89ab5-4592-8191-8000-000056c7bd26');
+  });
+
+  it('本地已安装的金融服务只显示一张带开关的卡片', async () => {
+    const id = 'kimi-19f13845-ed02-8982-8000-00006e26b02c';
+    const installedPlugin = { id, displayName: 'Wind 万得', enabled: true, state: 'ok' };
+    rows.value = [{ id, displayName: installedPlugin.displayName, installedPlugin }] as PluginViewModel[];
+    await mount(Capabilities);
+    const cards = [...host.querySelectorAll('.plugin-catalog-card')].filter(card => card.textContent?.includes('Wind 万得'));
+    expect(cards).toHaveLength(1);
+    expect(cards[0]!.querySelector('.plugin-toggle [role="switch"]')).not.toBeNull();
+    expect(cards[0]!.querySelector('.plugin-card-actions .btn')).toBeNull();
   });
 
   it('把插件的输入要求和连接检查带入对话', async () => {
@@ -482,7 +542,7 @@ describe('证券办公入口', () => {
     });
     loadPluginCapabilities.mockResolvedValue({ skills: [{ name: 'baoyu-first' }, { name: 'baoyu-second' }], mcpServers: [] });
     fetchCatalog.mockResolvedValueOnce(Response.json({
-      data: [{ name: 'baoyu-skills', description: '社区技能合集', category: '效率工具' }],
+      data: [{ name: 'baoyu-skills', description: '社区技能合集', category: '效率工具', frameworks: ['insightflow'] }],
     }));
     await mount(Capabilities, { onPrompt: prompt });
     button('技能').click();
@@ -500,7 +560,7 @@ describe('证券办公入口', () => {
     expect(prompt).toHaveBeenCalledWith(expect.objectContaining({ nativeSkill: 'zerone-baoyu-skills:baoyu-second' }), '请使用 baoyu-second 技能。');
   });
 
-  it('已接入的 Kimi 和 Zerone 技能出现在全部和我的技能', async () => {
+  it('仅展示支持 insightflow 的 Zerone 技能，并归入机构而非我的', async () => {
     const prompt = vi.fn();
     const installedPlugin = { id: 'zerone-market-demo', displayName: 'market-demo', enabled: true, state: 'ok', skillCount: 1 };
     installSource.mockImplementation(async () => {
@@ -512,7 +572,11 @@ describe('证券办公入口', () => {
       mcpServers: [],
     });
     fetchCatalog.mockResolvedValueOnce(Response.json({
-      data: [{ id: 0, name: 'market-demo', description: '第三方市场介绍', category: '社区研究' }],
+      data: [
+        { id: 0, name: 'market-demo', description: '第三方市场介绍', category: '社区研究', frameworks: ['codex', 'insightflow'] },
+        { name: 'other-demo', description: '其他框架', category: '社区研究', frameworks: ['codex'] },
+        { name: 'unknown-demo', description: '未指定框架', category: '社区研究' },
+      ],
     }));
     await mount(Capabilities, { onPrompt: prompt });
     button('技能').click();
@@ -520,10 +584,11 @@ describe('证券办公入口', () => {
     expect(host.textContent).toContain('价值投资评分');
     expect(host.textContent).toContain('客户账户解释');
     const allSkills = host.querySelector('.skill-catalog')!;
+    expect(allSkills.textContent).not.toMatch(/other-demo|unknown-demo/);
     expect(allSkills.querySelectorAll('.skill-meta-date')).toHaveLength(allSkills.querySelectorAll('.skill-card').length);
     expect(allSkills.querySelector('[aria-label="查看market-demo详情"] .skill-meta-date')?.textContent).toContain('同步');
     expect(fetchCatalog).toHaveBeenCalledWith(
-      'https://skills-api.zerone.run/api/skills?lang=zh',
+      'https://skills-api.zerone.run/api/skills?lang=zh&framework=insightflow',
       expect.objectContaining({ credentials: 'omit' }),
     );
     button('我的').click();
@@ -531,12 +596,16 @@ describe('证券办公入口', () => {
     expect(host.querySelector('.skill-featured h2')?.textContent).toBe('精选');
     const mySkills = host.querySelector('.skill-catalog')!;
     expect(mySkills.textContent).toContain('价值投资评分');
-    expect(mySkills.textContent).toContain('第三方市场介绍');
+    expect(mySkills.textContent).not.toContain('第三方市场介绍');
     expect(mySkills.querySelectorAll('.skill-meta-date')).toHaveLength(mySkills.querySelectorAll('.skill-card').length);
     expect(mySkills.textContent).toContain('12-12 更新');
-    expect(mySkills.textContent).toContain('同步');
     expect(mySkills.textContent).not.toContain('客户账户解释');
-    const card = mySkills.querySelector<HTMLButtonElement>('[aria-label="查看market-demo详情"]')!;
+    button('机构').click();
+    await nextTick();
+    const orgSkills = host.querySelector('.skill-catalog')!;
+    expect(orgSkills.textContent).toContain('第三方市场介绍');
+    expect(orgSkills.textContent).toContain('同步');
+    const card = orgSkills.querySelector<HTMLButtonElement>('[aria-label="查看market-demo详情"]')!;
     card.click();
     await vi.waitFor(() => expect(document.body.textContent).toContain('社区技能使用说明'));
     const links = [...document.querySelectorAll('[role="dialog"] a')].map((link) => link.getAttribute('href'));
@@ -546,6 +615,7 @@ describe('证券办公入口', () => {
     button('安装技能').click();
     await vi.waitFor(() => expect(installSource).toHaveBeenCalledWith('zerone:market-demo'));
     await vi.waitFor(() => expect(button('使用技能').disabled).toBe(false));
+    expect(button('机构').getAttribute('aria-pressed')).toBe('true');
     button('使用技能').click();
     await vi.waitFor(() => expect(prompt).toHaveBeenCalledWith(
       expect.objectContaining({ nativeSkill: 'zerone-market-demo:market-demo' }),

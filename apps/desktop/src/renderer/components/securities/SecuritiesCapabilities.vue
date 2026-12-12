@@ -117,15 +117,18 @@ const pluginCards = computed(() => rows.value.map((row) => {
   const metadata = securitiesPlugins.find((plugin) =>
     plugin.match.some((id) => id === row.id || id === row.installedPlugin?.id || id === row.catalogEntry?.id),
   );
-  const openPlugin = openFinancePlugins.find((plugin) => plugin.id === row.installedPlugin?.id);
+  const financePlugin = kimiFinancePlugins.find((plugin) =>
+    plugin.id === row.installedPlugin?.id || plugin.marketplaceId === row.id || plugin.id === row.id,
+  ) ?? openFinancePlugins.find((plugin) => plugin.id === row.installedPlugin?.id);
   return {
     row,
+    financePlugin,
     key: row.catalogEntry || !row.installedPlugin ? `catalog:${row.id}` : `installed:${row.installedPlugin.id}`,
     status: pluginStatus(row),
     title: row.displayName,
-    category: metadata?.category ?? openPlugin?.category ?? '通用工具',
-    icon: metadata?.id ?? openPlugin?.id ?? row.catalogEntry?.id ?? row.installedPlugin?.id ?? row.id,
-    description: metadata?.description ?? openPlugin?.description ?? row.shortDescription,
+    category: metadata?.category ?? financePlugin?.category ?? '通用工具',
+    icon: metadata?.id ?? financePlugin?.id ?? row.catalogEntry?.id ?? row.installedPlugin?.id ?? row.id,
+    description: metadata?.description ?? financePlugin?.description ?? row.shortDescription,
     detail: metadata?.detail ?? row.longDescription,
     input: metadata?.input ?? '任务目标、资料范围与插件所需参数',
   };
@@ -218,7 +221,7 @@ const marketSkills = computed<SecuritiesSkill[]>(() => zeroneEntries.value.map((
   title: entry.name,
   category: entry.category,
   symbol: entry.name.slice(0, 1).toUpperCase(),
-  source: 'public',
+  source: 'org',
   publisher: 'Zerone',
   description: entry.description,
   date: entry.updated_at && !entry.updated_at.startsWith('0001-') ? entry.updated_at.slice(0, 10) : '',
@@ -227,33 +230,46 @@ const marketSkills = computed<SecuritiesSkill[]>(() => zeroneEntries.value.map((
   prompt: '',
 })));
 
-const categories = computed(() =>
-  tab.value === 'skills'
-    ? [...new Set([...securitiesCategories, ...marketSkills.value.map((skill) => skill.category)])]
-    : [...new Set([...pluginCards.value, ...openFinancePlugins, ...kimiFinancePlugins].map((item) => item.category))],
-);
-const importedSkills = computed(() => [...kimiFinanceSkills, ...marketSkills.value]);
 const scopedSkills = computed(() => {
-  if (scope.value === 'org') return skills.value.filter((skill) => skill.source === 'org');
+  if (scope.value === 'org') return [...skills.value.filter((skill) => skill.source === 'org'), ...marketSkills.value];
   const local = scope.value === 'mine' ? skills.value.filter((skill) => installed.value.includes(skill.id)) : skills.value;
   const openSkills = scope.value === 'mine' ? openFinanceSkills.filter((skill) => nativeSkillRow(skill)) : openFinanceSkills;
   return [
     ...local,
     ...openSkills,
-    ...importedSkills.value.filter((skill) => !local.some((item) => item.id === skill.id)),
+    ...(scope.value === 'all' ? marketSkills.value : []),
+    ...kimiFinanceSkills.filter((skill) => !local.some((item) => item.id === skill.id)),
   ];
 });
+const matchingSkills = computed(() => {
+  const keyword = query.value.trim().toLocaleLowerCase();
+  if (!keyword) return scopedSkills.value;
+  return scopedSkills.value.filter((skill) =>
+    [skill.title, skill.description, skill.publisher, skill.category]
+      .join(' ')
+      .toLocaleLowerCase()
+      .includes(keyword),
+  );
+});
+const categories = computed(() => {
+  if (tab.value === 'plugins') {
+    return [...new Set([...pluginCards.value, ...openFinancePlugins, ...kimiFinancePlugins].map((item) => item.category))];
+  }
+  const available = new Set(matchingSkills.value.map((skill) => skill.category));
+  return [...new Set([...securitiesCategories, ...available])].filter((item) => available.has(item));
+});
+watch(categories, (items) => {
+  if (tab.value === 'skills' && category.value !== 'all' && !items.includes(category.value)) {
+    category.value = 'all';
+  }
+});
 const visibleSkills = computed(() =>
-  scopedSkills.value.filter(
-    (skill) =>
-      (category.value === 'all' || skill.category === category.value) &&
-      [skill.title, skill.description, skill.publisher, skill.category]
-        .join(' ')
-        .toLocaleLowerCase()
-        .includes(query.value.trim().toLocaleLowerCase()),
-  ),
+  category.value === 'all'
+    ? matchingSkills.value
+    : matchingSkills.value.filter((skill) => skill.category === category.value),
 );
 const featured = computed(() => {
+  if (category.value !== 'all') return [];
   if (scope.value !== 'mine') return visibleSkills.value.filter(skill => skill.featured);
   return visibleSkills.value
     .filter(skill => skill.source !== 'mine')
@@ -284,7 +300,9 @@ const pluginSections = computed(() => [
   {
     id: 'securities-kimi-finance-plugins',
     title: 'Kimi 金融插件',
-    items: kimiFinancePlugins.filter(matchesPluginFilters),
+    items: kimiFinancePlugins.filter((plugin) =>
+      !pluginCards.value.some((card) => card.financePlugin === plugin) && matchesPluginFilters(plugin),
+    ).map((plugin) => ({ ...plugin, key: plugin.id })),
   },
 ].filter((section) => section.items.length > 0));
 const scopeLabel = computed(
@@ -426,7 +444,7 @@ async function installSkillWithFeedback(skill: SecuritiesSkill, action: () => Pr
   try {
     await action();
     if (selectedSkill.value?.id === skill.id && tab.value === 'skills') {
-      scope.value = 'mine';
+      scope.value = skill.zeroneName ? 'org' : 'mine';
       query.value = '';
       category.value = 'all';
     }
@@ -799,28 +817,25 @@ function saveUpload(): void {
                     <template v-if="'row' in plugin">
                       <span class="plugin-connection" :class="{ 'status-success': plugin.row.installedPlugin || plugin.status.startsWith('已') }">{{ plugin.row.installedPlugin ? '已安装' : plugin.status }}</span>
                       <div class="plugin-card-actions">
-                        <button class="btn" type="button" :disabled="!pluginRowShowsInstall(plugin.row) || pluginInstallBusy(plugin.row) || plugin.row.capabilityUnavailable || plugin.row.cloudOnly || plugin.row.capability?.supported === false" @click="installPluginCard(plugin.row)">{{ pluginInstallBusy(plugin.row) ? '正在安装…' : plugin.row.installedPlugin ? plugin.row.updateAvailable ? '更新' : '已安装' : '安装' }}</button>
-                        <Switch :model-value="plugin.row.installedPlugin?.enabled ?? false" :disabled="!plugin.row.installedPlugin || pluginToggleBusy(plugin.row) || plugin.row.installedPlugin.managed" :label="`启用${plugin.title}`" @update:model-value="plugin.row.installedPlugin && setEnabled(plugin.row.installedPlugin.id, $event)" />
+                        <button v-if="!plugin.row.installedPlugin || plugin.row.updateAvailable" class="btn" type="button" :disabled="!pluginRowShowsInstall(plugin.row) || pluginInstallBusy(plugin.row) || plugin.row.capabilityUnavailable || plugin.row.cloudOnly || plugin.row.capability?.supported === false" @click="installPluginCard(plugin.row)">{{ pluginInstallBusy(plugin.row) ? '正在安装…' : plugin.row.installedPlugin ? '更新' : '安装' }}</button>
+                        <span v-if="plugin.row.installedPlugin" class="plugin-toggle"><Switch :model-value="plugin.row.installedPlugin.enabled" :disabled="pluginToggleBusy(plugin.row) || plugin.row.installedPlugin.managed" :label="`启用${plugin.title}`" @update:model-value="plugin.row.installedPlugin && setEnabled(plugin.row.installedPlugin.id, $event)" /></span>
                         <button class="link-button" type="button" @click="selectedPluginKey = plugin.key">查看详情 ↗</button>
                       </div>
                     </template>
-                    <template v-else-if="'href' in plugin">
-                      <div class="plugin-card-actions">
-                        <a class="link-button" :href="plugin.href" :aria-label="`在 Kimi 市场查看${plugin.title}`" target="_blank" rel="noopener noreferrer">安装 ↗</a>
-                        <Switch :model-value="false" :disabled="true" :label="`启用${plugin.title}`" />
-                      </div>
+                    <template v-else>
                       <button
-                        v-if="plugin.datasource && datasourcePlugin"
+                        v-if="'href' in plugin && plugin.datasource && datasourcePlugin"
                         class="link-button"
                         type="button"
                         @click="useDatasource(plugin.datasource)"
                       >{{ datasourcePlugin.row.installedPlugin?.enabled ? '用 Datasource 查询 ↗' : '配置 Datasource ↗' }}</button>
+                      <div class="plugin-card-actions">
+                        <a v-if="'href' in plugin" class="btn" :href="plugin.href" :aria-label="`在 Kimi 市场安装${plugin.title}`" target="_blank" rel="noopener noreferrer">安装</a>
+                        <button v-else class="btn" type="button" :aria-label="`安装${plugin.title}`" @click="openPluginImport(plugin)">安装</button>
+                        <a v-if="'href' in plugin" class="link-button" :href="plugin.href" :aria-label="`在 Kimi 市场查看${plugin.title}`" target="_blank" rel="noopener noreferrer">查看详情 ↗</a>
+                        <a v-else class="link-button" :href="plugin.repository" target="_blank" rel="noopener noreferrer">查看详情 ↗</a>
+                      </div>
                     </template>
-                    <div v-else class="plugin-card-actions">
-                      <button class="btn" type="button" :aria-label="`安装${plugin.title}`" @click="openPluginImport(plugin)">安装</button>
-                      <Switch :model-value="false" :disabled="true" :label="`启用${plugin.title}`" />
-                      <a class="link-button" :href="plugin.repository" target="_blank" rel="noopener noreferrer">查看详情 ↗</a>
-                    </div>
                   </div>
                 </div>
               </article>
@@ -856,8 +871,8 @@ function saveUpload(): void {
           </p>
         </template>
         <template v-else>
-          <p v-if="scope !== 'org' && zeroneStatus === 'loading'" class="notice" role="status">正在读取 Zerone 技能…</p>
-          <p v-if="scope !== 'org' && zeroneStatus === 'error'" class="error" role="alert">
+          <p v-if="scope !== 'mine' && zeroneStatus === 'loading'" class="notice" role="status">正在读取 Zerone 技能…</p>
+          <p v-if="scope !== 'mine' && zeroneStatus === 'error'" class="error" role="alert">
             Zerone 技能暂时无法读取。
             <button class="link-button" type="button" @click="zeroneRetry++">重试</button>
           </p>
@@ -875,8 +890,7 @@ function saveUpload(): void {
                 description: scopeDescription,
                 items: visibleSkills,
               },
-            ]"
-            v-show="section.id !== 'featured' || section.items.length"
+            ].filter(item => item.id !== 'featured' || item.items.length)"
             :key="section.id"
             :class="
               section.id === 'featured' ? 'skill-featured' : 'skill-catalog'
@@ -966,7 +980,7 @@ function saveUpload(): void {
             </button>
           </div>
           <p class="skills-page-note">
-            预置工作方法 · 安装后可从「我的」打开对话使用 ·
+            Zerone 技能可从「机构」打开对话使用 ·
             <a class="link-button" :href="zeroneSite(zeroneLanguage)" target="_blank" rel="noopener noreferrer">Zerone 技能社区 ↗</a>
           </p>
         </template>
