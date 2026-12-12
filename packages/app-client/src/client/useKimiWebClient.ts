@@ -3673,6 +3673,9 @@ export function useKimiWebClient() {
     taskSourceForSession: sessionSelection.taskSourceForSession,
     openTaskCenter: sessionRoute.openTaskCenter,
     openDashboard: sessionRoute.openDashboard,
+    openMeetings: sessionRoute.openMeetings,
+    openLibrary: sessionRoute.openLibrary,
+    openCapabilities: sessionRoute.openCapabilities,
     mainView: computed(() => rawState.mainView),
     pendingBySession,
     unreadBySession,
@@ -4021,6 +4024,7 @@ export function useKimiWebClient() {
     refreshOAuthProviderModels: modelProvider.refreshOAuthProviderModels,
     loadCatalogProviders: modelProvider.loadCatalogProviders,
     importCatalogProvider: modelProvider.importCatalogProvider,
+    connectZeroneRouter: modelProvider.connectZeroneRouter,
     importCustomRegistry: modelProvider.importCustomRegistry,
 
     modelsReady,

@@ -166,6 +166,7 @@ const ROUTES = {
   listCatalogProviders: 'local',
   getCatalogProvider: 'local',
   importCatalogProvider: 'local',
+  connectZeroneRouter: 'local',
   importCustomRegistry: 'local',
   uploadFile: 'custom',
   getFileUrl: 'file',
@@ -199,6 +200,17 @@ const ROUTES = {
   getUiPreferences: 'local',
   patchUiPreferences: 'local',
   importUiPreferences: 'local',
+  meetingServiceList: 'local',
+  meetingServiceResult: 'local',
+  meetingServiceConnect: 'local',
+  meetingServiceDisconnect: 'local',
+  meetingServiceEditMinutes: 'local',
+  meetingServiceReview: 'local',
+  meetingServiceDelete: 'local',
+  meetingServiceRetry: 'local',
+  meetingServiceDownload: 'local',
+  knowledgeStoreRead: 'local',
+  knowledgeStoreWrite: 'local',
 } as const satisfies Record<keyof KimiWebApi, Route>;
 
 const IMMEDIATE_CUSTOM: ReadonlySet<string> = new Set([

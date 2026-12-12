@@ -209,6 +209,7 @@ describe('server-v2 /api/v1 provider write endpoints', () => {
       base_url: 'https://api.openai.example/v1',
       default_model: 'my-openai/gpt-4.1',
       has_api_key: true,
+      is_zerone_router: false,
       status: 'connected',
       models: ['my-openai/gpt-4.1', 'my-openai/gpt-4o-mini'],
     });
@@ -273,6 +274,7 @@ describe('server-v2 /api/v1 provider write endpoints', () => {
       type: 'vertexai',
       default_model: 'vertex/gemini-2.5-pro',
       has_api_key: false,
+      is_zerone_router: false,
       status: 'unconfigured',
       models: ['vertex/gemini-2.5-pro'],
     });
@@ -522,6 +524,7 @@ describe('server-v2 /api/v1 provider write endpoints', () => {
       base_url: 'https://api.openai.example/v1',
       default_model: 'openai/gpt-4.1',
       has_api_key: true,
+      is_zerone_router: false,
       status: 'connected',
       models: ['openai/gpt-4.1', 'openai/gpt-4o-mini'],
     });

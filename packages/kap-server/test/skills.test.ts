@@ -290,6 +290,40 @@ describe('server-v2 /api/v1 skills', () => {
   });
 
   describe('POST /api/v1/sessions/{sid}/skills/{name}:activate', () => {
+    it('activates a skill from a plugin uploaded through the desktop catalog', async () => {
+      const form = new FormData();
+      form.append('file', new Blob([JSON.stringify({
+        name: 'demo-finance',
+        skill: {
+          name: 'market-review',
+          markdown: '---\nname: market-review\ndescription: Review market data\n---\n\nReview the data for $ARGUMENTS and cite each observation.',
+          license: 'Example license',
+        },
+      })], { type: 'application/json' }), 'kimi.plugin.json');
+      const upload = await fetch(`${base}/api/v1/files`, {
+        method: 'POST',
+        headers: authHeaders(server as RunningServer),
+        body: form,
+      });
+      const uploaded = await upload.json() as Envelope<{ id: string }>;
+      expect(uploaded.code).toBe(0);
+      const installed = await postJson('/api/v1/plugins', { source: `upload:${uploaded.data.id}` });
+      expect(installed.body).toMatchObject({ code: 0, data: { id: 'demo-finance', skill_count: 1 } });
+      const id = await createSession();
+      try {
+        await createMainAgent(id);
+        const listed = await getJson<{ skills: SkillWire[] }>(`/api/v1/sessions/${id}/skills`);
+        expect(listed.body.data.skills.some((skill) => skill.name === 'demo-finance:market-review')).toBe(true);
+        const result = await postJson(`/api/v1/sessions/${id}/skills/demo-finance%3Amarket-review:activate`, { args: 'example market' });
+        expect(result.body.code).toBe(0);
+        const content = readMainMessages(id).flatMap((message) => message.content.map((part) => part.text ?? ''));
+        expect(content.join('\n')).toContain('Review the data for example market and cite each observation.');
+      } finally {
+        await closeSessionById(server!.core.accessor, id);
+        await postJson('/api/v1/plugins/demo-finance:remove');
+      }
+    });
+
     it('activates a builtin skill and returns the wire envelope', async () => {
       const id = await createSession();
       await createMainAgent(id);

@@ -6,6 +6,7 @@ import {
   apiKeyEnvMissingMessage,
   declaredProviderCredential,
 } from '@moonshot-ai/kimi-code-oauth/provider-credential';
+import { isZeroneRouterProvider } from '@moonshot-ai/kimi-code-oauth/zerone-router';
 
 import { Disposable, type IDisposable } from '#/_base/di/lifecycle';
 import {
@@ -635,6 +636,8 @@ export class ProviderCatalogService extends Disposable implements IProviderCatal
       providerType,
       providerName,
       providerOptions,
+      isZeroneRouter: providerConfig !== undefined && auth.oauth === undefined &&
+        isZeroneRouterProvider(providerName, { ...providerConfig, baseUrl: resolvedBaseUrl }),
     };
   }
 

@@ -1,8 +1,15 @@
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { buffer } from 'node:stream/consumers';
 import {
   computeUpdateStatus,
+  Error2,
   ErrorCodes as DomainErrorCodes,
   IBootstrapService,
   ICapabilityService,
+  IFileService,
+  IMcpManagementService,
   IPluginMarketplaceService,
   IPluginService,
   ManagedPolicyErrors,
@@ -20,10 +27,11 @@ import {
   type PluginSummary,
   type Scope,
 } from '@moonshot-ai/agent-core-v2';
+import { McpServerConfigSchema } from '@moonshot-ai/agent-core-v2/mcpCore/config-schema';
 import { z } from 'zod';
 
 import { errEnvelope, okEnvelope } from '../envelope';
-import { defineRoute } from '../middleware/defineRoute';
+import { defineRoute, type GetRouteHost, type PostRouteHost } from '../middleware/defineRoute';
 import { ErrorCode } from '../protocol/error-codes';
 import {
   installPluginRequestSchema,
@@ -44,25 +52,23 @@ import {
   type PluginSummaryWire,
 } from '../protocol/rest-plugin';
 import { type ActionTable, dispatchAction } from './action-dispatch';
+import { installZeroneSkillPackage } from './zerone-skill-package';
 
-interface PluginsRouteHost {
-  get(
-    path: string,
-    options: { preHandler: unknown[]; schema?: Record<string, unknown> },
-    handler: (
-      req: { id: string; params: unknown },
-      reply: { send(payload: unknown): unknown },
-    ) => Promise<void> | void,
-  ): unknown;
-  post(
-    path: string,
-    options: { preHandler: unknown[]; schema?: Record<string, unknown> },
-    handler: (
-      req: { id: string; body: unknown; params: unknown },
-      reply: { send(payload: unknown): unknown },
-    ) => Promise<void> | void,
-  ): unknown;
-}
+const uploadedManifestSchema = z.strictObject({
+  name: z.string().regex(/^[a-z][a-z0-9_-]{0,49}$/),
+  description: z.string().optional(),
+  interface: z.strictObject({ displayName: z.string().min(1).max(80) }).optional(),
+  mcpServers: z.record(z.string().trim().min(1), McpServerConfigSchema)
+    .refine((servers) => Object.keys(servers).length > 0).optional(),
+  verifyMcp: z.literal(true).optional(),
+  skill: z.strictObject({
+    name: z.string().regex(/^[a-z][a-z0-9-]{0,79}$/),
+    markdown: z.string().trim().min(1).max(100_000),
+    license: z.string().trim().min(1).max(30_000),
+  }).optional(),
+}).refine(({ mcpServers, skill, verifyMcp }) =>
+  (mcpServers !== undefined || skill !== undefined) && (!verifyMcp || mcpServers !== undefined),
+);
 
 const pluginActions: ActionTable<'enable' | 'disable' | 'remove', PluginActionExtra> = {
   enable: { handle: enablePluginAction },
@@ -213,7 +219,7 @@ function toMarketplaceDistributionWire(
 }
 
 export function registerPluginsRoutes(
-  app: PluginsRouteHost,
+  app: GetRouteHost & PostRouteHost,
   core: Scope,
 ): void {
   const marketplaceRoute = defineRoute(
@@ -312,7 +318,7 @@ export function registerPluginsRoutes(
   app.get(
     marketplaceRoute.path,
     marketplaceRoute.options,
-    marketplaceRoute.handler as Parameters<PluginsRouteHost['get']>[2],
+    marketplaceRoute.handler as Parameters<GetRouteHost['get']>[2],
   );
 
   const listRoute = defineRoute(
@@ -333,7 +339,7 @@ export function registerPluginsRoutes(
   app.get(
     listRoute.path,
     listRoute.options,
-    listRoute.handler as Parameters<PluginsRouteHost['get']>[2],
+    listRoute.handler as Parameters<GetRouteHost['get']>[2],
   );
 
   const infoRoute = defineRoute(
@@ -363,7 +369,7 @@ export function registerPluginsRoutes(
   app.get(
     infoRoute.path,
     infoRoute.options,
-    infoRoute.handler as Parameters<PluginsRouteHost['get']>[2],
+    infoRoute.handler as Parameters<GetRouteHost['get']>[2],
   );
 
   const previewRoute = defineRoute(
@@ -398,7 +404,7 @@ export function registerPluginsRoutes(
   app.post(
     previewRoute.path,
     previewRoute.options,
-    previewRoute.handler as Parameters<PluginsRouteHost['post']>[2],
+    previewRoute.handler as Parameters<PostRouteHost['post']>[2],
   );
 
   const installRoute = defineRoute(
@@ -427,7 +433,14 @@ export function registerPluginsRoutes(
                 expectedVersion: req.body.expected_version,
                 expectedSha256: req.body.expected_sha256,
               };
-        const plugin = await core.accessor.get(IPluginService).installPlugin(input);
+        const plugins = core.accessor.get(IPluginService);
+        const upload = typeof input.source === 'string' ? /^upload:(f_[a-z0-9_-]+)$/i.exec(input.source) : null;
+        const zerone = typeof input.source === 'string' ? /^zerone:([a-z0-9][a-z0-9_-]{0,79})$/.exec(input.source) : null;
+        const plugin = upload?.[1] !== undefined
+          ? await installUploadedManifest(core, upload[1])
+          : zerone?.[1] !== undefined
+            ? await installZeroneSkillPackage(plugins, zerone[1])
+            : await plugins.installPlugin(input);
         reply.send(okEnvelope(toPluginSummaryWire(plugin), req.id));
       } catch (error) {
         reply.send(mapPluginError(error, req.id));
@@ -437,7 +450,7 @@ export function registerPluginsRoutes(
   app.post(
     installRoute.path,
     installRoute.options,
-    installRoute.handler as Parameters<PluginsRouteHost['post']>[2],
+    installRoute.handler as Parameters<PostRouteHost['post']>[2],
   );
 
   const actionRoute = defineRoute(
@@ -477,8 +490,55 @@ export function registerPluginsRoutes(
   app.post(
     actionRoute.path,
     actionRoute.options,
-    actionRoute.handler as Parameters<PluginsRouteHost['post']>[2],
+    actionRoute.handler as Parameters<PostRouteHost['post']>[2],
   );
+}
+
+async function installUploadedManifest(core: Scope, fileId: string): Promise<PluginSummary> {
+  const files = core.accessor.get(IFileService);
+  const file = await files.get(fileId).catch(() => {
+    throw new Error2(DomainErrorCodes.VALIDATION_FAILED, 'Cannot read the plugin upload. Upload the manifest again.');
+  });
+  if (file.meta.name !== 'kimi.plugin.json' || file.meta.size > 256 * 1024 || file.meta.size === 0) {
+    throw new Error2(DomainErrorCodes.VALIDATION_FAILED, 'Expected a nonempty kimi.plugin.json upload of at most 256 KiB');
+  }
+  const root = await mkdtemp(path.join(tmpdir(), 'kimi-plugin-import-'));
+  try {
+    const bytes = await buffer(file.stream({ start: 0, end: file.meta.size - 1 }));
+    let content: unknown;
+    try {
+      content = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
+    } catch {
+      throw new Error2(DomainErrorCodes.VALIDATION_FAILED, 'Expected a valid UTF-8 JSON plugin manifest');
+    }
+    const manifest = uploadedManifestSchema.safeParse(content);
+    if (!manifest.success) {
+      throw new Error2(DomainErrorCodes.VALIDATION_FAILED, 'Expected a plugin manifest with valid MCP server configurations or a skill');
+    }
+    const { skill, verifyMcp, ...config } = manifest.data;
+    if (verifyMcp && config.mcpServers) {
+      const management = core.accessor.get(IMcpManagementService);
+      for (const [name, server] of Object.entries(config.mcpServers)) {
+        const result = await management.testServer({ server: { ...server, name } });
+        if (!result.success) throw new Error2(DomainErrorCodes.VALIDATION_FAILED, result.output);
+      }
+    }
+    if (skill) {
+      const folder = path.join(root, 'skills', skill.name);
+      await mkdir(folder, { recursive: true });
+      await Promise.all([
+        writeFile(path.join(folder, 'SKILL.md'), skill.markdown, { mode: 0o600 }),
+        writeFile(path.join(root, 'LICENSE'), skill.license, { mode: 0o600 }),
+      ]);
+    }
+    await writeFile(path.join(root, 'kimi.plugin.json'), JSON.stringify({
+      ...config,
+      ...(skill ? { skills: './skills' } : {}),
+    }), { mode: 0o600 });
+    return await core.accessor.get(IPluginService).installPlugin({ source: root });
+  } finally {
+    await Promise.allSettled([rm(root, { recursive: true, force: true }), files.delete(fileId)]);
+  }
 }
 
 const PLUGIN_ERROR_MAP: Readonly<Record<string, ErrorCode>> = {

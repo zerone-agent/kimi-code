@@ -35,3 +35,5 @@ export { useWorktreesStore, worktreesStore, type WorktreeRemovalItem, type Workt
 export { usePinnedOrderStore, pinnedOrderStore } from './pinnedOrder';
 export { useUiPreferencesStore, uiPreferencesStore } from './uiPreferences';
 export { useCliSessionImportStore, cliSessionImportStore } from './cliSessionImport';
+export { useLibraryStore, libraryStore } from './library';
+export { useMeetingsStore, meetingsStore } from './meetings';

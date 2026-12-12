@@ -12,7 +12,7 @@ export default defineConfig({
         ),
       },
       {
-        find: '@moonshot-ai/kimi-code-oauth',
+        find: /^@moonshot-ai\/kimi-code-oauth$/,
         replacement: fileURLToPath(new URL('../oauth/src/index.ts', import.meta.url)),
       },
     ],

@@ -21,6 +21,7 @@ import {
 import { SearchSessionsDialog } from '@moonshot-ai/app-components';
 import UpdateIndicator from './UpdateIndicator.vue';
 import WorkbenchNav from '../securities/WorkbenchNav.vue';
+import { securities as workbenchState } from '../securities/state';
 import DebugMenu from './DebugMenu.vue';
 import UserMenu from './UserMenu.vue';
 import HistoryNavButtons from './window/HistoryNavButtons.vue';
@@ -85,6 +86,8 @@ const emit = defineEmits<{
   create: [];
   openDashboard: [];
   openTaskCenter: [];
+  openMeetings: [];
+  openLibrary: [];
   createInWorkspace: [workspaceId: string];
   addWorkspace: [];
   editWorkspace: [workspace: WorkspaceView];
@@ -123,8 +126,8 @@ const workbenchRealStatuses = computed(() => {
     })];
   }));
 });
-const activeWorkspaceId = computed(() => ['dashboard', 'taskCenter'].includes(client.mainView.value) ? null : workspaces.activeWorkspaceId);
-const activeId = computed(() => ['dashboard', 'taskCenter'].includes(client.mainView.value) ? '' : sessionStore.activeSessionId ?? '');
+const activeWorkspaceId = computed(() => ['dashboard', 'taskCenter', 'capabilities', 'meetings', 'library'].includes(client.mainView.value) ? null : workspaces.activeWorkspaceId);
+const activeId = computed(() => ['dashboard', 'taskCenter', 'capabilities', 'meetings', 'library'].includes(client.mainView.value) ? '' : sessionStore.activeSessionId ?? '');
 const flatSessions = client.flatSessions;
 const doneSessions = client.doneSessions;
 const backend = client.backend;
@@ -446,6 +449,17 @@ function onLogoClick(): void {
         <button class="dashboard-entry" type="button" :aria-current="client.mainView.value === 'dashboard' ? 'page' : undefined" @click="emit('openDashboard')">
           <Icon name="folder-tree" />
           <span>{{ t('workspace.market.dashboard') }}</span>
+        </button>
+        <button class="dashboard-entry" type="button" :aria-current="client.mainView.value === 'meetings' ? 'page' : undefined" @click="emit('openMeetings')">
+          <Icon name="microphone" />
+          <span>{{ t('meeting.title') }}</span>
+        </button>
+        <button class="dashboard-entry" type="button" :aria-current="client.mainView.value === 'library' ? 'page' : undefined" @click="emit('openLibrary')">
+          <Icon name="ft-database" />
+          <span>{{ t('library.title') }}</span>
+        </button>
+        <button v-if="client.experimentalFlags.value['securities_workspace']" class="dashboard-entry" type="button" :aria-current="client.mainView.value === 'capabilities' ? 'page' : undefined" @click="workbenchState.active = false; client.openCapabilities()">
+          <Icon name="plugin" /><span>插件</span>
         </button>
       </div>
 

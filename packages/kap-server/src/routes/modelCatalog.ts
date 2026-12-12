@@ -13,6 +13,12 @@ import {
   type Scope,
 } from '@moonshot-ai/agent-core-v2';
 import { reconcileProviderCredentialUpdate } from '@moonshot-ai/kimi-code-oauth/provider-credential';
+import {
+  applyZeroneRouterConfig,
+  fetchZeroneRouterModels,
+  ZERONE_ROUTER_PROVIDER_ID,
+} from '@moonshot-ai/kimi-code-oauth/zerone-router';
+import type { ManagedKimiConfigShape } from '@moonshot-ai/kimi-code-oauth';
 import { setDefaultModelResponseSchema } from '@moonshot-ai/agent-core-v2/features/providerCatalog/catalog/model/catalog';
 import { refreshProviderModelsResponseSchema } from '@moonshot-ai/agent-core-v2/features/providerCatalog/config/discovery';
 import {
@@ -20,6 +26,7 @@ import {
   DEFAULT_PROVIDER_SECTION,
   MODELS_SECTION,
   PROVIDERS_SECTION,
+  THINKING_SECTION,
 } from '@moonshot-ai/agent-core-v2/features/providerCatalog/config/configSection';
 import { z } from 'zod';
 
@@ -526,7 +533,7 @@ export function registerModelCatalogRoutes(app: ModelCatalogRouteHost, core: Sco
         [ErrorCode.CATALOG_UNAVAILABLE]: {},
       },
       description:
-        'Provider collection actions. Use `:refresh` for all providers or `:refresh_oauth` for OAuth-backed providers only. Use `:import_catalog` to import a models.dev directory entry as a configured provider (201): the wire protocol and endpoint come from the catalog resolution (`base_url` overrides it; required when the entry resolves to needs-base-url), all catalogued models are written as aliases, and importing an id that already exists is a refresh — the provider entry and its aliases are rewritten from the catalog (OAuth-managed providers are rejected instead). `id` overrides the catalog id as the local provider id. `display_name` is tri-state: omitted keeps the name an existing provider already has, "" clears it, any other value sets it. Use `:import_registry` to import a models.dev-shaped private registry (api.json `url` + optional Bearer `api_key`, 201): every listed provider is written with a `source` blob so scheduled refreshes rediscover it, and re-importing the same URL removes providers that disappeared upstream (the URL is the stable registry identity). For both imports the global default_provider/default_model pointers are never modified — except that a default_model is seeded from the first imported model when none is configured at all (fresh setup).',
+        'Provider collection actions. Use `:refresh` for all providers or `:refresh_oauth` for OAuth-backed providers only. Use `:import_catalog` to import a models.dev directory entry as a configured provider (201): the wire protocol and endpoint come from the catalog resolution (`base_url` overrides it; required when the entry resolves to needs-base-url), all catalogued models are written as aliases, and importing an id that already exists is a refresh — the provider entry and its aliases are rewritten from the catalog (OAuth-managed providers are rejected instead). `id` overrides the catalog id as the local provider id. `display_name` is tri-state: omitted keeps the name an existing provider already has, "" clears it, any other value sets it. Use `:import_registry` to import a models.dev-shaped private registry (api.json `url` + optional Bearer `api_key`, 201): every listed provider is written with a `source` blob so scheduled refreshes rediscover it, and re-importing the same URL removes providers that disappeared upstream (the URL is the stable registry identity). For both imports the global default_provider/default_model pointers are never modified — except that a default_model is seeded from the first imported model when none is configured at all (fresh setup). `:connect_zerone_router` accepts only `api_key`, validates the fixed built-in service before atomically saving its provider and only auto/Kimi-series models excluding the kimi-3 provider, and returns the import_catalog response shape (201). Existing model settings and default selection are preserved; a fresh setup prefers auto. Failed validation leaves configuration unchanged.',
       tags: ['providers'],
       operationId: 'providerCollectionAction',
     },
@@ -883,14 +890,74 @@ type ProviderCollectionActionCtx = ProviderCollectionActionExtra & {
 };
 
 const providerCollectionActions: ActionTable<
-  'refresh_oauth' | 'refresh' | 'import_catalog' | 'import_registry',
+  'refresh_oauth' | 'refresh' | 'import_catalog' | 'import_registry' | 'connect_zerone_router',
   ProviderCollectionActionExtra
 > = {
   refresh_oauth: { handle: refreshOAuthProvidersAction },
   refresh: { handle: refreshProvidersAction },
   import_catalog: { handle: importCatalogProviderAction },
   import_registry: { handle: importRegistryProviderAction },
+  connect_zerone_router: { handle: connectZeroneRouterAction },
 };
+
+async function connectZeroneRouterAction(ctx: ProviderCollectionActionCtx): Promise<void> {
+  await enqueueProviderWrite(async () => {
+    const config = await loadConfig(ctx.core);
+    const body = ctx.req.body;
+    const apiKey = body?.api_key?.trim();
+    if (apiKey === undefined || apiKey === '' || Object.keys(body ?? {}).some((key) => key !== 'api_key')) {
+      ctx.reply.send(errEnvelope(
+        ErrorCode.VALIDATION_FAILED,
+        'Provide only a nonempty api_key for :connect_zerone_router.',
+        ctx.req.id,
+      ));
+      return;
+    }
+    try {
+      const models = await fetchZeroneRouterModels(apiKey);
+      await config.reload();
+      const expectedValues = structuredClone({
+        [PROVIDERS_SECTION]: config.inspect<ProvidersSection>(PROVIDERS_SECTION).userValue,
+        [MODELS_SECTION]: config.inspect<ModelsSection>(MODELS_SECTION).userValue,
+        [DEFAULT_MODEL_SECTION]: config.inspect<string>(DEFAULT_MODEL_SECTION).userValue,
+        [THINKING_SECTION]: config.inspect<ManagedKimiConfigShape['thinking']>(THINKING_SECTION).userValue,
+      });
+      const next: ManagedKimiConfigShape = structuredClone({
+        providers: (expectedValues[PROVIDERS_SECTION] ?? {}) as ManagedKimiConfigShape['providers'],
+        models: expectedValues[MODELS_SECTION] ?? {},
+        defaultModel: expectedValues[DEFAULT_MODEL_SECTION],
+        thinking: expectedValues[THINKING_SECTION],
+      });
+      applyZeroneRouterConfig(next, { apiKey, models });
+      const routerAliasKeys = Object.entries({ ...expectedValues[MODELS_SECTION], ...next.models })
+        .filter(([, model]) => model.provider === ZERONE_ROUTER_PROVIDER_ID)
+        .map(([alias]) => alias);
+      await config.replaceSections({
+        [PROVIDERS_SECTION]: next.providers,
+        [MODELS_SECTION]: next.models,
+        [DEFAULT_MODEL_SECTION]: next.defaultModel,
+        [THINKING_SECTION]: next.thinking,
+      }, undefined, {
+        expectedValues,
+        exactKeys: {
+          [PROVIDERS_SECTION]: [ZERONE_ROUTER_PROVIDER_ID],
+          [MODELS_SECTION]: routerAliasKeys,
+        },
+      });
+      const provider = await ctx.core.accessor.get(IProviderCatalogService).getProvider(ZERONE_ROUTER_PROVIDER_ID);
+      (ctx.reply as unknown as StatusReply).code(201).send(okEnvelope({
+        provider,
+        models_imported: models.length,
+      }, ctx.req.id));
+    } catch {
+      ctx.reply.send(errEnvelope(
+        ErrorCode.CATALOG_IMPORT_INVALID,
+        'Unable to connect to Zerone Router. Check the inference API key, service availability, and existing provider configuration.',
+        ctx.req.id,
+      ));
+    }
+  });
+}
 
 async function refreshOAuthProvidersAction(ctx: ProviderCollectionActionCtx): Promise<void> {
   const result = await (await loadOAuth(ctx.core)).refreshOAuthProviderModels();

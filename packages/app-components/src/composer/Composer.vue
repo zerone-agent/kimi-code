@@ -1761,6 +1761,16 @@ function restoreDraftEntries(entries: AttachmentEntry[]): void {
   remintMediaPreviews();
 }
 
+function insertPrompt(value: string, position: 'start' | 'end' = 'end'): boolean {
+  if (editor === null) return false;
+  const current = editor.getText();
+  const separator = current.trim() ? '\n\n' : '';
+  if (position === 'start') editor.insertTextAt(0, `${value}${separator}`);
+  else editor.insertTextAt(current.length, `${separator}${value}`);
+  editor.focus();
+  return true;
+}
+
 const pillGate = computed(() => {
   void text.value;
   return pillSubmitBlockers(
@@ -2461,7 +2471,7 @@ watch(uiDocument, async (_next, previous, onCleanup) => {
 
 const isEmpty = () => text.value.trim().length === 0 && activeAttachmentEntries.value.length === 0;
 
-defineExpose({ loadForEdit, prependTaskPrompt, insertQuote, insertScreenshotAnnotation, insertPathMention, addFiles, loadAttachmentsForEdit, restoreDraftEntries, focus, openModelMenu: (targetSid?: string) => { if (!dropdownOpen.value) toggleDropdown(targetSid); }, closeOverlays, anyPopupOpen, isEmpty, clearAfterDispatch });
+defineExpose({ loadForEdit, prependTaskPrompt, insertPrompt, submit: handleSubmit, insertQuote, insertScreenshotAnnotation, insertPathMention, addFiles, loadAttachmentsForEdit, restoreDraftEntries, focus, openModelMenu: (targetSid?: string) => { if (!dropdownOpen.value) toggleDropdown(targetSid); }, closeOverlays, anyPopupOpen, isEmpty, clearAfterDispatch });
 
 function hasAnyToolbarMenuOpen(): boolean {
   return dropdownOpen.value || permDropdownOpen.value || ctxCardOpen.value || addMenuOpen.value;

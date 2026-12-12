@@ -47,6 +47,7 @@ const apiMock = {
   updateProvider: vi.fn(),
   deleteProvider: vi.fn(),
   importCatalogProvider: vi.fn(),
+  connectZeroneRouter: vi.fn(),
   importCustomRegistry: vi.fn(),
   setConfig: vi.fn(),
   activateSkill: vi.fn(),
@@ -1120,6 +1121,7 @@ describe('useModelProviderState provider refresh failures', () => {
     apiMock.listModels.mockResolvedValue([]);
     apiMock.refreshProvider.mockReset();
     apiMock.refreshAllProviders.mockReset();
+    apiMock.connectZeroneRouter.mockReset();
   });
 
   afterEach(() => {
@@ -1144,6 +1146,8 @@ describe('useModelProviderState provider refresh failures', () => {
       config: null,
     } as unknown as ExtendedState;
     const pushOperationFailure = vi.fn();
+    const loadConfig = vi.fn().mockResolvedValue('committed');
+    const checkAuth = vi.fn().mockResolvedValue('proceed');
     const provider = useModelProviderState(state, {
       api: () => api,
       pushOperationFailure,
@@ -1154,15 +1158,66 @@ describe('useModelProviderState provider refresh failures', () => {
       saveTowerModeToStorage: vi.fn(),
       activity: computed(() => 'idle'),
       updateSession: vi.fn(),
-      loadConfig: vi.fn().mockResolvedValue(undefined),
-      checkAuth: vi.fn().mockResolvedValue(undefined),
+      loadConfig,
+      checkAuth,
     });
-    return { provider, pushOperationFailure };
+    return { provider, pushOperationFailure, loadConfig, checkAuth };
   }
 
   function refreshResult(failed: Array<{ provider: string; reason: string }>, unchanged: string[] = []) {
     return { changed: [], unchanged, failed };
   }
+
+  it('reloads the catalog and auth after a verified Router connection', async () => {
+    apiMock.connectZeroneRouter.mockResolvedValue({ provider: {}, modelsImported: 1 });
+    const { provider, loadConfig, checkAuth } = createRefreshHarness();
+
+    await expect(provider.connectZeroneRouter('YOUR_API_KEY')).resolves.toBeNull();
+
+    expect(apiMock.connectZeroneRouter).toHaveBeenCalledExactlyOnceWith('YOUR_API_KEY');
+    expect(apiMock.listProviders).toHaveBeenCalledTimes(1);
+    expect(apiMock.listModels).toHaveBeenCalledTimes(1);
+    expect(loadConfig).toHaveBeenCalledTimes(1);
+    expect(checkAuth).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not announce a successful Router reload when catalog loading fails', async () => {
+    apiMock.connectZeroneRouter.mockResolvedValue({ provider: {}, modelsImported: 1 });
+    apiMock.listModels.mockRejectedValue(new Error('offline'));
+    const { provider } = createRefreshHarness();
+
+    await expect(provider.connectZeroneRouter('YOUR_API_KEY')).resolves.toBe('providers.router.connectedReloadFailed');
+  });
+
+  it('redacts the submitted key from a rejected Router connection without logging the error', async () => {
+    apiMock.connectZeroneRouter.mockRejectedValue(new DaemonApiError({
+      code: 40011,
+      msg: 'Rejected YOUR_API_KEY',
+      requestId: 'req_example',
+    }));
+    const { provider, pushOperationFailure } = createRefreshHarness();
+
+    await expect(provider.connectZeroneRouter('YOUR_API_KEY')).resolves.toBe('Rejected [redacted]');
+    expect(pushOperationFailure).not.toHaveBeenCalled();
+    expect(apiMock.listProviders).not.toHaveBeenCalled();
+    expect(apiMock.listModels).not.toHaveBeenCalled();
+  });
+
+  it('returns a failure result when the requested provider cannot refresh', async () => {
+    apiMock.refreshProvider.mockResolvedValue(refreshResult([{ provider: 'zerone-router', reason: 'Unavailable' }]));
+    const { provider } = createRefreshHarness();
+
+    await expect(provider.refreshProvider('zerone-router')).resolves.toBe(false);
+  });
+
+  it('returns success only after the refreshed provider catalog is available', async () => {
+    apiMock.refreshProvider.mockResolvedValue(refreshResult([], ['zerone-router']));
+    const { provider } = createRefreshHarness();
+
+    await expect(provider.refreshProvider('zerone-router')).resolves.toBe(true);
+    apiMock.listProviders.mockRejectedValue(new Error('offline'));
+    await expect(provider.refreshProvider('zerone-router')).resolves.toBe(false);
+  });
 
   it('surfaces the provider display name and the failure reason', async () => {
     apiMock.refreshAllProviders.mockResolvedValue(

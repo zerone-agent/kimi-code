@@ -23,6 +23,7 @@ beforeEach(async () => {
   app = createApp({ render: () => h(Workbench, { realReplies: [reply] }, { conversation: () => h('div', '原生对话') }) });
   app.mount(host);
   await nextTick();
+  if (!host.querySelector('[aria-label="工作台右栏"]')) await click('打开工作台');
 });
 afterEach(() => { app.unmount(); host.remove(); localStorage.clear(); });
 

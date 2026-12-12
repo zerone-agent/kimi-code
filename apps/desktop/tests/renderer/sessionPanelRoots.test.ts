@@ -121,6 +121,7 @@ function mountEmptyConversation(): void {
   mocks.client = {
     onboarded: ref(true),
     dangerousBypassAuth: ref(false),
+    experimentalFlags: ref<Record<string, boolean>>({}),
     turns: ref([]),
     pendingApprovals: ref([]),
     tasks: ref([]),

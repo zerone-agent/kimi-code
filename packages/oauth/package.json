@@ -40,6 +40,10 @@
     "./provider-credential": {
       "types": "./src/provider-credential.ts",
       "default": "./src/provider-credential.ts"
+    },
+    "./zerone-router": {
+      "types": "./src/zerone-router.ts",
+      "default": "./src/zerone-router.ts"
     }
   },
   "scripts": {
