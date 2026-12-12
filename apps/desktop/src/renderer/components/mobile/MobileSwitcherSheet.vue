@@ -2,16 +2,18 @@
 import { computed, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import type { Session, WorkspaceGroup, WorkspaceView } from '../../types';
-import type { HostedSession } from '../../hostedChat/api';
+import HostedChatNavigation from '../../hostedChat/HostedChatNavigation.vue';
+import HostedChatSidebarTabs from '../../hostedChat/HostedChatSidebarTabs.vue';
 import type { SessionCreatedSource } from '../../../shared/track-events';
 import {
   copyTextToClipboard,
   loadMobileSwitcherViewMode,
   nativePath,
   saveMobileSwitcherViewMode,
+  type HostedChatSection,
   type SidebarViewMode,
 } from '@moonshot-ai/app-core/lib';
-import { SESSIONS_EXPAND_BATCH } from '@moonshot-ai/app-client/client';
+import { SESSIONS_EXPAND_BATCH, type SidebarArea } from '@moonshot-ai/app-client/client';
 import { BottomSheet, RcDeviceSwitcher } from '@moonshot-ai/app-components';
 import { Icon, IconButton, Menu, MenuItem, SegmentedControl, Tooltip } from '@moonshot-ai/app-ui';
 import { WorkspaceIcon } from '@moonshot-ai/app-components/support';
@@ -25,7 +27,9 @@ const props = withDefaults(
     flatSessions: Session[];
     pinnedSessions: Session[];
     hostedChatEnabled?: boolean;
-    hostedSessions?: HostedSession[];
+    area?: SidebarArea;
+    hostedChatId?: string;
+    hostedChatSection?: HostedChatSection;
     flatHasMore?: boolean;
     flatLoadingMore?: boolean;
     activeWorkspaceId: string | null;
@@ -37,7 +41,7 @@ const props = withDefaults(
     flatHasMore: false,
     flatLoadingMore: false,
     hostedChatEnabled: false,
-    hostedSessions: () => [],
+    area: 'work',
     activeWorkspaceId: null,
     attentionBySession: () => ({}),
     attentionByWorkspace: () => ({}),
@@ -49,6 +53,8 @@ const emit = defineEmits<{
   select: [selection: { sessionId: string; source: SessionCreatedSource }];
   create: [];
   openHostedChat: [id?: string];
+  openHostedChatSection: [section: HostedChatSection];
+  switchArea: [area: SidebarArea];
   openDashboard: [];
   openTaskCenter: [];
   createInWorkspace: [workspaceId: string];
@@ -86,6 +92,11 @@ function onOpenHostedChat(id?: string): void {
   close();
 }
 
+function onOpenHostedChatSection(section: HostedChatSection): void {
+  emit('openHostedChatSection', section);
+  close();
+}
+
 function onAddWorkspace(): void {
   emit('addWorkspace');
   close();
@@ -99,9 +110,9 @@ const viewOptions = computed(() => [
 watch(viewMode, (mode) => saveMobileSwitcherViewMode(mode));
 
 watch(
-  () => [props.modelValue, viewMode.value] as const,
-  ([open, mode]) => {
-    if (open && mode === 'flat') emit('ensureFlatSessions');
+  () => [props.modelValue, viewMode.value, props.area] as const,
+  ([open, mode, area]) => {
+    if (open && area === 'work' && mode === 'flat') emit('ensureFlatSessions');
   },
   { immediate: true },
 );
@@ -233,6 +244,16 @@ function onDeleteWorkspace(ws: WorkspaceView): void {
   >
     <RcDeviceSwitcher />
 
+    <HostedChatSidebarTabs v-if="hostedChatEnabled" :area="area" @change="emit('switchArea', $event)" />
+    <HostedChatNavigation
+      v-if="hostedChatEnabled && area === 'chat'"
+      mobile
+      :session-id="hostedChatId"
+      :section="hostedChatSection"
+      @open-session="onOpenHostedChat"
+      @open-section="onOpenHostedChatSection"
+    />
+    <template v-else>
     <div class="actions">
       <button type="button" class="newrow secondary" @click="emit('openTaskCenter'); close()">{{ t('workspace.taskCenter.title') }}</button>
       <button type="button" class="newrow secondary" @click="emit('openDashboard'); close()">{{ t('workspace.market.dashboard') }}</button>
@@ -240,20 +261,11 @@ function onDeleteWorkspace(ws: WorkspaceView): void {
         <Icon name="chat-new" size="sm" />
         {{ t('sidebar.newChat') }}
       </button>
-      <button v-if="hostedChatEnabled" type="button" class="newrow secondary" @click="onOpenHostedChat()">
-        <Icon name="chat-new" size="sm" />
-        {{ t('hostedChat.newChat') }}
-      </button>
       <button type="button" class="newrow secondary" @click="onAddWorkspace">
         <Icon name="folder" size="sm" />
         {{ t('sidebar.newWorkspace') }}
       </button>
     </div>
-    <div v-if="hostedChatEnabled && hostedSessions.length" class="hosted-chat-mobile-history">
-      <span>{{ t('hostedChat.history') }}</span>
-      <button v-for="session in hostedSessions" :key="session.id" type="button" @click="onOpenHostedChat(session.id)">{{ session.title }}</button>
-    </div>
-
     <div class="view-tabs">
       <SegmentedControl v-model="viewMode" :options="viewOptions" size="sm" />
     </div>
@@ -406,6 +418,7 @@ function onDeleteWorkspace(ws: WorkspaceView): void {
         </button>
       </div>
     </div>
+    </template>
   </BottomSheet>
 </template>
 
@@ -439,10 +452,6 @@ function onDeleteWorkspace(ws: WorkspaceView): void {
   font-weight: var(--weight-regular);
 }
 .newrow.secondary:active { color: var(--color-text); }
-.hosted-chat-mobile-history{display:flex;flex-direction:column;gap:2px;padding:4px var(--space-3) 10px;max-height:180px;overflow:auto}
-.hosted-chat-mobile-history span{font-size:var(--text-xs);color:var(--color-text-muted);padding:4px 8px}
-.hosted-chat-mobile-history button{border:0;background:transparent;color:inherit;text-align:left;padding:8px;border-radius:var(--radius-md);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.hosted-chat-mobile-history button:active{background:var(--color-hover)}
 
 .view-tabs { padding: var(--space-1) var(--space-3) var(--space-2); }
 .view-tabs :deep(.ui-seg) { display: flex; width: 100%; }

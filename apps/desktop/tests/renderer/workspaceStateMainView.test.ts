@@ -6,6 +6,7 @@ import { renderToString } from 'vue/server-renderer';
 import { createKimiI18n } from '@moonshot-ai/app-i18n';
 import MobileTopBar from '../../../../packages/app-components/src/mobile/MobileTopBar.vue';
 import { DaemonApiError, type AppSession } from '@moonshot-ai/app-core/api';
+import type { HostedChatSection } from '@moonshot-ai/app-core/lib';
 import { filesStore, promptStore, sessionsStore, setWorkspacesHooks, warningsStore, workspacesStore } from '@moonshot-ai/app-client/stores';
 import {
   resetKimiClientDeps,
@@ -124,6 +125,8 @@ function createState({ initialPath = '/', sessions = [], activeSessionId }: Setu
 
   const rawState = {
     mainView: 'chat' as import('@moonshot-ai/app-client/client').MainView,
+    hostedChatId: undefined as string | undefined,
+    hostedChatSection: undefined as HostedChatSection | undefined,
     get sessions() {
       return sessionsStore().sessions;
     },
@@ -744,6 +747,32 @@ describe('leaving the current session', () => {
 
 describe('load() deep links', () => {
 
+  it.each([
+    ['/hosted-chats', undefined],
+    ['/hosted-chats/sesn_example', 'sesn_example'],
+  ])('opens Hosted Chat directly at %s', async (initialPath, id) => {
+    const { rawState, url, ws } = createState({ initialPath, sessions: [pooledSession('s1')] });
+
+    await ws.load();
+
+    expect(rawState.mainView).toBe('hostedChat');
+    expect(rawState.hostedChatId).toBe(id);
+    expect(rawState.activeSessionId).toBeUndefined();
+    expect(url.path()).toBe(initialPath);
+    expect(url.added()).toBe(0);
+  });
+
+  it('opens a Chat section directly without treating it as a session', async () => {
+    const { rawState, url, ws } = createState({ initialPath: '/hosted-chats/research', sessions: [pooledSession('s1')] });
+
+    await ws.load();
+
+    expect(rawState.mainView).toBe('hostedChat');
+    expect(rawState.hostedChatSection).toBe('research');
+    expect(rawState.hostedChatId).toBeUndefined();
+    expect(url.path()).toBe('/hosted-chats/research');
+  });
+
   it('load() deep link /admin/sessions: opens the admin page, auto-selects in the background, keeps the URL', async () => {
     const { rawState, url, ws } = createState({
       initialPath: '/admin/sessions',
@@ -785,6 +814,28 @@ describe('load() deep links', () => {
     expect(url.path()).toBe('/sessions/s1');
     expect(url.added()).toBe(0);
   });
+});
+
+it('switches between Work and Chat while keeping the Work session and Chat destination', async () => {
+  const { rawState, url, ws } = await createBoundState({
+    initialPath: '/sessions/s1', sessions: [pooledSession('s1')], activeSessionId: 's1',
+  });
+
+  ws.switchSidebarArea('chat');
+  expect(rawState.mainView).toBe('hostedChat');
+  expect(url.path()).toBe('/hosted-chats');
+  ws.openHostedChatSection('plugins');
+  expect(url.path()).toBe('/hosted-chats/plugins');
+  ws.switchSidebarArea('work');
+  expect(rawState.mainView).toBe('chat');
+  expect(rawState.activeSessionId).toBe('s1');
+  expect(url.path()).toBe('/sessions/s1');
+  ws.switchSidebarArea('chat');
+  expect(rawState.hostedChatSection).toBe('plugins');
+  expect(url.path()).toBe('/hosted-chats/plugins');
+  ws.openHostedChat('sesn_example');
+  expect(rawState.hostedChatSection).toBeUndefined();
+  expect(url.path()).toBe('/hosted-chats/sesn_example');
 });
 
 it('opens the task overview without a selected project', () => {

@@ -1,0 +1,91 @@
+<script setup lang="ts">
+import { useI18n } from 'vue-i18n';
+import { HOSTED_CHAT_SECTIONS, type HostedChatSection } from '@moonshot-ai/app-core/lib';
+import { Icon } from '@moonshot-ai/app-ui';
+import { hostedSessions } from './api';
+
+defineProps<{ sessionId?: string; section?: HostedChatSection; mobile?: boolean }>();
+const emit = defineEmits<{ openSession: [id?: string]; openSection: [section: HostedChatSection] }>();
+const { t } = useI18n();
+
+const icons = { plugins: 'plugin', inspiration: 'sparkles', research: 'microscope' } satisfies Record<HostedChatSection, string>;
+</script>
+
+<template>
+  <nav class="hosted-chat-nav" :class="{ 'is-mobile': mobile }" :aria-label="t('hostedChat.chatTab')">
+    <div class="hosted-chat-nav-actions">
+      <button type="button" :aria-current="!sessionId && !section ? 'page' : undefined" @click="emit('openSession')">
+        <Icon name="chat-new" />
+        <span>{{ t('sidebar.newChat') }}</span>
+      </button>
+      <button
+        v-for="entry in HOSTED_CHAT_SECTIONS"
+        :key="entry"
+        type="button"
+        :aria-current="section === entry ? 'page' : undefined"
+        @click="emit('openSection', entry)"
+      >
+        <Icon :name="icons[entry]" />
+        <span>{{ t(`hostedChat.sections.${entry}`) }}</span>
+      </button>
+    </div>
+    <section class="hosted-chat-nav-history" :aria-label="t('hostedChat.history')">
+      <h2>{{ t('hostedChat.history') }}</h2>
+      <div class="hosted-chat-nav-sessions">
+        <p v-if="!hostedSessions.length">{{ t('sidebar.noSessions') }}</p>
+        <button
+          v-for="session in hostedSessions"
+          :key="session.id"
+          type="button"
+          :title="session.title"
+          :aria-current="!section && sessionId === session.id ? 'page' : undefined"
+          @click="emit('openSession', session.id)"
+        >{{ session.title }}</button>
+      </div>
+    </section>
+  </nav>
+</template>
+
+<style scoped>
+.hosted-chat-nav {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  padding: 0 var(--space-2);
+}
+.hosted-chat-nav-actions { flex: none; }
+.hosted-chat-nav button {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  min-width: 0;
+  min-height: 32px;
+  padding: var(--space-1) var(--space-2);
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--color-text);
+  font: inherit;
+  font-size: var(--text-sm);
+  text-align: left;
+  cursor: pointer;
+}
+.hosted-chat-nav-actions svg { flex: none; }
+.hosted-chat-nav button:hover { background: var(--color-hover); }
+.hosted-chat-nav button[aria-current="page"] { background: var(--color-selected); }
+.hosted-chat-nav button:focus-visible { outline: none; box-shadow: inset var(--p-focus-ring); }
+.hosted-chat-nav-history { display: flex; flex: 1; flex-direction: column; min-height: 0; margin-top: var(--space-4); }
+.hosted-chat-nav-history h2, .hosted-chat-nav-sessions p {
+  padding: var(--space-1) var(--space-2);
+  color: var(--color-text-muted);
+  font-size: var(--text-xs);
+}
+.hosted-chat-nav-history h2 { flex: none; font-weight: var(--weight-medium); }
+.hosted-chat-nav-sessions { min-height: 0; overflow: auto; }
+.hosted-chat-nav-sessions button { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.is-mobile { padding-bottom: var(--space-2); }
+.is-mobile button { min-height: 44px; font-size: var(--text-base); }
+.is-mobile .hosted-chat-nav-sessions { overflow: visible; }
+</style>

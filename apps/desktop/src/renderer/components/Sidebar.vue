@@ -11,6 +11,7 @@ import {
   type DevBackendState,
 } from '../api/devBackend';
 import { logWarn } from '@moonshot-ai/app-core/lib';
+import type { HostedChatSection } from '@moonshot-ai/app-core/lib';
 import {
   openTabAttention,
   canDropWorkspaceFolders,
@@ -29,12 +30,13 @@ import { useVibrancy } from '../composables/useVibrancy';
 import { useSessionMentions, useSidebarTabs } from '@moonshot-ai/app-core/composables';
 import { resolvedBindingKeys, shortcutTooltip } from '../composables/useShortcuts';
 import { canOpenDirectoryInNative, openDirectoryInNative } from '../lib/nativeOpenIn';
-import { useKimiWebClient } from '@moonshot-ai/app-client/client';
+import { useKimiWebClient, type SidebarArea } from '@moonshot-ai/app-client/client';
 import { sessionViewsStore, sessionsStore, workspacesStore } from '@moonshot-ai/app-client/stores';
 import { track } from '@moonshot-ai/app-client/contracts';
 import type { SessionCreatedSource } from '../../shared/track-events';
 import { Icon, IconButton, Kbd, Menu, MenuItem, Pill, SegmentedControl } from '@moonshot-ai/app-ui';
-import { hostedSessions } from '../hostedChat/api';
+import HostedChatNavigation from '../hostedChat/HostedChatNavigation.vue';
+import HostedChatSidebarTabs from '../hostedChat/HostedChatSidebarTabs.vue';
 
 const { t } = useI18n();
 
@@ -83,6 +85,8 @@ const emit = defineEmits<{
   select: [selection: { sessionId: string; source: SessionCreatedSource }];
   create: [];
   openHostedChat: [id?: string];
+  openHostedChatSection: [section: HostedChatSection];
+  switchArea: [area: SidebarArea];
   openDashboard: [];
   openTaskCenter: [];
   createInWorkspace: [workspaceId: string];
@@ -100,6 +104,7 @@ const emit = defineEmits<{
 
 const client = useKimiWebClient();
 const hostedChatEnabled = computed(() => client.experimentalFlags.value['hosted_chat'] === true);
+const showHostedChat = computed(() => hostedChatEnabled.value && client.mainView.value === 'hostedChat');
 const sessionViews = sessionViewsStore();
 const workspaces = workspacesStore();
 const sessionStore = sessionsStore();
@@ -412,17 +417,26 @@ function onLogoClick(): void {
 
       <RcDeviceSwitcher />
 
+      <HostedChatSidebarTabs
+        v-if="hostedChatEnabled"
+        :area="showHostedChat ? 'chat' : 'work'"
+        @change="emit('switchArea', $event)"
+      />
+      <HostedChatNavigation
+        v-if="showHostedChat"
+        :session-id="client.hostedChatId.value"
+        :section="client.hostedChatSection.value"
+        @open-session="emit('openHostedChat', $event)"
+        @open-section="emit('openHostedChatSection', $event)"
+      />
+
       <!-- Sidebar actions share one container so New chat and Search are true
            sibling controls. The optional workspace action occupies column 2. -->
-      <div class="sidebar-actions">
+      <div v-show="!showHostedChat" class="sidebar-actions">
         <button class="btn-new-chat" type="button" @click.stop="emit('create')">
           <Icon name="chat-new" />
           <span>{{ t('sidebar.newChat') }}</span>
           <Kbd :keys="newChatKeys" />
-        </button>
-        <button v-if="hostedChatEnabled" class="btn-new-chat" type="button" :aria-current="client.mainView.value === 'hostedChat' && !client.hostedChatId.value ? 'page' : undefined" @click.stop="emit('openHostedChat')">
-          <Icon name="chat-new" />
-          <span>{{ t('hostedChat.newChat') }}</span>
         </button>
         <button class="search" type="button" @click="onSearchButtonClick">
           <Icon class="search-icon" name="search" />
@@ -438,17 +452,12 @@ function onLogoClick(): void {
         </button>
       </div>
 
-      <div v-if="hostedChatEnabled" class="hosted-chat-sidebar-history">
-        <span>{{ t('hostedChat.history') }}</span>
-        <button v-for="session in hostedSessions" :key="session.id" type="button" :aria-current="client.mainView.value === 'hostedChat' && client.hostedChatId.value === session.id ? 'page' : undefined" @click="emit('openHostedChat', session.id)">{{ session.title }}</button>
-      </div>
-
       <!-- The 进行中 / 已完成 / 工作空间 tabs are the sidebar's top level when
            the 实验室 multi-tab toggle is on; the single-list form (toggle off)
            skips them and pins statusTab to 'open'. Flat/grouped is a display
            switch inside the two session tabs (the section label's switcher
            below). -->
-      <div v-if="sidebarTabs" class="status-tabs">
+      <div v-if="sidebarTabs" v-show="!showHostedChat" class="status-tabs">
         <SegmentedControl
           class="status-seg"
           size="sm"
@@ -459,6 +468,7 @@ function onLogoClick(): void {
       </div>
 
       <SessionListPanel
+        v-show="!showHostedChat"
         ref="panelRef"
         :status-tab="statusTab"
         :can-edit-workspace="true"
@@ -476,7 +486,7 @@ function onLogoClick(): void {
 
       <!-- Footer: account area (user menu) pinned under the session list, with
            the settings entry pinned at its right edge. -->
-      <div class="side-footer" :class="{ 'side-footer--shadowed': panelRef?.sessionsCanScrollDown }">
+      <div class="side-footer" :class="{ 'side-footer--shadowed': !showHostedChat && panelRef?.sessionsCanScrollDown }">
         <div class="side-footer-account">
           <UserMenu
             @login="emit('login')"
@@ -708,10 +718,6 @@ function onLogoClick(): void {
 }
 .btn-new-chat:hover,
 .dashboard-entry:hover { background: var(--sb-hover); }
-.hosted-chat-sidebar-history{display:flex;flex-direction:column;gap:3px;padding:8px var(--sb-inset);max-height:190px;overflow:auto}
-.hosted-chat-sidebar-history>span{padding:4px 10px;font-size:11px;color:var(--color-text-secondary,#777)}
-.hosted-chat-sidebar-history button{border:0;border-radius:var(--radius-sm);background:transparent;text-align:left;padding:6px 10px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;cursor:pointer;color:inherit}
-.hosted-chat-sidebar-history button:hover,.hosted-chat-sidebar-history button[aria-current="page"]{background:var(--sb-hover)}
 .btn-new-chat svg,
 .dashboard-entry svg { flex: none; }
 .btn-new-chat span,

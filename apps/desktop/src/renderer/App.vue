@@ -24,7 +24,11 @@ import WorkspaceTaskProject from './components/WorkspaceTaskProject.vue';
 import WorkspaceDashboardView from './components/WorkspaceDashboardView.vue';
 import Sidebar from './components/Sidebar.vue';
 import HostedChatView from './hostedChat/HostedChatView.vue';
+import HostedChatCredentialsSettings from './hostedChat/HostedChatCredentialsSettings.vue';
+import HostedChatPluginsView from './hostedChat/HostedChatPluginsView.vue';
+import HostedChatInspirationView from './hostedChat/HostedChatInspirationView.vue';
 import { hostedSessions, refreshHostedSessions } from './hostedChat/api';
+import { createHostedChatSetup } from './hostedChat/setup';
 import { ResizeHandle } from '@moonshot-ai/app-components';
 import ConversationPane from './components/chat/ConversationPane.vue';
 import PanelTabs from './components/panel/PanelTabs.vue';
@@ -252,7 +256,23 @@ async function openTaskConversation(source: TaskSessionSource, anchor?: { turnNu
   }
 }
 const showChatPanels = computed(() => !['dashboard', 'taskCenter', 'hostedChat'].includes(client.mainView.value));
-watch(() => client.experimentalFlags.value['hosted_chat'], (enabled) => { if (enabled) void refreshHostedSessions().catch(() => undefined); }, { immediate: true });
+const hostedChatEnabled = computed(() => client.experimentalFlags.value['hosted_chat'] === true);
+const hostedChatSection = client.hostedChatSection;
+const hostedChatSetup = createHostedChatSetup(t);
+const hostedChatSettingsRequested = ref(false);
+function useHostedInspiration(prompt: string): void {
+  hostedChatSetup.useInspiration(prompt);
+  client.openHostedChat();
+}
+const mobileViewLabel = computed(() => {
+  if (showChatPanels.value) return '';
+  if (client.mainView.value === 'taskCenter') return t('workspace.taskCenter.title');
+  if (client.mainView.value === 'hostedChat') {
+    return hostedChatSection.value ? t(`hostedChat.sections.${hostedChatSection.value}`) : t('hostedChat.chatTab');
+  }
+  return t('workspace.market.dashboard');
+});
+watch(hostedChatEnabled, (enabled) => { if (enabled) void refreshHostedSessions().catch(() => undefined); }, { immediate: true });
 provide(OpenMarketCardKey, (workspaceId, cardId) => {
   if (!workspaces.visibleWorkspaceIds.has(workspaceId) || client.activeWorkspaceId.value !== workspaceId) {
     client.notify({ severity: 'warning', title: t('workspace.market.unavailable') });
@@ -1584,6 +1604,40 @@ const {
   openQuickModelMenu: (targetSid?: string) => conversationPaneRef.value?.openModelMenu(targetSid),
 });
 
+function openHostedChatCredentials(): void {
+  hostedChatSettingsRequested.value = true;
+  openProviderSettings();
+}
+
+function onHostedChatCredentialsSaved(): void {
+  if (hostedChatSettingsRequested.value) {
+    hostedChatSettingsRequested.value = false;
+    showSettings.value = false;
+    showMobileSettings.value = false;
+    settingsInitialTab.value = undefined;
+    mobileSettingsInitialTab.value = undefined;
+  }
+  hostedChatSetup.reloadAfterCredentialsChange();
+  hostedSessions.value = [];
+  void refreshHostedSessions().catch(() => undefined);
+}
+
+watch([showSettings, showMobileSettings], ([desktopOpen, mobileOpen]) => {
+  if (!desktopOpen && !mobileOpen) hostedChatSettingsRequested.value = false;
+});
+
+let promptedForHostedChatCredentials = false;
+watchEffect(() => {
+  if (!hostedChatEnabled.value || mainView.value !== 'hostedChat' || hostedChatSection.value === 'inspiration' || hostedChatSetup.config.value?.configured) {
+    promptedForHostedChatCredentials = false;
+    return;
+  }
+  if (hostedChatSetup.config.value?.configured !== false || !initialized.value || !uiPreferencesSynced.value) return;
+  if (showServerAuth.value || interruptiveOverlayOpen.value || promptedForHostedChatCredentials) return;
+  promptedForHostedChatCredentials = true;
+  openHostedChatCredentials();
+}, { flush: 'post' });
+
 useCliSessionImportNotice({
   enabled: computed(() => initialized.value && !showOnboarding.value),
   onEvent: (event) => {
@@ -2714,6 +2768,8 @@ function openPr(url: string): void {
         @select="handleSelectSession($event)"
         @create="runShortcutAction('newSession', 'button')"
         @open-hosted-chat="client.openHostedChat($event)"
+        @open-hosted-chat-section="client.openHostedChatSection($event)"
+        @switch-area="client.switchSidebarArea($event)"
         @open-task-center="client.openTaskCenter()"
         @open-dashboard="client.openDashboard"
         @create-in-workspace="handleCreateSessionInWorkspace($event)"
@@ -2744,7 +2800,7 @@ function openPr(url: string): void {
     <MobileTopBar
       v-else
       :workspace="showChatPanels ? visibleWorkspace : null"
-      :label="showChatPanels ? '' : t(mainView === 'taskCenter' ? 'workspace.taskCenter.title' : mainView === 'hostedChat' ? 'hostedChat.newChat' : 'workspace.market.dashboard')"
+      :label="mobileViewLabel"
       :session-title="showChatPanels ? sessionViews.activeSessionTitle : ''"
       :status="showChatPanels ? activeDisplayStatus : 'idle'"
       @open-switcher="showMobileSwitcher = true"
@@ -2792,7 +2848,28 @@ function openPr(url: string): void {
       @screenshot="handleScreenshot"
     />
 
-    <HostedChatView v-if="mainView === 'hostedChat'" :id="client.hostedChatId.value" @open="client.openHostedChat($event)" />
+    <HostedChatPluginsView
+      v-if="mainView === 'hostedChat' && hostedChatEnabled && hostedChatSection === 'plugins'"
+      class="hosted-chat"
+      :setup="hostedChatSetup"
+      :key="hostedChatSetup.credentialsRevision.value"
+      @open-draft="client.openHostedChat()"
+      @configure-credentials="openHostedChatCredentials"
+    />
+    <HostedChatInspirationView
+      v-else-if="mainView === 'hostedChat' && hostedChatEnabled && hostedChatSection === 'inspiration'"
+      class="hosted-chat"
+      @choose="useHostedInspiration"
+      @back="client.openHostedChat()"
+    />
+    <HostedChatView
+      v-else-if="mainView === 'hostedChat'"
+      :id="client.hostedChatId.value"
+      :research="hostedChatEnabled && hostedChatSection === 'research'"
+      :setup="hostedChatSetup"
+      @open="client.openHostedChat($event)"
+      @configure-credentials="openHostedChatCredentials"
+    />
 
     <!-- Session admin page (/admin/sessions): a full-pane main view switched
          with ConversationPane via v-show so the chat keeps its state. -->
@@ -2972,7 +3049,11 @@ function openPr(url: string): void {
       @login="() => { showSettings = false; openLogin(); }"
       @logout="confirmLogout"
       @close="showSettings = false; settingsInitialTab = undefined; settingsBrowserSection = 'settings'"
-    />
+    >
+      <template v-if="hostedChatEnabled" #provider-credentials>
+        <HostedChatCredentialsSettings :on-saved="onHostedChatCredentialsSaved" :focus-on-open="hostedChatSettingsRequested" />
+      </template>
+    </SettingsDialog>
     </ErrorBoundary>
 
     <!-- Status panel overlay (/status) — renders current client state -->
@@ -3069,8 +3150,10 @@ function openPr(url: string): void {
       :groups="mobileWorkspaceGroups"
       :flat-sessions="flatSessions"
       :pinned-sessions="pinnedSessions"
-      :hosted-chat-enabled="client.experimentalFlags.value['hosted_chat'] === true"
-      :hosted-sessions="hostedSessions"
+      :hosted-chat-enabled="hostedChatEnabled"
+      :area="hostedChatEnabled && mainView === 'hostedChat' ? 'chat' : 'work'"
+      :hosted-chat-id="client.hostedChatId.value"
+      :hosted-chat-section="hostedChatSection"
       :flat-has-more="flatSessionsHasMore"
       :flat-loading-more="flatSessionsLoadingMore"
       @open-task-center="client.openTaskCenter()"
@@ -3082,6 +3165,8 @@ function openPr(url: string): void {
       @select="handleSelectSession($event)"
       @create="runShortcutAction('newSession', 'button')"
       @open-hosted-chat="client.openHostedChat($event)"
+      @open-hosted-chat-section="client.openHostedChatSection($event)"
+      @switch-area="client.switchSidebarArea($event)"
       @create-in-workspace="handleCreateSessionInWorkspace($event)"
       @add-workspace="requestWorkspaceDialog()"
       @rename="(id, title) => renameSession(id, title)"
@@ -3125,7 +3210,11 @@ function openPr(url: string): void {
       @set-font-scale="setFontScaleFromSettings($event, 'mobile_settings')"
       @login="() => { showMobileSettings = false; openLogin(); }"
       @logout="confirmLogout"
-    />
+    >
+      <template v-if="hostedChatEnabled" #provider-credentials>
+        <HostedChatCredentialsSettings :on-saved="onHostedChatCredentialsSaved" />
+      </template>
+    </MobileSettingsSheet>
     </div>
     <UpdateDialog v-if="updateTracker.dialogOpen.value" />
     <PrPreviewModal v-if="prPreview.available.value || prPreview.modalOpen.value" v-model:open="prPreview.modalOpen.value" />
@@ -3251,8 +3340,7 @@ function openPr(url: string): void {
 .side-handle { grid-column: 2; grid-row: 1 / -1; }
 .app:not(.mobile) > .con { grid-column: 3; grid-row: 1; }
 .app:not(.mobile) > .hosted-chat { grid-column: 3; grid-row: 1; }
-.app.mobile > .hosted-chat { grid-column: 1; grid-row: 1; }
-
+.app.mobile > .hosted-chat { grid-column: 1; grid-row: 2; }
 .right-panel-live {
   position: absolute;
   top: var(--space-1);

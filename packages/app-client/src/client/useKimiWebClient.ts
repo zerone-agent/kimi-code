@@ -455,6 +455,7 @@ const rawState: ExtendedState = reactive({
   },
   mainView: 'chat',
   hostedChatId: undefined,
+  hostedChatSection: undefined,
   dashboardTarget: null,
   taskCenterTarget: null,
 });
@@ -3675,7 +3676,10 @@ export function useKimiWebClient() {
     openTaskCenter: sessionRoute.openTaskCenter,
     openDashboard: sessionRoute.openDashboard,
     openHostedChat: sessionRoute.openHostedChat,
+    openHostedChatSection: sessionRoute.openHostedChatSection,
+    switchSidebarArea: sessionRoute.switchSidebarArea,
     hostedChatId: computed(() => rawState.hostedChatId),
+    hostedChatSection: computed(() => rawState.hostedChatSection),
     mainView: computed(() => rawState.mainView),
     pendingBySession,
     unreadBySession,

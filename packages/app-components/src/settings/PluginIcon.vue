@@ -5,7 +5,9 @@ import { Icon } from '@moonshot-ai/app-ui';
 const props = withDefaults(defineProps<{
   src?: string;
   size?: 'md' | 'lg';
-}>(), { size: 'md' });
+  fallbackIcon?: 'plugin' | 'skill';
+  loading?: 'lazy' | 'eager';
+}>(), { size: 'md', fallbackIcon: 'plugin' });
 
 const failed = ref(false);
 watch(() => props.src, () => {
@@ -19,10 +21,11 @@ watch(() => props.src, () => {
       v-if="src && !failed"
       class="plugin-icon__image"
       :src="src"
+      :loading="loading"
       alt=""
       @error="failed = true"
     >
-    <Icon v-else name="plugin" :size="size === 'lg' ? 'lg' : 'md'" />
+    <Icon v-else :name="fallbackIcon" :size="size === 'lg' ? 'lg' : 'md'" />
   </span>
 </template>
 

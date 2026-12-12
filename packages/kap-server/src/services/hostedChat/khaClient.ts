@@ -10,8 +10,8 @@ export class KhaRequestError extends Error {
 export class KhaClient {
   private readonly key: string;
 
-  constructor(key: string | undefined = process.env['KIMI_HOSTED_AGENTS_API_KEY']) {
-    if (!key?.trim()) throw new KhaRequestError(503, 'KIMI_HOSTED_AGENTS_API_KEY is not configured');
+  constructor(key: string | undefined) {
+    if (!key?.trim()) throw new KhaRequestError(503, 'KHA API key is not configured');
     this.key = key.trim();
   }
 

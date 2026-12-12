@@ -18,6 +18,7 @@ export interface HostedEvent {
   type: string;
   data?: Record<string, unknown>;
   processed_at?: string;
+  session_thread_id?: string;
 }
 
 export interface HostedFile {
@@ -41,19 +42,52 @@ export interface HostedArtifact {
   delivered_at: string;
 }
 
+interface HostedAgent {
+  id: string;
+  name: string;
+  scope?: string;
+  tools?: Array<{ type: string; name?: string }>;
+}
+
+export interface HostedEnvironment {
+  id: string;
+  name: string;
+  scope?: string;
+  build_status?: string;
+  archived_at?: string;
+  config?: { type: string };
+}
+
 export interface HostedConfig {
   configured: boolean;
-  agents: Array<{ id: string; name: string }>;
-  environments: Array<{ id: string; name: string; status?: string }>;
-  skills: Array<{ id: string; name: string; description: string; status: string }>;
-  plugins: Array<{ id: string; display_name: string; description: string; status: string }>;
+  agents: HostedAgent[];
+  environments: HostedEnvironment[];
+  skills: Array<{ id: string; name: string; display_name?: string; description: string; status: string; icon_url?: string }>;
+  plugins: Array<{ id: string; display_name: string; description: string; status: string; icon_url?: string }>;
   capability_error: string | null;
+}
+
+export interface HostedCapabilitySelection {
+  skill_ids?: string[];
+  plugin_ids?: string[];
+}
+
+export interface HostedAgentCapabilities extends Required<HostedCapabilitySelection> {
+  id: string;
+  version: string;
+  editable: boolean;
 }
 
 interface Envelope<T> {
   code: number;
   msg: string;
   data: T;
+}
+
+export class HostedChatRequestError extends Error {
+  constructor(readonly status: number, message: string) {
+    super(message);
+  }
 }
 
 function endpoint(path: string): string {
@@ -69,7 +103,7 @@ function headers(extra?: HeadersInit): Headers {
 
 async function response<T>(res: Response): Promise<T> {
   const body = await res.json() as Envelope<T>;
-  if (!res.ok || body.code !== 0) throw new Error(body.msg || `Request failed (${res.status})`);
+  if (!res.ok || body.code !== 0) throw new HostedChatRequestError(res.status, body.msg || `Request failed (${res.status})`);
   return body.data;
 }
 
@@ -77,7 +111,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   return response<T>(await fetch(endpoint(path), { ...init, headers: headers(init?.headers) }));
 }
 
-function json<T>(path: string, method: 'POST' | 'PATCH', body: unknown): Promise<T> {
+function json<T>(path: string, method: 'POST' | 'PATCH' | 'PUT', body: unknown): Promise<T> {
   return request<T>(path, {
     method,
     headers: { 'Content-Type': 'application/json' },
@@ -85,22 +119,32 @@ function json<T>(path: string, method: 'POST' | 'PATCH', body: unknown): Promise
   });
 }
 
+export interface HostedChatCredentials {
+  source: 'local' | 'environment' | null;
+}
+
 export const hostedSessions = ref<HostedSession[]>([]);
 
+let sessionsRequest = 0;
+
 export async function refreshHostedSessions(): Promise<void> {
+  const requestId = ++sessionsRequest;
   const result = await request<{ items: HostedSession[] }>('/sessions');
-  hostedSessions.value = result.items;
+  if (requestId === sessionsRequest) hostedSessions.value = result.items;
 }
 
 export const hostedChatApi = {
+  credentials: () => request<HostedChatCredentials>('/credentials'),
+  saveCredentials: (key: string) => json<HostedChatCredentials>('/credentials', 'PUT', { api_key: key }),
   config: () => request<HostedConfig>('/config'),
+  agentCapabilities: (id: string) => request<HostedAgentCapabilities>(`/agents/${encodeURIComponent(id)}/capabilities`),
+  saveAgentCapabilities: (id: string, version: string, changes: HostedCapabilitySelection) =>
+    json<HostedAgentCapabilities>(`/agents/${encodeURIComponent(id)}/capabilities`, 'PATCH', { ...changes, version }),
   session: (id: string) => request<HostedSession>(`/sessions/${encodeURIComponent(id)}`),
-  create: (agentId: string, environmentId: string, title: string, skillIds: string[], pluginIds: string[]) => json<HostedSession>('/sessions', 'POST', {
+  create: (agentId: string, environmentId: string, title: string) => json<HostedSession>('/sessions', 'POST', {
     agent_id: agentId,
     environment_id: environmentId,
     title,
-    skill_ids: skillIds,
-    plugin_ids: pluginIds,
   }),
   rename: (id: string, title: string) => json<HostedSession>(`/sessions/${encodeURIComponent(id)}`, 'PATCH', { title }),
   events: (id: string) => request<{ items: HostedEvent[]; stream_cursor?: string }>(`/sessions/${encodeURIComponent(id)}/events`),
