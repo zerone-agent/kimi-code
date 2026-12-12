@@ -2212,6 +2212,14 @@ export class DaemonKimiWebApi implements KimiWebApi {
     return { provider: toAppProvider(data.provider), modelsImported: data.models_imported };
   }
 
+  async connectZeroneRouter(apiKey: string): Promise<ImportCatalogProviderResult> {
+    const data = await this.http.post<WireImportCatalogProviderResult>(
+      '/providers:connect_zerone_router',
+      { api_key: apiKey },
+    );
+    return { provider: toAppProvider(data.provider), modelsImported: data.models_imported };
+  }
+
   async importCustomRegistry(
     input: ImportCustomRegistryInput,
   ): Promise<ImportCustomRegistryResult> {

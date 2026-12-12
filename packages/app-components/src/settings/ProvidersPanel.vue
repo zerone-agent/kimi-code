@@ -3,13 +3,14 @@ import { computed, onMounted, onUnmounted, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import type { AppProvider } from '@moonshot-ai/app-core/api';
 import { MANAGED_KIMI_CODE_PROVIDER_ID } from '@moonshot-ai/app-core/api';
-import { providerDisplayName, providerModelRows } from '@moonshot-ai/app-core/lib';
+import { isZeroneRouterProvider, providerDisplayName, providerModelRows, ZERONE_ROUTER_PROVIDER_ID, ZERONE_ROUTER_NAME } from '@moonshot-ai/app-core/lib';
 import { useKimiWebClient } from '@moonshot-ai/app-client/client';
 import { Badge, Button, Icon, Spinner } from '@moonshot-ai/app-ui';
 import AddProviderPage from './AddProviderPage.vue';
 import ManagedProviderView from './ManagedProviderView.vue';
 import ProviderBrandIcon from './ProviderBrandIcon.vue';
 import ProviderForm from './ProviderForm.vue';
+import ZeroneRouterProviderView from './ZeroneRouterProviderView.vue';
 
 const emit = defineEmits<{
   login: [];
@@ -19,7 +20,8 @@ type PanelView =
   | { kind: 'list' }
   | { kind: 'add' }
   | { kind: 'edit'; provider: AppProvider }
-  | { kind: 'managed' };
+  | { kind: 'managed' }
+  | { kind: 'router' };
 
 const { t } = useI18n();
 const client = useKimiWebClient();
@@ -30,9 +32,16 @@ const view = ref<PanelView>({ kind: 'list' });
 const flashId = ref('');
 let flashTimer = 0;
 
+const routerProvider = computed(() =>
+  client.providers.value.find((provider) => isZeroneRouterProvider(provider.id, provider)),
+);
+const routerConflict = computed(() =>
+  client.providers.value.find((provider) => provider.id === ZERONE_ROUTER_PROVIDER_ID && !isZeroneRouterProvider(provider.id, provider)),
+);
+
 const customProviders = computed<AppProvider[]>(() =>
   [...client.providers.value]
-    .filter((p) => p.id !== MANAGED_KIMI_CODE_PROVIDER_ID)
+    .filter((p) => p.id !== MANAGED_KIMI_CODE_PROVIDER_ID && !isZeroneRouterProvider(p.id, p))
     .sort((a, b) => a.id.localeCompare(b.id)),
 );
 
@@ -129,6 +138,16 @@ function onManagedRow(): void {
             </template>
             <span v-else class="pp-login-tag">{{ t('providers.loginAction') }}</span>
           </button>
+          <button type="button" class="pp-row" @click="navigate({ kind: 'router' })">
+            <ProviderBrandIcon :id="ZERONE_ROUTER_PROVIDER_ID" size="sm" />
+            <div class="grow">
+              <span class="pp-id">{{ ZERONE_ROUTER_NAME }}</span>
+              <Badge variant="neutral" size="sm">{{ t('providers.managedBuiltin') }}</Badge>
+            </div>
+            <span v-if="routerProvider?.hasApiKey" class="pp-count">{{ t('providers.modelCount', { count: modelCountFor(routerProvider) }) }}</span>
+            <span v-else class="pp-pending">{{ t('providers.router.connect') }}</span>
+            <span class="pp-chev"><Icon name="chevron-right" size="sm" /></span>
+          </button>
         </div>
 
         <h4 class="pp-group-title">{{ t('providers.groupCustom') }}</h4>
@@ -180,6 +199,15 @@ function onManagedRow(): void {
       :provider="managedProvider"
       @cancel="backToList"
       @login="emit('login')"
+    />
+
+    <ZeroneRouterProviderView
+      v-else-if="view.kind === 'router'"
+      :provider="routerProvider"
+      :conflicting-provider="routerConflict"
+      @cancel="backToList"
+      @disconnected="backToList"
+      @edit="navigate({ kind: 'edit', provider: $event })"
     />
   </section>
 </template>

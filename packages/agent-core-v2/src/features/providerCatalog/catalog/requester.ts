@@ -1,5 +1,7 @@
 import type { LlmRequest } from '@moonshot-ai/core/llm/request';
 import type { LlmRequester } from '@moonshot-ai/core/llm/requester';
+import { zeroneRouterRequester } from '@moonshot-ai/core/llm/builtin/provider/zerone-router';
+import { isZeroneRouterProvider } from '@moonshot-ai/kimi-code-oauth/zerone-router';
 import type { Model } from '#/features/providerCatalog/catalog/model/catalog';
 import type { Protocol } from '#/features/providerCatalog/catalog/protocol/protocol';
 import { getProviderDefinition } from '#/features/providerCatalog/catalog/provider/provider-definition';
@@ -47,7 +49,10 @@ export function routeFor(model: Model, presets: ProviderRequesterPresets): Adapt
   switch (model.protocol) {
     case 'openai':
       return {
-        requester: definition?.requester ?? presets.openAI,
+        requester: isZeroneRouterProvider(model.providerName, {
+          type: model.providerType,
+          baseUrl: model.endpoint.baseUrl,
+        }) ? zeroneRouterRequester : definition?.requester ?? presets.openAI,
         options: {
           reasoningKey:
             definition?.requester === undefined ? openAIReasoningKeyFor(model) : undefined,

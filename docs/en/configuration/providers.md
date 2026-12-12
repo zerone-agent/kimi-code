@@ -20,6 +20,21 @@ All providers communicate with models in streaming mode by default. Capabilities
 
 **Credential priority**: `api_key` or `api_key_env` (mutually exclusive alternatives — set exactly one) > `[providers.<name>.env]` sub-table key (only when neither is present) > if all are absent, startup fails with an error. Except for the explicitly declared `api_key_env`, the CLI does not fall back to shell environment variables for credentials. See [Config overrides: provider credentials](./overrides.md#provider-credentials).
 
+## Connect Zerone Router in desktop and Web
+
+Zerone Router's built-in API key connection is available by default and does not require a Kimi login. This connection offers only `auto` and Kimi models; the model list currently excludes `kimi-3-*` models.
+
+1. Open **Settings → Model Providers → Zerone Router**, enter an API key for model inference, and connect. A Dashboard management key cannot be used for this connection.
+2. After validation succeeds, the model list is synced automatically. On the first connection, `auto` is preferred if no default model is set; an existing default stays unchanged. You can then switch models in the model picker.
+
+On the same page, you can refresh models, update the API key, disconnect, or open advanced model settings. Failed validation or refresh keeps the existing key and models.
+
+We recommend `auto` for automatic model selection. With data sensitivity routing enabled, Router's locally deployed `decision` model first assesses the sensitivity of the data and request: sensitive requests are handled by internal models, and only requests classified as non-sensitive can be sent to public models. Choosing a specific Kimi model sends the request directly to that model. Router selects the actual target for `auto`, independently of the client's Kimi-only model list.
+
+The Router model list currently provides model IDs only. New models use a default context length of 512,000 tokens (500K, where K is 1,024 tokens). Image input and Thinking mode still follow the existing OpenAI model-name detection rules; the Router catalog does not confirm those capabilities. Adjust these settings to match confirmed model capabilities in advanced model settings; subsequent refreshes preserve your settings.
+
+This connection does not provide browser authorization, subscription plans, or remaining quota displays.
+
 ## `/provider` — interactive provider management
 
 Prefer not to edit TOML by hand? Type `/provider` in the TUI to open the **provider manager**, where you can interactively add or remove providers.

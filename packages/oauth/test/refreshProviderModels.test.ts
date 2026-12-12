@@ -7,6 +7,7 @@ import {
   type ManagedKimiConfigShape,
 } from '../src/managed-kimi-code';
 import { refreshProviderModels } from '../src/refreshProviderModels';
+import { ZERONE_ROUTER_BASE_URL, ZERONE_ROUTER_PROVIDER_ID } from '../src/zerone-router';
 
 type FetchMock = (
   input: Parameters<typeof fetch>[0],
@@ -49,6 +50,143 @@ function makeRefreshHost(initial: ManagedKimiConfigShape): {
     setConfig,
   };
 }
+
+describe('Zerone Router model refresh', () => {
+  function routerConfig(): ManagedKimiConfigShape {
+    return {
+      providers: {
+        [ZERONE_ROUTER_PROVIDER_ID]: { type: 'openai', baseUrl: ZERONE_ROUTER_BASE_URL, apiKey: 'YOUR_API_KEY' },
+        example: { type: 'openai', baseUrl: 'https://example.test/v1' },
+      },
+      models: {
+        'zerone-router/auto': { provider: ZERONE_ROUTER_PROVIDER_ID, model: 'auto', maxContextSize: 64000, capabilities: ['tool_use'] },
+        'zerone-router/kimi-old': { provider: ZERONE_ROUTER_PROVIDER_ID, model: 'kimi-old', maxContextSize: 32000 },
+        example: { provider: 'example', model: 'example', maxContextSize: 32000 },
+      },
+      defaultModel: 'zerone-router/auto',
+    };
+  }
+
+  it('refreshes models in one write and preserves existing model settings and other providers', async () => {
+    const host = makeRefreshHost(routerConfig());
+    vi.stubGlobal('fetch', vi.fn<typeof fetch>().mockResolvedValue(Response.json({ data: [{ id: 'auto' }, { id: 'kimi-new' }] })));
+    const result = await refreshProviderModels({
+      ...host, getConfig: async () => host.current(), resolveOAuthToken: vi.fn(),
+    });
+    expect(result).toMatchObject({ changed: [{ providerId: ZERONE_ROUTER_PROVIDER_ID, added: 1, removed: 1 }], failed: [] });
+    expect(host.removeProvider).not.toHaveBeenCalled();
+    expect(host.setConfig).toHaveBeenCalledTimes(1);
+    expect(host.current().models?.['zerone-router/auto']?.maxContextSize).toBe(64000);
+    expect(host.current().models?.['zerone-router/kimi-old']).toBeUndefined();
+    expect(host.current().models?.['example']).toEqual(routerConfig().models?.['example']);
+    expect(host.current().providers['example']).toEqual(routerConfig().providers['example']);
+    expect(host.current().defaultModel).toBe('zerone-router/auto');
+  });
+
+  it.each(['gpt-example', 'kimi-3-example'])('removes excluded model %s and its default selection even when the upstream still offers it', async (id) => {
+    const config = routerConfig();
+    config.models!['my-other-model'] = { provider: ZERONE_ROUTER_PROVIDER_ID, model: id, maxContextSize: 64000 };
+    config.defaultModel = 'my-other-model';
+    config.thinking = { enabled: true };
+    const host = makeRefreshHost(config);
+    vi.stubGlobal('fetch', vi.fn<typeof fetch>().mockResolvedValue(Response.json({
+      data: [{ id: 'auto' }, { id: 'kimi-old' }, { id }],
+    })));
+    const result = await refreshProviderModels({ ...host, getConfig: async () => host.current(), resolveOAuthToken: vi.fn() });
+    expect(result).toMatchObject({ changed: [{ providerId: ZERONE_ROUTER_PROVIDER_ID, added: 0, removed: 1 }], failed: [] });
+    expect(host.current().models?.['my-other-model']).toBeUndefined();
+    expect(Object.values(host.current().models ?? {}).map((model) => model.model)).toEqual(['auto', 'kimi-old', 'example']);
+    expect(host.current().defaultModel).toBeUndefined();
+    expect(host.current().thinking).toBeUndefined();
+  });
+
+  it.each(['gpt-example', 'kimi-3-example'])('keeps the existing catalog when the upstream offers only excluded model %s', async (id) => {
+    const host = makeRefreshHost(routerConfig());
+    vi.stubGlobal('fetch', vi.fn<typeof fetch>().mockResolvedValue(Response.json({ data: [{ id }] })));
+    const result = await refreshProviderModels({ ...host, getConfig: async () => host.current(), resolveOAuthToken: vi.fn() });
+    expect(result.failed).toEqual([{ provider: ZERONE_ROUTER_PROVIDER_ID, reason: 'No supported Zerone Router models are available.' }]);
+    expect(host.setConfig).not.toHaveBeenCalled();
+    expect(host.current()).toEqual(routerConfig());
+  });
+
+  it('uses environment credentials without persisting their value', async () => {
+    const config = routerConfig();
+    config.providers[ZERONE_ROUTER_PROVIDER_ID] = { type: 'openai', baseUrl: ZERONE_ROUTER_BASE_URL, apiKeyEnv: 'EXAMPLE_API_KEY' };
+    vi.stubEnv('EXAMPLE_API_KEY', 'YOUR_API_KEY');
+    const host = makeRefreshHost(config);
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(Response.json({ data: [{ id: 'auto' }] }));
+    vi.stubGlobal('fetch', fetchMock);
+    const result = await refreshProviderModels({ ...host, getConfig: async () => host.current(), resolveOAuthToken: vi.fn() });
+    expect(result.failed).toEqual([]);
+    expect(fetchMock).toHaveBeenCalledWith(`${ZERONE_ROUTER_BASE_URL}/models`, expect.objectContaining({
+      headers: expect.objectContaining({ Authorization: 'Bearer YOUR_API_KEY' }),
+    }));
+    expect(host.current().providers[ZERONE_ROUTER_PROVIDER_ID]).toEqual(config.providers[ZERONE_ROUTER_PROVIDER_ID]);
+  });
+
+  it.each([401, 503])('keeps working configuration when the catalog request fails (%i)', async (status) => {
+    const host = makeRefreshHost(routerConfig());
+    vi.stubGlobal('fetch', vi.fn<typeof fetch>().mockResolvedValue(new Response('YOUR_API_KEY', { status })));
+    const result = await refreshProviderModels({ ...host, getConfig: async () => host.current(), resolveOAuthToken: vi.fn() });
+    expect(result.failed).toHaveLength(1);
+    expect(result.failed[0]?.reason).not.toContain('YOUR_API_KEY');
+    expect(host.setConfig).not.toHaveBeenCalled();
+    expect(host.current()).toEqual(routerConfig());
+  });
+
+  it.each(['removed', 'credential', 'endpoint'] as const)('does not overwrite a provider changed during fetching: %s', async (change) => {
+    const initial = routerConfig();
+    const fresh = structuredClone(initial);
+    if (change === 'removed') delete fresh.providers[ZERONE_ROUTER_PROVIDER_ID];
+    if (change === 'credential') fresh.providers[ZERONE_ROUTER_PROVIDER_ID] = { ...fresh.providers[ZERONE_ROUTER_PROVIDER_ID], apiKey: 'YOUR_NEW_API_KEY' };
+    if (change === 'endpoint') fresh.providers[ZERONE_ROUTER_PROVIDER_ID] = { ...fresh.providers[ZERONE_ROUTER_PROVIDER_ID], baseUrl: 'https://example.test/v1' };
+    const host = makeRefreshHost(fresh);
+    const getConfig = vi.fn().mockResolvedValueOnce(initial).mockImplementation(async () => host.current());
+    vi.stubGlobal('fetch', vi.fn<typeof fetch>().mockResolvedValue(Response.json({ data: [{ id: 'auto' }] })));
+    await refreshProviderModels({ ...host, getConfig, resolveOAuthToken: vi.fn() });
+    expect(host.setConfig).not.toHaveBeenCalled();
+    expect(host.removeProvider).not.toHaveBeenCalled();
+    expect(host.current()).toEqual(fresh);
+  });
+
+  it('applies refreshed models to the latest user settings and default', async () => {
+    const initial = routerConfig();
+    const fresh = structuredClone(initial);
+    fresh.models!['zerone-router/auto'] = { ...fresh.models!['zerone-router/auto'], maxContextSize: 128000 };
+    fresh.defaultModel = 'example';
+    const host = makeRefreshHost(fresh);
+    const getConfig = vi.fn().mockResolvedValueOnce(initial).mockImplementation(async () => host.current());
+    vi.stubGlobal('fetch', vi.fn<typeof fetch>().mockResolvedValue(Response.json({ data: [{ id: 'auto' }] })));
+    const result = await refreshProviderModels({ ...host, getConfig, resolveOAuthToken: vi.fn() });
+    expect(result.failed).toEqual([]);
+    expect(host.current().models?.['zerone-router/auto']?.maxContextSize).toBe(128000);
+    expect(host.current().defaultModel).toBe('example');
+  });
+
+  it('does not fetch Router for an OAuth-only or different-provider refresh', async () => {
+    const host = makeRefreshHost(routerConfig());
+    const fetchMock = vi.fn<typeof fetch>();
+    vi.stubGlobal('fetch', fetchMock);
+    await refreshProviderModels({ ...host, getConfig: async () => host.current(), resolveOAuthToken: vi.fn() }, { scope: 'oauth' });
+    await refreshProviderModels({ ...host, getConfig: async () => host.current(), resolveOAuthToken: vi.fn() }, { providerId: 'example' });
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(host.setConfig).not.toHaveBeenCalled();
+  });
+
+  it('stops the refresh after a rejected Router write instead of continuing with stale provider snapshots', async () => {
+    const initial = routerConfig();
+    initial.providers['moonshot-cn'] = { type: 'kimi', apiKey: 'YOUR_API_KEY' };
+    const host = makeRefreshHost(initial);
+    host.setConfig.mockRejectedValue(new Error('Configuration changed; retry the operation.'));
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(Response.json({ data: [{ id: 'auto' }] }));
+    vi.stubGlobal('fetch', fetchMock);
+    const result = await refreshProviderModels({ ...host, getConfig: async () => host.current(), resolveOAuthToken: vi.fn() });
+    expect(result.changed).toEqual([]);
+    expect(result.failed).toEqual([{ provider: ZERONE_ROUTER_PROVIDER_ID, reason: 'Configuration changed; retry the operation.' }]);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(host.current()).toEqual(initial);
+  });
+});
 
 describe('refreshProviderModels', () => {
   it('refreshes managed Kimi Code against environment endpoints over persisted config', async () => {

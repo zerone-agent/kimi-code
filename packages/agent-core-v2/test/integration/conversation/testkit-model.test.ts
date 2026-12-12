@@ -1,10 +1,11 @@
-import { readFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import { delimiter, join } from 'node:path';
 import { PassThrough, Readable } from 'node:stream';
 
 import { createTestHome, deferred, fakeMcpServer, readMcpCalls, readMcpStarts } from '@moonshot-ai/testkit/fixtures';
 import { agent as subagent, call, createFakeModel, held, reply, say, thinkSigned, withUsage } from '@moonshot-ai/testkit/model';
 import { verifyModelOnce } from '@moonshot-ai/testkit/vitest';
+import { ZERONE_ROUTER_BASE_URL, ZERONE_ROUTER_CONTEXT_SIZE, ZERONE_ROUTER_PROVIDER_ID } from '@moonshot-ai/kimi-code-oauth/zerone-router';
 import { expect, test as base, vi } from 'vitest';
 
 import { IAgentUserToolService } from '#/agent/userTool/userTool';
@@ -33,6 +34,51 @@ import {
 const test = base.extend<TestkitAgentFixtures>(testkitAgentFixtures());
 
 const completed = expect.objectContaining({ event: 'turn.ended', args: expect.objectContaining({ reason: 'completed' }) });
+
+base.for([
+  { provider: ZERONE_ROUTER_PROVIDER_ID, baseUrl: ZERONE_ROUTER_BASE_URL, modelId: 'auto', sendsCacheKey: false },
+  { provider: ZERONE_ROUTER_PROVIDER_ID, baseUrl: ZERONE_ROUTER_BASE_URL, modelId: 'kimi-example', sendsCacheKey: false },
+  { provider: 'openai', baseUrl: 'https://api.example.test/v1', modelId: 'example', sendsCacheKey: true },
+  { provider: ZERONE_ROUTER_PROVIDER_ID, baseUrl: 'https://api.example.test/v1', modelId: 'example', sendsCacheKey: true },
+])('preserves streamed tools and history while routing $provider/$modelId through $baseUrl', async ({ provider, baseUrl, modelId, sendsCacheKey }) => {
+  const home = await createTestHome('router-protocol');
+  const model = createFakeModel();
+  const agent = await openTestAgent(
+    { model, cwd: home.workspace },
+    configServices(() => ({
+      providers: { [provider]: { type: 'openai', apiKey: 'YOUR_API_KEY', baseUrl } },
+      models: { 'mock-model': { provider, model: modelId, maxContextSize: ZERONE_ROUTER_CONTEXT_SIZE, capabilities: ['tool_use'] } },
+      defaultModel: 'mock-model',
+    })),
+    permissionModeServices('yolo'),
+  );
+  try {
+    await writeFile(join(home.workspace, 'router-example.txt'), 'router tool result');
+    model.script(call('Read', { path: 'router-example.txt' }, { id: 'router_read' }), say('The file was read.'));
+    await agent.rpc.prompt({ input: [{ type: 'text', text: 'Read router-example.txt.' }] });
+    expect(await agent.untilTurnEnd()).toContainEqual(completed);
+
+    const requests = model.requests('main');
+    expect(requests).toHaveLength(2);
+    for (const request of requests) {
+      expect(request.body).toMatchObject({ model: modelId, stream: true });
+      expect(request.tools).toContain('Read');
+      expect(Object.hasOwn(request.body as object, 'prompt_cache_key')).toBe(sendsCacheKey);
+      const tools = (request.body as { tools: Array<{ function: { parameters: Record<string, unknown> } }> }).tools;
+      for (const tool of tools) {
+        expect(Object.hasOwn(tool.function.parameters, '$schema')).toBe(sendsCacheKey);
+      }
+    }
+    expect(requests[1]!.view.messages.filter(({ role }) => role === 'tool')).toEqual([
+      expect.objectContaining({ callId: 'router_read', text: expect.stringContaining('router tool result') }),
+    ]);
+    verifyModelOnce(model);
+  } finally {
+    await agent.dispose();
+    await model.close();
+    await home.remove();
+  }
+});
 
 test('completes a turn using an MCP server launched through a PATH shim, including .cmd on Windows', async ({ model }) => {
   const home = await createTestHome('mcp-path-shim');
