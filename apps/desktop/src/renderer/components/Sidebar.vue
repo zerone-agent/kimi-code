@@ -19,6 +19,7 @@ import {
 } from '@moonshot-ai/app-core/lib';
 import { SearchSessionsDialog } from '@moonshot-ai/app-components';
 import UpdateIndicator from './UpdateIndicator.vue';
+import WorkbenchNav from '../securities/WorkbenchNav.vue';
 import DebugMenu from './DebugMenu.vue';
 import UserMenu from './UserMenu.vue';
 import HistoryNavButtons from './window/HistoryNavButtons.vue';
@@ -445,6 +446,8 @@ function onLogoClick(): void {
           @update:model-value="setStatusTab"
         />
       </div>
+
+      <WorkbenchNav v-if="!desktopBridge" />
 
       <SessionListPanel
         ref="panelRef"

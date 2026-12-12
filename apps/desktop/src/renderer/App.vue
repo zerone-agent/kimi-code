@@ -23,6 +23,8 @@ import WorkspaceTaskCenterView from './components/WorkspaceTaskCenterView.vue';
 import WorkspaceTaskProject from './components/WorkspaceTaskProject.vue';
 import WorkspaceDashboardView from './components/WorkspaceDashboardView.vue';
 import Sidebar from './components/Sidebar.vue';
+import SecuritiesWorkbench from './securities/Workbench.vue';
+import { securities } from './securities/state';
 import { ResizeHandle } from '@moonshot-ai/app-components';
 import ConversationPane from './components/chat/ConversationPane.vue';
 import PanelTabs from './components/panel/PanelTabs.vue';
@@ -249,7 +251,7 @@ async function openTaskConversation(source: TaskSessionSource, anchor?: { turnNu
     client.notify({ severity: 'warning', title: t('workspace.taskCenter.notFound') });
   }
 }
-const showChatPanels = computed(() => (client.mainView.value !== 'dashboard' && client.mainView.value !== 'taskCenter'));
+const showChatPanels = computed(() => (!securities.active && client.mainView.value !== 'dashboard' && client.mainView.value !== 'taskCenter'));
 provide(OpenMarketCardKey, (workspaceId, cardId) => {
   if (!workspaces.visibleWorkspaceIds.has(workspaceId) || client.activeWorkspaceId.value !== workspaceId) {
     client.notify({ severity: 'warning', title: t('workspace.market.unavailable') });
@@ -2708,11 +2710,11 @@ function openPr(url: string): void {
         :dragging="sidebarDragging"
         :moving="layoutMotion.layoutMoving.value"
         :col-width="sideWidth"
-        @select="handleSelectSession($event)"
-        @create="runShortcutAction('newSession', 'button')"
-        @open-task-center="client.openTaskCenter()"
-        @open-dashboard="client.openDashboard"
-        @create-in-workspace="handleCreateSessionInWorkspace($event)"
+        @select="securities.active = false; handleSelectSession($event)"
+        @create="securities.active = false; runShortcutAction('newSession', 'button')"
+        @open-task-center="securities.active = false; client.openTaskCenter()"
+        @open-dashboard="securities.active = false; client.openDashboard()"
+        @create-in-workspace="securities.active = false; handleCreateSessionInWorkspace($event)"
         @add-workspace="requestWorkspaceDialog()"
         @edit-workspace="openWorkspaceEditor($event)"
         @add-workspace-paths="void handleDropWorkspacePaths($event)"
@@ -2747,9 +2749,11 @@ function openPr(url: string): void {
       @open-settings="runShortcutAction('openSettings', 'button')"
     />
 
+    <SecuritiesWorkbench v-if="securities.active" />
+
     <ConversationPane
       ref="conversationPaneRef"
-      v-show="mainView === 'chat'"
+      v-show="!securities.active && mainView === 'chat'"
       :mobile="isMobile"
       :right-panel-open="panel.panelVisible.value"
       :conversation-width="panel.conversationWidth.value"
@@ -2790,10 +2794,10 @@ function openPr(url: string): void {
 
     <!-- Session admin page (/admin/sessions): a full-pane main view switched
          with ConversationPane via v-show so the chat keeps its state. -->
-    <WorkspaceTaskCenterView v-if="mainView === 'taskCenter'" :mobile="isMobile" @conversation="openTaskConversation" @add-workspace="requestWorkspaceDialog()" />
-    <WorkspaceDashboardView v-if="mainView === 'dashboard' || client.dashboardTarget.value" :mobile="isMobile" />
+    <WorkspaceTaskCenterView v-if="!securities.active && mainView === 'taskCenter'" :mobile="isMobile" @conversation="openTaskConversation" @add-workspace="requestWorkspaceDialog()" />
+    <WorkspaceDashboardView v-if="!securities.active && (mainView === 'dashboard' || client.dashboardTarget.value)" :mobile="isMobile" />
     <SessionAdminView
-      v-show="mainView === 'sessionAdmin'"
+      v-show="!securities.active && mainView === 'sessionAdmin'"
       :batch-running="sessionAdminBatchRunning"
       @archive-sessions="(ids) => void runSessionAdminBatch('archive', ids)"
       @restore-sessions="(ids) => void runSessionAdminBatch('restore', ids)"
