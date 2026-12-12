@@ -7,7 +7,7 @@ const mainView = ref('chat');
 const experimentalFlags = ref<Record<string, boolean>>({});
 const openCapabilities = vi.fn();
 vi.mock('@moonshot-ai/app-client/client', () => ({
-  useKimiWebClient: () => ({ mainView, experimentalFlags, openCapabilities, flatSessions: ref([]), doneSessions: ref([]), backend: ref('local') }),
+  useKimiWebClient: () => ({ mainView, experimentalFlags, openCapabilities, flatSessions: ref([]), doneSessions: ref([]), backend: ref('local'), hostedChatId: ref(undefined), hostedChatSection: ref(undefined) }),
 }));
 vi.mock('@moonshot-ai/app-client/stores', () => ({
   sessionViewsStore: () => ({ sessionsForView: [], pinnedSessions: [], pendingBySession: {}, unreadBySession: {}, workspaceGroups: [] }),
@@ -33,6 +33,77 @@ vi.mock('../../src/renderer/composables/useShortcuts', () => ({
 
 import Sidebar from '../../src/renderer/components/Sidebar.vue';
 import { securities as workbenchState } from '../../src/renderer/securities/state';
+
+it('opens the securities workbench from desktop Work and hides it in Chat', async () => {
+  vi.stubGlobal('kimiDesktop', {});
+  experimentalFlags.value = { hosted_chat: true };
+  workbenchState.active = false;
+  workbenchState.selecting = false;
+  const host = document.createElement('div');
+  const app = createApp({ render: () => h(Sidebar, {
+    onSwitchArea: (area: 'work' | 'chat') => { mainView.value = area === 'chat' ? 'hostedChat' : 'chat'; },
+  }) }).use(createKimiI18n({ locale: 'en' }));
+  document.body.append(host);
+  app.mount(host);
+  try {
+    const workbench = [...host.querySelectorAll('button')].find(item => item.textContent?.includes('我的工作台'));
+    expect(workbench).toBeDefined();
+    expect(getComputedStyle(workbench!.closest('section')!).display).not.toBe('none');
+    workbench!.click();
+    await nextTick();
+    expect(workbenchState.active).toBe(true);
+    expect(workbenchState.selecting).toBe(true);
+    const chat = [...host.querySelectorAll('button')].find(item => item.textContent?.trim() === 'Chat');
+    expect(chat).toBeDefined();
+    chat!.click();
+    await nextTick();
+    expect(host.querySelector('nav[aria-label="Chat"]')).not.toBeNull();
+    expect(getComputedStyle(workbench!.closest('section')!).display).toBe('none');
+    const work = [...host.querySelectorAll('button')].find(item => item.textContent?.trim() === 'Work');
+    expect(work).toBeDefined();
+    work!.click();
+    await nextTick();
+    expect(getComputedStyle(workbench!.closest('section')!).display).not.toBe('none');
+  } finally {
+    app.unmount();
+    host.remove();
+    mainView.value = 'chat';
+    experimentalFlags.value = {};
+    workbenchState.active = false;
+    workbenchState.selecting = false;
+    vi.unstubAllGlobals();
+  }
+});
+
+it.each([undefined, false])('opens Hosted Chat with retired flag %s', async (enabled) => {
+  const host = document.createElement('div');
+  const switchArea = vi.fn((area: 'work' | 'chat') => {
+    mainView.value = area === 'chat' ? 'hostedChat' : 'chat';
+  });
+  const app = createApp({ render: () => h(Sidebar, { onSwitchArea: switchArea }) }).use(createKimiI18n({ locale: 'en' }));
+  document.body.append(host);
+  experimentalFlags.value = enabled === undefined ? {} : { hosted_chat: enabled };
+  app.mount(host);
+  try {
+    const chat = [...host.querySelectorAll('button')].find(item => item.textContent?.trim() === 'Chat');
+    expect(chat).toBeDefined();
+    chat!.click();
+    await nextTick();
+    expect(switchArea).toHaveBeenCalledWith('chat');
+    expect(host.querySelector('nav[aria-label="Chat"]')).not.toBeNull();
+    const work = [...host.querySelectorAll('button')].find(item => item.textContent?.trim() === 'Work');
+    expect(work).toBeDefined();
+    work!.click();
+    await nextTick();
+    expect(switchArea).toHaveBeenLastCalledWith('work');
+    expect(host.querySelector('nav[aria-label="Chat"]')).toBeNull();
+  } finally {
+    app.unmount();
+    host.remove();
+    mainView.value = 'chat';
+    experimentalFlags.value = {};
+  }
+});
 
 it('offers the task center without a project or conversation and marks the global page active', async () => {
   const host = document.createElement('div');

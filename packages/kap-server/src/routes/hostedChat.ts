@@ -2,25 +2,12 @@ import { join } from 'node:path';
 import { Readable } from 'node:stream';
 import { buffer } from 'node:stream/consumers';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import { IFlagService } from '@moonshot-ai/agent-core-v2/app/flag/flag';
-import { registerFlagDefinition } from '@moonshot-ai/agent-core-v2/app/flag/flagRegistry';
 import { IBootstrapService, type Scope } from '@moonshot-ai/agent-core-v2';
 import { z } from 'zod';
 
 import { okEnvelope } from '../envelope';
 import { readPrivateFile, writePrivateFile } from '../services/auth/privateFiles';
 import { KhaClient, KhaRequestError } from '../services/hostedChat/khaClient';
-
-export const HOSTED_CHAT_FLAG_ID = 'hosted_chat';
-
-registerFlagDefinition({
-  id: HOSTED_CHAT_FLAG_ID,
-  title: 'Hosted Chat',
-  description: 'Use Kimi Hosted Agents in a separate Chat page.',
-  env: 'KIMI_CODE_EXPERIMENTAL_HOSTED_CHAT',
-  stages: { desktop: 'experimental', web: 'experimental' },
-  effectTiming: 'immediate',
-});
 
 const sessionParams = z.object({ id: z.string().regex(/^sesn_[a-zA-Z0-9_-]+$/) });
 const agentId = z.string().regex(/^agent_[a-zA-Z0-9_-]+$/);
@@ -143,13 +130,6 @@ export function registerHostedChatRoutes(app: FastifyInstance, core: Scope): voi
   async function createClient(): Promise<KhaClient> {
     return new KhaClient((await readCredentials()).key);
   }
-
-  app.addHook('preHandler', async (request, reply) => {
-    if (!/^\/(?:api\/v1\/)?hosted-chat(?:\/|$)/.test(new URL(request.url, 'http://localhost').pathname)) return;
-    if (!core.accessor.get(IFlagService).enabled(HOSTED_CHAT_FLAG_ID)) {
-      reply.code(404).send({ code: 404, msg: 'Hosted Chat is disabled', data: null });
-    }
-  });
 
   app.get('/hosted-chat/credentials', firstPartyRoute, async (request, reply) => {
     reply.header('Cache-Control', 'no-store');
