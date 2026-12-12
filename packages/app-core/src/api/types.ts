@@ -1737,7 +1737,7 @@ export interface KimiWebApi {
   importCatalogProvider(input: ImportCatalogProviderInput): Promise<ImportCatalogProviderResult>;
   importCustomRegistry(input: ImportCustomRegistryInput): Promise<ImportCustomRegistryResult>;
 
-  uploadFile(input: { file: Blob; name?: string; hostId?: string; onProgress?: (loaded: number, total: number) => void; signal?: AbortSignal }): Promise<{ id: string; name: string; mediaType: string; size: number }>;
+  uploadFile(input: { file: Blob; name?: string; hostId?: string; expiresInSec?: number; onProgress?: (loaded: number, total: number) => void; signal?: AbortSignal }): Promise<{ id: string; name: string; mediaType: string; size: number }>;
   getFileUrl(fileId: string): string;
   getFileBlob(fileId: string, options?: MediaBlobOptions): Promise<Blob>;
   getSessionMediaUrl(sessionId: string, fileId: string): string;

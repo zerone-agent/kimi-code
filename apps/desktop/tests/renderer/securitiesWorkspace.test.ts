@@ -9,16 +9,20 @@ const fakes = vi.hoisted(() => ({
   client: null as unknown,
   plugins: null as unknown,
   authorization: null as unknown,
+  uploadFile: vi.fn(),
 }));
 vi.mock('@moonshot-ai/app-client/client', () => ({
   useKimiWebClient: () => fakes.client,
   connectEventsIfNeeded: vi.fn(),
+  getDeviceApi: () => ({ uploadFile: fakes.uploadFile }),
 }));
 vi.mock('@moonshot-ai/app-client/composables', () => ({
+  CUSTOM_INSTALL_ROW_ID: '__custom__',
   usePlugins: () => fakes.plugins,
   useMcpAuthorization: () => fakes.authorization,
 }));
 vi.mock('@moonshot-ai/app-components', async () => ({
+  AddProviderPage: { render: () => h('div', '模型服务表单') },
   PluginsPanel: {
     props: ['initialPluginId'],
     setup: (props: { initialPluginId?: string }) => () =>
@@ -55,14 +59,29 @@ const loadPluginCapabilities = vi.fn(async () => ({
   skills: [],
   mcpServers: [{ runtimeName: 'market-server', enabled: true }],
 }));
+const installSource = vi.fn();
+async function defaultFetchCatalog(url: string): Promise<Response> {
+  if (url.endsWith('/readme?lang=zh')) {
+    return new Response('社区技能使用说明\n\n[Codex](../../codex/market-demo/INSTALL-zh.md)');
+  }
+  return Response.json({ data: [] });
+}
+const fetchCatalog = vi.fn(defaultFetchCatalog);
 
 beforeEach(() => {
+  fetchCatalog.mockReset().mockImplementation(defaultFetchCatalog);
+  vi.stubGlobal('fetch', fetchCatalog);
+  vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
+  vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
+  installSource.mockReset();
+  fakes.uploadFile.mockReset();
   fakes.client = client;
   fakes.plugins = {
     state,
     rows,
     refresh: vi.fn(async () => {}),
     loadPluginCapabilities,
+    installSource,
   };
   fakes.authorization = {
     states: authorizationStates,
@@ -86,6 +105,7 @@ afterEach(() => {
   app?.unmount();
   app = undefined;
   document.body.replaceChildren();
+  vi.unstubAllGlobals();
 });
 
 async function mount(
@@ -218,7 +238,7 @@ describe('证券办公入口', () => {
     button('查看详情 ↗', plugin).click();
     await nextTick();
     expect(
-      document.querySelector('[data-plugin-details="kimi-datasource"]'),
+      document.querySelector('[data-plugin-details="data-plugin"]'),
     ).not.toBeNull();
     authorizationStates['market-server'] = { status: 'oauth-authorized' };
     await nextTick();
@@ -284,9 +304,10 @@ describe('证券办公入口', () => {
     );
   });
 
-  it('未连接的数据插件说明所需配置，搜索无结果时可以恢复目录', async () => {
+  it('插件目录展示设置中的未安装插件，搜索无结果时可以恢复目录', async () => {
+    rows.value = [{ id: 'company-announcements', displayName: '公司公告' }] as PluginViewModel[];
     await mount(Capabilities);
-    expect(host.textContent).toContain('未连接');
+    expect(host.textContent).toContain('未安装');
     const search = host.querySelector<HTMLInputElement>(
       '[aria-label="搜索插件"]',
     )!;
@@ -296,10 +317,27 @@ describe('证券办公入口', () => {
     expect(host.textContent).toContain('没有找到匹配的插件');
     button('查看所有插件').click();
     await nextTick();
-    expect(host.querySelectorAll('.plugin-catalog-card')).toHaveLength(6);
+    expect(host.querySelectorAll('[aria-labelledby="securities-code-plugins"] .plugin-catalog-card')).toHaveLength(1);
+  });
+
+  it('可按用途查找 Kimi 金融插件并打开官方详情页', async () => {
+    await mount(Capabilities);
+    const finance = host.querySelector('[aria-labelledby="securities-kimi-finance-plugins"]')!;
+    expect(finance.querySelectorAll('.plugin-catalog-card')).toHaveLength(6);
+    button('公告资讯').click();
+    await nextTick();
+    expect(finance.querySelectorAll('.plugin-catalog-card')).toHaveLength(1);
+    const link = finance.querySelector('a')!;
+    expect(link.getAttribute('aria-label')).toBe('在 Kimi 市场查看新华财经资讯');
+    expect(link.getAttribute('href')).toBe('https://www.kimi.com/plugins?pluginId=19f89ab5-4592-8191-8000-000056c7bd26');
   });
 
   it('把插件的输入要求和连接检查带入对话', async () => {
+    rows.value = [{
+      id: 'company-announcements',
+      displayName: '公司公告',
+      installedPlugin: { id: 'company-announcements', enabled: true, state: 'ok' },
+    }] as PluginViewModel[];
     const plugin = vi.fn();
     await mount(Capabilities, { onPlugin: plugin });
     const card = [...host.querySelectorAll('.plugin-catalog-card')].find(
@@ -308,13 +346,160 @@ describe('证券办公入口', () => {
     button('查看详情 ↗', card).click();
     await nextTick();
     const dialog = document.querySelector('[role="dialog"]')!;
-    expect(dialog.textContent).toContain('未连接');
     button('在对话中使用', dialog).click();
     expect(plugin).toHaveBeenCalledWith(
       '公司公告',
       expect.stringContaining('公司或证券代码、公告类型与时间范围'),
     );
     expect(plugin.mock.calls[0]?.[1]).toContain('检查连接、启用和授权状态');
+  });
+
+  it('已接入的 Kimi 和 Zerone 技能出现在全部和我的技能', async () => {
+    fetchCatalog.mockResolvedValueOnce(Response.json({
+      data: [{ id: 0, name: 'market-demo', description: '第三方市场介绍', category: '社区研究' }],
+    }));
+    await mount(Capabilities);
+    button('技能').click();
+    await vi.waitFor(() => expect(host.textContent).toContain('第三方市场介绍'));
+    expect(host.textContent).toContain('价值投资评分');
+    expect(host.textContent).toContain('客户账户解释');
+    expect(fetchCatalog).toHaveBeenCalledWith(
+      'https://skills-api.zerone.run/api/skills?lang=zh',
+      expect.objectContaining({ credentials: 'omit' }),
+    );
+    button('我的').click();
+    await nextTick();
+    const mySkills = host.querySelector('.skill-catalog')!;
+    expect(mySkills.textContent).toContain('价值投资评分');
+    expect(mySkills.textContent).toContain('第三方市场介绍');
+    expect(mySkills.textContent).not.toContain('客户账户解释');
+    const card = mySkills.querySelector<HTMLButtonElement>('[aria-label="查看market-demo详情"]')!;
+    card.click();
+    await vi.waitFor(() => expect(document.body.textContent).toContain('社区技能使用说明'));
+    const links = [...document.querySelectorAll('[role="dialog"] a')].map((link) => link.getAttribute('href'));
+    expect(links).toContain('https://skills.zerone.run/zh/skill/market-demo');
+    expect(links).toContain('https://skills-api.zerone.run/api/skills/market-demo/install?framework=codex&lang=zh');
+    expect(button('上传并安装技能').disabled).toBe(false);
+  });
+
+  it('安装 Kimi 工作台技能后可以在对话中使用对应的完整任务', async () => {
+    const prompt = vi.fn();
+    await mount(Capabilities, { onPrompt: prompt });
+    button('技能').click();
+    await nextTick();
+    const card = host.querySelector('[aria-label="查看股票技术分析详情"]')!.closest('article')!;
+    button('安装', card).click();
+    await nextTick();
+    button('我的').click();
+    await nextTick();
+    const installedCard = host.querySelector('[aria-label="查看股票技术分析详情"]')!.closest('article')!;
+    button('使用技能 ↗', installedCard).click();
+    expect(prompt).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'kimi:stock-technical-analysis' }),
+      expect.stringContaining('MACD、RSI 和布林带'),
+    );
+  });
+
+  it('预览并安装开源技能后，请求对话使用已注册的原生技能', async () => {
+    const prompt = vi.fn();
+    fetchCatalog.mockImplementation(async (url: string) => {
+      if (url.endsWith('/SKILL.md')) {
+        return new Response('---\nname: catalyst-calendar\ndescription: Calendar workflow\n---\n\nOrganize events by date.');
+      }
+      if (url.endsWith('/LICENSE')) return new Response('Example upstream license.');
+      return Response.json({ data: [] });
+    });
+    const installedPlugin = { id: 'finance-catalyst-calendar', displayName: '财报与事件日历', enabled: true, state: 'ok', skillCount: 1 };
+    fakes.uploadFile.mockResolvedValue({ id: 'f_skill' });
+    installSource.mockImplementation(async () => {
+      rows.value = [{ id: installedPlugin.id, displayName: installedPlugin.displayName, installedPlugin }] as PluginViewModel[];
+      return installedPlugin;
+    });
+    await mount(Capabilities, { onPrompt: prompt });
+    button('技能').click();
+    await nextTick();
+    host.querySelector<HTMLButtonElement>('[aria-label="查看财报与事件日历详情"]')!.click();
+    await vi.waitFor(() => expect(button('安装技能').disabled).toBe(false));
+    button('安装技能').click();
+    await vi.waitFor(() => expect(installSource).toHaveBeenCalledWith('upload:f_skill'));
+    await vi.waitFor(() => expect(button('使用技能')).not.toBeNull());
+    button('使用技能').click();
+    expect(prompt).toHaveBeenCalledWith(
+      expect.objectContaining({ nativeSkill: 'finance-catalyst-calendar:catalyst-calendar' }),
+      expect.stringContaining('事件日历'),
+    );
+  });
+
+  it('开源 MCP 预填已知配置，连接验证后可从插件详情进入对话', async () => {
+    const prompt = vi.fn();
+    const installedPlugin = { id: 'sec-edgar-filings', displayName: 'SEC EDGAR 公告', enabled: true, state: 'ok' };
+    fakes.uploadFile.mockImplementation(async ({ file }: { file: Blob }) => {
+      const reader = new FileReader();
+      const content = await new Promise<string>((resolve, reject) => {
+        reader.onload = () => {
+          if (typeof reader.result === 'string') resolve(reader.result);
+          else reject(new Error('Expected uploaded JSON text'));
+        };
+        reader.onerror = reject;
+        reader.readAsText(file);
+      });
+      expect(JSON.parse(content)).toMatchObject({
+        name: 'sec-edgar-filings',
+        verifyMcp: true,
+        mcpServers: { 'sec-edgar-filings': { transport: 'stdio', command: 'uvx', args: ['mcp-server-edgar==0.1.2'] } },
+      });
+      return { id: 'f_sec' };
+    });
+    installSource.mockImplementation(async () => {
+      rows.value = [{ id: installedPlugin.id, displayName: installedPlugin.displayName, installedPlugin }] as PluginViewModel[];
+      return installedPlugin;
+    });
+    await mount(Capabilities, { onPlugin: prompt });
+    host.querySelector<HTMLButtonElement>('[aria-label="安装SEC EDGAR 公告"]')!.click();
+    await nextTick();
+    const dialog = document.querySelector('[role="dialog"]')!;
+    expect(dialog.textContent).toContain('无需 API 密钥');
+    dialog.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    await vi.waitFor(() => expect(document.querySelector('[data-plugin-details="sec-edgar-filings"]')).not.toBeNull());
+    button('在对话中使用').click();
+    expect(prompt).toHaveBeenCalledWith('SEC EDGAR 公告', expect.stringContaining('sec-edgar-filings'));
+  });
+
+  it.each([
+    ['MCP', 'MCP 配置 JSON', '{"mcpServers":{"data":{"url":"https://example.test/mcp"}}}'],
+    ['业务 API', '业务 API 地址', 'https://example.test/quotes'],
+  ])('从新增入口导入%s并显示同一插件详情', async (mode, label, value) => {
+    fakes.uploadFile.mockResolvedValue({ id: 'f_uploaded' });
+    installSource.mockImplementation(async () => {
+      const installedPlugin = { id: 'market-data', displayName: '市场数据', enabled: true, state: 'ok' };
+      rows.value = [{ id: installedPlugin.id, displayName: installedPlugin.displayName, installedPlugin }] as PluginViewModel[];
+      return installedPlugin;
+    });
+    await mount(Capabilities);
+    button('新增').click();
+    await nextTick();
+    button(mode).click();
+    await nextTick();
+    const dialog = document.querySelector('[role="dialog"]')!;
+    for (const [name, input] of [['显示名称', '市场数据'], ['插件标识', 'market-data'], [label, value]] as const) {
+      const field = [...dialog.querySelectorAll('label')].find((item) => item.textContent?.trim() === name)!
+        .querySelector<HTMLInputElement | HTMLTextAreaElement>('input, textarea')!;
+      field.value = input;
+      field.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+    dialog.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    await vi.waitFor(() => expect(document.querySelector('[data-plugin-details="market-data"]')).not.toBeNull());
+    expect(fakes.uploadFile).toHaveBeenCalledWith(expect.objectContaining({ name: 'kimi.plugin.json' }));
+    expect(installSource).toHaveBeenCalledWith('upload:f_uploaded');
+  });
+
+  it('模型 API 复用模型服务配置表单', async () => {
+    await mount(Capabilities);
+    button('新增').click();
+    await nextTick();
+    button('模型 API').click();
+    await nextTick();
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain('模型服务表单');
   });
 
   it.each(['md', 'zip'])(

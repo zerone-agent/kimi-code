@@ -2558,8 +2558,9 @@ export class DaemonKimiWebApi implements KimiWebApi {
     return this.http.post('/ui-preferences:import', { values, client_id: clientId });
   }
 
-  async uploadFile(input: { file: Blob; name?: string; onProgress?: (loaded: number, total: number) => void; signal?: AbortSignal }): Promise<{ id: string; name: string; mediaType: string; size: number }> {
+  async uploadFile(input: Parameters<KimiWebApi['uploadFile']>[0]): Promise<{ id: string; name: string; mediaType: string; size: number }> {
     const formData = new FormData();
+    if (input.expiresInSec !== undefined) formData.append('expires_in_sec', String(input.expiresInSec));
     formData.append('file', input.file, input.name ?? (input.file instanceof File ? input.file.name : 'upload'));
     if (input.name !== undefined) {
       formData.append('name', input.name);
