@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { nextTick, ref, type Ref } from 'vue';
 import type { FileItem } from '@moonshot-ai/app-core/client';
 import type { AppSkill } from '@moonshot-ai/app-core/api';
-import { useMentionMenu, type FileSearch } from '../src/composables';
+import { mentionItemKey, useMentionMenu, type FileSearch } from '../src/composables';
 import type { TextFieldLike } from '@moonshot-ai/app-composer/runtime';
 
 interface MockEditor {
@@ -202,5 +202,24 @@ describe('useMentionMenu — the default highlight is the top row of the merged 
     expect(mention.fileItems.value).toHaveLength(1);
     expect(mention.loading.value).toBe(false);
     expect(mention.items.value[mention.active.value]?.kind).toBe('skill');
+  });
+});
+
+describe('mentionItemKey', () => {
+  it('keeps file and folder mentions distinct', () => {
+    const file = { path: 'src/a.ts', name: 'a.ts' };
+    expect(mentionItemKey({ kind: 'file', file })).toBe('file:src/a.ts');
+    expect(mentionItemKey({ kind: 'folder', file })).toBe('folder:src/a.ts');
+  });
+
+  it('uses the knowledge source and skill identity', () => {
+    expect(mentionItemKey({
+      kind: 'knowledge',
+      knowledge: { id: 'm1', title: 'Meeting', body: '', source: 'meeting' },
+    })).toBe('knowledge:meeting:m1');
+    expect(mentionItemKey({
+      kind: 'skill',
+      skill: { name: 'Goal', path: '/skills/goal/SKILL.md' } as AppSkill,
+    })).toBe('skill:goal\u0000/skills/goal/SKILL.md');
   });
 });

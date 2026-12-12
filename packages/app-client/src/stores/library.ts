@@ -209,7 +209,33 @@ export const useLibraryStore = defineStore('kimi.library', () => {
     state.value.assets.splice(index, 1);
     if (state.value.activeId === id) state.value.activeId = state.value.assets[0]?.id ?? null;
     persist();
+    toastHandler?.('资料已删除');
     return true;
+  }
+
+  function removeAssets(ids: readonly string[]): number {
+    if (ids.length === 0) return 0;
+    const idSet = new Set(ids);
+    const before = state.value.assets.length;
+    state.value.assets = state.value.assets.filter((asset) => !idSet.has(asset.id));
+    const removed = before - state.value.assets.length;
+    if (removed === 0) return 0;
+    if (state.value.activeId && idSet.has(state.value.activeId)) {
+      state.value.activeId = state.value.assets[0]?.id ?? null;
+    }
+    persist();
+    return removed;
+  }
+
+  function removeByMeetingIds(meetingIds: readonly string[]): number {
+    if (meetingIds.length === 0) return 0;
+    const idSet = new Set(meetingIds);
+    const matched = state.value.assets
+      .filter((asset) => asset.source
+        && (asset.source.kind === 'meeting' || asset.source.kind === 'meeting-transcript')
+        && idSet.has(asset.source.id))
+      .map((asset) => asset.id);
+    return removeAssets(matched);
   }
 
   return {
@@ -237,6 +263,8 @@ export const useLibraryStore = defineStore('kimi.library', () => {
     getSnapshotVersions,
     attachToWorkspace,
     removeAsset,
+    removeAssets,
+    removeByMeetingIds,
     makeAsset,
   };
 });

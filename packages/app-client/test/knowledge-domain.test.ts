@@ -124,13 +124,18 @@ describe('meeting domain', () => {
   it('merges remote meetings idempotently by revision', () => {
     const state: MeetingsState = normalizeMeetingsState({ items: [], activeId: null, previewTab: 'minutes' });
     state.items = [];
-    const first = mergeRemotes(state, [{ id: 'x1', title: 'A', revision: 'r1' }], new Map());
+    const withContent = new Map([['x1', { id: 'x1', minutesMarkdown: 'minutes body', revision: 'r1' }]]);
+    const first = mergeRemotes(state, [{ id: 'x1', title: 'A', revision: 'r1' }], withContent);
     expect(first.added).toBe(1);
     expect(state.items).toHaveLength(1);
-    const second = mergeRemotes(state, [{ id: 'x1', title: 'A', revision: 'r1' }], new Map());
+    const second = mergeRemotes(state, [{ id: 'x1', title: 'A', revision: 'r1' }], withContent);
     expect(second.added).toBe(0);
     expect(second.changed).toBe(0);
-    const third = mergeRemotes(state, [{ id: 'x1', title: 'A', revision: 'r2' }], new Map());
+    const third = mergeRemotes(
+      state,
+      [{ id: 'x1', title: 'A', revision: 'r2' }],
+      new Map([['x1', { id: 'x1', minutesMarkdown: 'minutes body', revision: 'r2' }]]),
+    );
     expect(third.changed).toBe(1);
     expect(state.items[0]?.revision).toContain('r2');
   });

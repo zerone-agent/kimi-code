@@ -451,6 +451,13 @@ function addComposerFiles(files: File[]): boolean {
   return ok !== false;
 }
 
+function insertKnowledgeReference(files: File[], prompt: string): boolean {
+  const attached = files.length === 0 ? true : addComposerFiles(files);
+  if (!attached) return false;
+  if (prompt.trim()) prependComposerTaskPrompt(prompt);
+  return true;
+}
+
 function hasInsertableComposer(): boolean {
   const docked = dockedComposerRef.value;
   if (docked?.hasInsertableComposer !== undefined) return docked.hasInsertableComposer();
@@ -982,7 +989,7 @@ const showEmptyToggles = computed(
   () => !props.mobile && turns.value.length === 0 && !sessionLoading.value,
 );
 
-defineExpose({ loadComposerForEdit, prependComposerTaskPrompt, insertSecuritiesPrompt, insertComposerQuote, insertComposerPathMention, insertScreenshotAnnotation, addComposerFiles, hasInsertableComposer, isComposerEmpty, clearComposerAfterDispatch, focusComposer, locateTaskRecord, openModelMenu: (targetSid?: string) => (dockedComposerRef.value ?? emptyComposerRef.value)?.openModelMenu?.(targetSid), notifyUndone, selectAllRegion, focusGoal, closeDockPanel, composerPopupOpen });
+defineExpose({ loadComposerForEdit, prependComposerTaskPrompt, insertSecuritiesPrompt, insertComposerQuote, insertComposerPathMention, insertScreenshotAnnotation, addComposerFiles, insertKnowledgeReference, hasInsertableComposer, isComposerEmpty, clearComposerAfterDispatch, focusComposer, locateTaskRecord, openModelMenu: (targetSid?: string) => (dockedComposerRef.value ?? emptyComposerRef.value)?.openModelMenu?.(targetSid), notifyUndone, selectAllRegion, focusGoal, closeDockPanel, composerPopupOpen });
 </script>
 
 <template>

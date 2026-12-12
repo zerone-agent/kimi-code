@@ -7,7 +7,23 @@ import { watchBrowserControlPresentation } from './lib/browserControlPresentatio
 import { showBrowserTab, openBrowserLinkTab } from './lib/browserTabVisibility';
 import { browserControlOutOfView, createBrowserLiveView } from './lib/browserLiveView';
 import { browserFaviconSignature, createBrowserFaviconSource } from './lib/browserFavicons';
-import { commandArgumentText, commandPromptContent, composerSnapshotFromMetadata } from '@moonshot-ai/app-client/lib';
+import {
+  assetReferenceFile,
+  captureQuoteSource,
+  commandArgumentText,
+  commandPromptContent,
+  composerSnapshotFromMetadata,
+  createAppViewportVarsWriter,
+  hasMeetingContent,
+  knowledgeAtPrompt,
+  meetingReferenceFile,
+  openFileAttachment,
+  PANEL_QUOTE_CONTAINER,
+  restoreSendDraftAtOrigin,
+  sweepPendingQuotes,
+  type MeetingItem,
+  type SelectionActionPayload,
+} from '@moonshot-ai/app-client/lib';
 import type { ComposerDocumentSnapshot } from '@moonshot-ai/app-composer/model';
 import { BrowserFaviconSourceKey, BrowserLiveViewKey, BrowserReceiptReaderKey, ComposerBrowserReferenceHostKey, ComposerNativeMenuHostKey } from '@moonshot-ai/app-components';
 import { registerBrowserOverlayMenu } from './lib/browserOverlayMenu';
@@ -76,7 +92,6 @@ import { useConfirmDialog, useSelectionQuoteBubble, useUpdateStatus } from '@moo
 import { runComposerMenuEdit } from '@moonshot-ai/app-composer/runtime';
 import { startMentionTooltip } from '@moonshot-ai/app-composer/transcript';
 import type { AttachmentEntry } from '@moonshot-ai/app-composer/features/attachment';
-import { sweepPendingQuotes, captureQuoteSource, PANEL_QUOTE_CONTAINER, type SelectionActionPayload } from '@moonshot-ai/app-client/lib';
 import type { ColorScheme, FontScale, PromptAttachment, ChatGateVerdict } from '@moonshot-ai/app-client/client';
 import type { OpenMediaRequest, ToolMedia, TurnAttachment, WorkspaceView } from './types';
 import { usePageTitle } from '@moonshot-ai/app-client/composables';
@@ -85,7 +100,6 @@ import { usePanelTabs } from '@moonshot-ai/app-client/composables';
 import { panelApiKey, type PanelApi, type BrowserTabPayload, type BtwTabPayload, type CompactionTabPayload, type FileTabPayload, type PanelLauncherType, type TermTabPayload, type TurnDiffTabPayload, DRAFT_CONTEXT_KEY_PREFIX } from '@moonshot-ai/app-client/panel';
 import { panelLauncherItems } from './lib/panelLauncher';
 import { useIsMobile } from '@moonshot-ai/app-client/composables';
-import { createAppViewportVarsWriter, openFileAttachment, restoreSendDraftAtOrigin } from '@moonshot-ai/app-client/lib';
 import type { FilePreviewRequest, SwarmMember } from '@moonshot-ai/app-core/client';
 import { collectTurnAttachmentImages } from '@moonshot-ai/app-core/client';
 import ServerAuthDialog from './components/ServerAuthDialog.vue';
@@ -2777,7 +2791,17 @@ function wireKnowledgeStores(): void {
   const meetings = meetingsStore();
   library.setToast(notifyKnowledge);
   meetings.setToast(notifyKnowledge);
-  meetings.setLibraryBridge({ create: (spec) => library.create(spec), select: (id) => library.select(id) });
+  meetings.setLibraryBridge({
+    create: (spec) => library.create(spec),
+    select: (id) => library.select(id),
+    removeAssets: (ids) => library.removeAssets(ids),
+    removeByMeetingIds: (ids) => library.removeByMeetingIds(ids),
+  });
+  library.setAttachHandler((snapshot, containerId) => {
+    void containerId;
+    void snapshot;
+    return false;
+  });
   library.setContainers([]);
   void library.hydrate();
   void meetings.hydrate();
@@ -2785,7 +2809,6 @@ function wireKnowledgeStores(): void {
 
 function openMeetingsView(): void {
   wireKnowledgeStores();
-  meetingsStore().pause();
   client.openMeetings();
 }
 
@@ -2800,10 +2823,38 @@ function openKnowledgeAsset(assetId?: string): void {
   client.openLibrary();
 }
 
-function startMeetingConversation(): void {
-  wireKnowledgeStores();
+function injectKnowledgeIntoChat(files: File[], prompt: string): boolean {
   handleCreateSession();
+  void nextTick(() => {
+    const pane = conversationPaneRef.value;
+    if (!pane?.insertKnowledgeReference || !pane.insertKnowledgeReference(files, prompt)) {
+      notifyKnowledge(t('meeting.discussReady'));
+    }
+  });
+  return true;
+}
+
+function startMeetingConversation(meeting: MeetingItem): void {
+  wireKnowledgeStores();
+  if (!hasMeetingContent(meeting)) {
+    notifyKnowledge(t('meeting.discussEmpty'));
+    return;
+  }
+  const file = meetingReferenceFile(meeting);
+  const files = file ? [file] : [];
+  injectKnowledgeIntoChat(files, knowledgeAtPrompt(meeting.title, 'meeting'));
   notifyKnowledge(t('meeting.discussReady'));
+}
+
+function referenceLibraryAsset(payload: { assetId: string; containerId: string }): void {
+  wireKnowledgeStores();
+  const library = libraryStore();
+  const asset = library.ensureAsset(payload.assetId);
+  if (!asset) return;
+  library.attachToWorkspace(asset.id, payload.containerId);
+  const file = assetReferenceFile(asset);
+  injectKnowledgeIntoChat([file], knowledgeAtPrompt(asset.title, 'library'));
+  notifyKnowledge(t('library.referenceConfirm'));
 }
 
 function setColorSchemeFromSettings(
@@ -3043,13 +3094,13 @@ const conversationPaneBindings = computed(() => ({
     <MeetingView
       v-if="!workbenchState.active && mainView === 'meetings'"
       :mobile="isMobile"
-      @navigate-workspace="openKnowledgeAsset"
       @start-conversation="startMeetingConversation"
     />
     <LibraryView
       v-if="!workbenchState.active && mainView === 'library'"
       :mobile="isMobile"
       @navigate-workspace="openKnowledgeAsset"
+      @reference-asset="referenceLibraryAsset"
     />
 
     <PanelTabs

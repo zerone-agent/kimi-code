@@ -27,6 +27,12 @@ export function transcriptOf(item: MeetingItem): string {
     .join('\n\n');
 }
 
+export function hasMeetingContent(item: Pick<MeetingItem, 'minutes' | 'originalText' | 'segments'>): boolean {
+  if ((item.minutes ?? '').trim()) return true;
+  if ((item.originalText ?? '').trim()) return true;
+  return (item.segments?.length ?? 0) > 0;
+}
+
 export function actionsOf(item: MeetingItem): MeetingAction[] {
   const source = item.minutes || transcriptOf(item);
   return source
@@ -43,10 +49,10 @@ export function serviceLabel(phase: string): string {
   const labels: Record<string, string> = {
     idle: '未连接',
     connecting: '正在连接',
-    syncing: '正在获取纪要',
-    connected: '自动同步已开启',
+    syncing: '正在同步',
+    connected: '已连接',
     error: '同步失败',
-    paused: '已暂停同步',
+    paused: '已断开',
   };
   return labels[phase] ?? '未连接';
 }
@@ -59,6 +65,41 @@ export function provenanceOf(item: MeetingItem): string {
 
 export function contextTextOf(item: MeetingItem): string {
   return `${item.title}\n${item.date}\n\n${item.minutes || transcriptOf(item)}`;
+}
+
+export function meetingMinutesExportText(item: Pick<MeetingItem, 'minutes' | 'minutesMarkdown'>): string {
+  return (item.minutesMarkdown ?? item.minutes ?? '').trim();
+}
+
+export function meetingDownloadTargetId(
+  kind: 'audio' | 'minutes',
+  item: Pick<MeetingItem, 'remoteId' | 'recordingId'>,
+): string | null {
+  if (kind === 'minutes') return item.remoteId ?? item.recordingId ?? null;
+  return item.recordingId ?? item.remoteId ?? null;
+}
+
+export function meetingLibraryTitle(title: string): string {
+  return `${title} · 会议记录`;
+}
+
+export function meetingLibraryBody(item: MeetingItem): string {
+  const sourceLine = `来源：${provenanceOf(item)}${item.sourceFileName ? ` · ${item.sourceFileName}` : ''}`;
+  const minutes = (item.minutes ?? '').trim();
+  const transcript = transcriptOf(item).trim();
+  return [
+    item.title,
+    item.date,
+    sourceLine,
+    '',
+    '## 会议纪要',
+    '',
+    minutes,
+    '',
+    '## 原始转录',
+    '',
+    transcript,
+  ].join('\n').trimEnd();
 }
 
 export function formatSeconds(seconds: number): string {
@@ -180,7 +221,7 @@ export function aggregateRemote(item: RemoteMeeting, result: RemoteResult | null
     createdFrom: item.title?.trim() ? 'minutes-title' : parsedTitle ? 'minutes-title' : 'time',
     revision: revisionParts.join('|'),
     remoteId: item.id,
-    recordingId: result?.recordingId,
+    recordingId: result?.recordingId ?? result?.transcriptParts?.[0]?.recordingId,
     sourceUrl: defaultMeetingServiceUrl,
   };
 }
@@ -191,9 +232,12 @@ export function mergeRemotes(state: MeetingsState, remotes: RemoteMeeting[], res
   for (const remote of remotes) {
     if (!remote.id) continue;
     const fresh = aggregateRemote(remote, results.get(remote.id) ?? null);
+    if (!hasMeetingContent(fresh)) continue;
     const existing = state.items.find((item) => item.id === fresh.id);
     if (existing) {
-      if (existing.revision === fresh.revision) continue;
+      if (existing.revision === fresh.revision
+        && existing.reviewKey === fresh.reviewKey
+        && existing.recordingId === fresh.recordingId) continue;
       Object.assign(existing, fresh, {
         savedAssetId: existing.savedAssetId,
         transcriptAssetId: existing.transcriptAssetId,
@@ -208,10 +252,102 @@ export function mergeRemotes(state: MeetingsState, remotes: RemoteMeeting[], res
   return { added, changed };
 }
 
+export function countEffectiveServerMeetings(
+  state: MeetingsState,
+  remotes: RemoteMeeting[],
+  results: Map<string, RemoteResult | null>,
+): number {
+  let count = 0;
+  for (const remote of remotes) {
+    if (!remote.id) continue;
+    const fresh = aggregateRemote(remote, results.get(remote.id) ?? null);
+    const existing = state.items.find((item) => item.id === fresh.id);
+    if (hasMeetingContent(fresh) || (existing !== undefined && hasMeetingContent(existing))) count += 1;
+  }
+  return count;
+}
+
+export function overwriteServerMeetings(
+  state: MeetingsState,
+  remotes: RemoteMeeting[],
+  results: Map<string, RemoteResult | null>,
+): { kept: number; removedIds: string[]; removedAssetIds: string[] } {
+  const previousServer = state.items.filter((item) => item.kind === 'server');
+  const previousById = new Map(previousServer.map((item) => [item.id, item]));
+  const remoteIdSet = new Set(remotes.map((remote) => remote.id).filter((id): id is string => Boolean(id)));
+  const nextServer: MeetingItem[] = [];
+  const keptIds = new Set<string>();
+  for (const remote of remotes) {
+    if (!remote.id) continue;
+    const fresh = aggregateRemote(remote, results.get(remote.id) ?? null);
+    const existing = previousById.get(fresh.id);
+    if (hasMeetingContent(fresh)) {
+      if (existing) {
+        fresh.savedAssetId = existing.savedAssetId;
+        fresh.transcriptAssetId = existing.transcriptAssetId;
+        fresh.savedScope = existing.savedScope;
+      }
+      nextServer.push(fresh);
+      keptIds.add(fresh.id);
+      continue;
+    }
+    if (existing && hasMeetingContent(existing)) {
+      nextServer.push(existing);
+      keptIds.add(existing.id);
+    }
+  }
+  const removed = previousServer.filter((item) => {
+    if (keptIds.has(item.id)) return false;
+    if (!item.remoteId) return true;
+    return !remoteIdSet.has(item.remoteId);
+  });
+  const removedAssetIds = removed
+    .flatMap((item) => [item.savedAssetId, item.transcriptAssetId])
+    .filter((id): id is string => Boolean(id));
+  const localItems = state.items.filter((item) => item.kind !== 'server' && hasMeetingContent(item));
+  state.items = [...nextServer, ...localItems];
+  if (!state.items.some((item) => item.id === state.activeId)) {
+    state.activeId = state.items[0]?.id ?? null;
+  }
+  return { kept: nextServer.length, removedIds: removed.map((item) => item.id), removedAssetIds };
+}
+
+export function pruneEmptyMeetings(state: MeetingsState): { removedIds: string[]; removedAssetIds: string[] } {
+  const kept: MeetingItem[] = [];
+  const removedIds: string[] = [];
+  const removedAssetIds: string[] = [];
+  for (const item of state.items) {
+    if (hasMeetingContent(item)) {
+      kept.push(item);
+      continue;
+    }
+    removedIds.push(item.id);
+    if (item.savedAssetId) removedAssetIds.push(item.savedAssetId);
+    if (item.transcriptAssetId) removedAssetIds.push(item.transcriptAssetId);
+  }
+  state.items = kept;
+  if (!kept.some((item) => item.id === state.activeId)) {
+    state.activeId = kept[0]?.id ?? null;
+  }
+  return { removedIds, removedAssetIds };
+}
+
+export function compactMeetingItemForPersist(item: MeetingItem): MeetingItem {
+  if (!item.originalText.trim() || item.segments.length === 0) return item;
+  return { ...item, segments: [] };
+}
+
+export function compactMeetingsStateForPersist(state: MeetingsState): MeetingsState {
+  return {
+    ...state,
+    items: state.items.map(compactMeetingItemForPersist),
+  };
+}
+
 export function normalizeMeetingsState(raw: Partial<MeetingsState> | null): MeetingsState {
   const service: MeetingServiceState = {
     baseUrl: raw?.service?.baseUrl ?? defaultMeetingServiceUrl,
-    enabled: false,
+    enabled: raw?.service?.enabled === true,
     lastSync: raw?.service?.lastSync ?? null,
   };
   const items: MeetingItem[] = Array.isArray(raw?.items) ? raw.items : [];
@@ -222,11 +358,12 @@ export function normalizeMeetingsState(raw: Partial<MeetingsState> | null): Meet
     item.actionDone = item.actionDone || {};
     item.revision = item.revision || '';
   });
-  const activeId = raw?.activeId && items.some((item) => item.id === raw.activeId)
+  const contentItems = items.filter((item) => hasMeetingContent(item));
+  const activeId = raw?.activeId && contentItems.some((item) => item.id === raw.activeId)
     ? raw.activeId
-    : items[0]?.id ?? null;
+    : contentItems[0]?.id ?? null;
   const previewTab = raw?.previewTab && ['minutes', 'transcript', 'actions'].includes(raw.previewTab)
     ? raw.previewTab
     : 'minutes';
-  return { items, activeId, previewTab, service };
+  return { items: contentItems, activeId, previewTab, service };
 }

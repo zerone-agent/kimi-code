@@ -79,7 +79,18 @@ async function upstream(path: string, options: RequestInit = {}): Promise<Respon
     cache: 'no-store',
     headers: requestHeaders(session.token, options.body !== undefined),
   } as RequestInit);
-  if (!response.ok) throw new Error(`upstream_${response.status}`);
+  if (!response.ok) {
+    let detail = '';
+    try {
+      detail = (await response.text()).slice(0, 200);
+    } catch {
+      detail = '';
+    }
+    if (response.status === 409) {
+      throw new Error(detail ? `upstream_409:${detail}` : 'upstream_409');
+    }
+    throw new Error(detail ? `upstream_${response.status}:${detail}` : `upstream_${response.status}`);
+  }
   return response;
 }
 
@@ -311,14 +322,57 @@ export function registerMeetingServiceRoutes(app: RouteHost): void {
   }, async (req, reply) => {
     await respond(req, reply, async () => {
       const params = req.params as { id: string; kind: string };
-      const suffix = params.kind === 'audio' ? 'audio' : 'minutes.md';
-      const response = await upstream(`admin/meetings/${encodeURIComponent(params.id)}/${suffix}`);
-      const buffer = Buffer.from(await response.arrayBuffer());
-      return {
-        base64: buffer.toString('base64'),
-        media_type: response.headers.get('content-type') ?? 'application/octet-stream',
-      };
+      if (params.kind === 'audio') {
+        const response = await upstream(`admin/meetings/${encodeURIComponent(params.id)}/audio`);
+        const buffer = Buffer.from(await response.arrayBuffer());
+        return {
+          base64: buffer.toString('base64'),
+          media_type: response.headers.get('content-type') ?? 'application/octet-stream',
+        };
+      }
+      return downloadMinutes(params.id);
     });
   });
   app.get(downloadRoute.path, downloadRoute.options, downloadRoute.handler as Handler);
+}
+
+async function downloadAsBase64(path: string): Promise<{ base64: string; media_type: string }> {
+  const response = await upstream(path);
+  const buffer = Buffer.from(await response.arrayBuffer());
+  return {
+    base64: buffer.toString('base64'),
+    media_type: response.headers.get('content-type') ?? 'application/octet-stream',
+  };
+}
+
+function collectionIdFromUpstream409(message: string): string | null {
+  if (!message.includes('collection_minutes_only')) return null;
+  const raw = message.replace(/^upstream_409:/, '');
+  try {
+    const payload = JSON.parse(raw) as { collection?: { id?: string } };
+    return typeof payload.collection?.id === 'string' ? payload.collection.id : null;
+  } catch {
+    return null;
+  }
+}
+
+async function downloadMinutes(id: string): Promise<{ base64: string; media_type: string }> {
+  try {
+    return await downloadAsBase64(`admin/meetings/${encodeURIComponent(id)}/minutes.md`);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : '';
+    const collectionId = collectionIdFromUpstream409(message) ?? id;
+    try {
+      return await downloadAsBase64(`admin/collections/${encodeURIComponent(collectionId)}/minutes.md`);
+    } catch {
+      const collectionResponse = await upstream(`admin/collections/${encodeURIComponent(collectionId)}`);
+      const collection = await collectionResponse.json() as CollectionDetail;
+      const markdown = collection.minutesMarkdown ?? '';
+      if (!markdown.trim()) throw error;
+      return {
+        base64: Buffer.from(markdown, 'utf8').toString('base64'),
+        media_type: 'text/markdown; charset=utf-8',
+      };
+    }
+  }
 }
