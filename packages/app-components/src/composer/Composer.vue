@@ -171,7 +171,7 @@ const props = defineProps<{
   deferSubmitReset?: boolean;
   draftScopeKey?: string;
   placeholderText?: string;
-  extraAddItem?: { label: string; action: () => void };
+  extraAddItems?: readonly { label: string; icon?: IconName; action: () => void }[];
   extraBuiltinCommands?: readonly SlashCommand[];
   onCaptureScreenshot?: () => void;
   screenshotShortcutKeys?: string[];
@@ -2548,13 +2548,12 @@ function closeAddMenu(): void {
 
 const addItems = computed(() => {
   const items: ComposerAddMenuEntry[] = [];
-  const extra = props.extraAddItem;
-  if (extra) {
-    items.push({ id: 'extra', icon: 'file-text', nameKey: 'composer.addMenu', label: extra.label, action: () => {
+  props.extraAddItems?.forEach((extra, index) => {
+    items.push({ id: `extra-${index}`, icon: extra.icon ?? 'file-text', nameKey: 'composer.addMenu', label: extra.label, action: () => {
       closeAddMenu();
       extra.action();
     } });
-  }
+  });
   if (hasUpload.value) {
     items.push({ id: 'files', icon: 'attachment', nameKey: 'composer.addFiles', descKey: 'composer.addFilesDesc', action: onAddFiles });
   }
@@ -2591,7 +2590,7 @@ const addItems = computed(() => {
 
 function selectAddItem(item: { id?: string; action: () => void }): void {
   item.action();
-  if (item.id === 'extra' || (isMobile.value && item.id === 'files')) return;
+  if (item.id?.startsWith('extra-') || (isMobile.value && item.id === 'files')) return;
   focus();
 }
 

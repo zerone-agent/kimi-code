@@ -372,6 +372,14 @@ function prependComposerTaskPrompt(prompt: string): boolean {
 const sharedMaterials = ref<InstanceType<typeof SharedMaterials>>();
 const simpleChat = ref(false);
 const workHome = computed(() => securitiesHome.value && isEmptyDraft.value && !simpleChat.value);
+const composerExtraAddItems = computed(() => [
+  ...(workHome.value
+    ? [{ label: '添加共享资料', icon: 'file-text' as const, action: () => sharedMaterials.value?.open() }]
+    : []),
+  ...(securitiesHome.value
+    ? [{ label: '添加插件', icon: 'apps-add' as const, action: () => client.openCapabilities() }]
+    : []),
+]);
 watch(
   () => workHome.value ? workspaces.value.find(item => item.id === activeWorkspaceId.value) : undefined,
   workspace => {
@@ -1067,7 +1075,7 @@ defineExpose({ loadComposerForEdit, prependComposerTaskPrompt, insertSecuritiesP
               :before-submit="gateSubmit"
               :defer-submit-reset="true"
               :extra-builtin-commands="feedbackCommands"
-              :extra-add-item="workHome ? { label: '添加共享资料', action: () => sharedMaterials?.open() } : undefined"
+              :extra-add-items="composerExtraAddItems"
               :placeholder-text="securitiesHome ? securitiesPlaceholder : undefined"
               v-bind="screenshotProps"
               @submit="handleComposerSubmit"

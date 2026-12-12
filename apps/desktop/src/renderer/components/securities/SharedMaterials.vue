@@ -16,6 +16,7 @@ const schema = z.object({
 type Material = z.infer<typeof schema>;
 const key = `kimi-web.securities.materials:${props.workspaceId}`;
 const entries = ref<Material[]>([]);
+const viewing = ref<Material>();
 const editing = ref<Material>();
 const error = ref('');
 const unreadable = ref(false);
@@ -27,30 +28,50 @@ try {
   error.value = '共享资料读取失败，请检查浏览器存储后重试。';
 }
 
-function open(item?: Material) {
+function open() {
   if (!props.workspaceId) {
     emit('create');
     return;
   }
   if (unreadable.value) return;
   error.value = '';
-  editing.value = item ? { ...item } : {
+  editing.value = {
     id: randomUUID(), title: '', text: '', evidence: false, date: '',
   };
+}
+
+function view(item: Material) {
+  viewing.value = item;
+}
+
+function editViewed() {
+  const item = viewing.value;
+  if (!item) return;
+  viewing.value = undefined;
+  editing.value = { ...item };
+  error.value = '';
+}
+
+function cancelEdit() {
+  const item = editing.value;
+  editing.value = undefined;
+  const saved = entries.value.find(entry => entry.id === item?.id);
+  if (saved) viewing.value = saved;
 }
 
 function save(remove = false) {
   const item = editing.value;
   if (!item) return;
+  if (!remove && (!item.title.trim() || !item.text.trim())) return;
+  const existing = entries.value.find(entry => entry.id === item.id);
+  const saved = remove ? undefined : { ...item, title: item.title.trim(), text: item.text.trim() };
   const next = entries.value.filter(entry => entry.id !== item.id);
-  if (!remove) {
-    if (!item.title.trim() || !item.text.trim()) return;
-    next.push({ ...item, title: item.title.trim(), text: item.text.trim() });
-  }
+  if (saved) next.push(saved);
   try {
     localStorage.setItem(key, JSON.stringify(next));
     entries.value = next;
     editing.value = undefined;
+    viewing.value = existing && saved ? saved : undefined;
     error.value = '';
   } catch {
     error.value = '共享资料保存失败，请检查浏览器存储空间。';
@@ -67,12 +88,23 @@ defineExpose({ open, materials, evidence, context });
 
 <template>
   <div v-if="entries.length" class="shared-chips">
-    <button v-for="item in entries" :key="item.id" type="button" :title="item.title" @click="open(item)">
+    <button v-for="item in entries" :key="item.id" type="button" :title="item.title" @click="view(item)">
       {{ item.title }}{{ item.date ? ' · ' + item.date : '' }}
     </button>
   </div>
   <p v-if="unreadable" role="alert">{{ error }}</p>
-  <Dialog v-if="editing" :open="true" :title="entries.some(item => item.id === editing?.id) ? '编辑共享资料' : '添加共享资料'" @close="editing = undefined">
+  <Dialog v-if="viewing" :open="true" title="共享资料详情" size="lg" @close="viewing = undefined">
+    <div class="material-view">
+      <p class="material-view-meta">{{ viewing.title }}<span v-if="viewing.date"> · {{ viewing.date }}</span></p>
+      <p v-if="viewing.evidence" class="material-view-evidence">共享证据</p>
+      <div class="material-view-content">{{ viewing.text }}</div>
+    </div>
+    <template #foot>
+      <button type="button" @click="viewing = undefined">返回工作</button>
+      <button class="primary" type="button" @click="editViewed">编辑</button>
+    </template>
+  </Dialog>
+  <Dialog v-if="editing" :open="true" :title="entries.some(item => item.id === editing?.id) ? '编辑共享资料' : '添加共享资料'" @close="cancelEdit">
     <form id="shared-material" @submit.prevent="save()">
       <p>保存到「{{ workspaceName }}」，在本浏览器中随该工作台的新对话发送。</p>
       <label>资料名称<input v-model="editing.title" maxlength="60" required /></label>
@@ -85,7 +117,7 @@ defineExpose({ open, materials, evidence, context });
     </form>
     <template #foot>
       <button v-if="entries.some(item => item.id === editing?.id)" class="remove" type="button" @click="save(true)">移除</button>
-      <button type="button" @click="editing = undefined">取消</button>
+      <button type="button" @click="cancelEdit">取消</button>
       <button type="submit" form="shared-material" class="primary" :disabled="!editing.title.trim() || !editing.text.trim()">保存到共享资料</button>
     </template>
   </Dialog>
@@ -96,6 +128,10 @@ defineExpose({ open, materials, evidence, context });
 button { border: 1px solid #e0e5ee; border-radius: 7px; background: white; color: #5f6b7c; padding: 9px 14px; cursor: pointer; font-size: 13px; }
 .shared-chips button { background: #eef1fb; color: #2b3f94; border: 0; padding: 5px 8px; max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; border-radius: 5px; font-size: 12px; }
 .shared-chips button:hover { background: #cad3f0; }
+.material-view { display: grid; gap: 16px; max-height: min(60vh, 600px); overflow: auto; }
+.material-view-meta { font-size: 16px; }
+.material-view-evidence { width: fit-content; border-radius: 5px; background: #eef1fb; color: #2b3f94; padding: 4px 8px; font-size: 12px; }
+.material-view-content { color: #5f6b7c; line-height: 1.7; white-space: pre-wrap; overflow-wrap: anywhere; }
 form, label { display: grid; gap: 8px; color: #202938; font-size: 13px; }
 form { gap: 16px; }
 p { margin: 0; color: #5f6b7c; line-height: 1.7; }

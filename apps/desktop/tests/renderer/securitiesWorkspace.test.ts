@@ -19,6 +19,7 @@ vi.mock('@moonshot-ai/app-client/client', () => ({
 }));
 vi.mock('@moonshot-ai/app-client/composables', () => ({
   CUSTOM_INSTALL_ROW_ID: '__custom__',
+  pluginRowShowsInstall: (row: PluginViewModel) => row.catalogEntry !== undefined && (!row.installedPlugin || row.updateAvailable),
   usePlugins: () => fakes.plugins,
   useMcpAuthorization: () => fakes.authorization,
 }));
@@ -55,6 +56,7 @@ const state = reactive({
   loaded: true,
   loading: false,
   error: null as string | null,
+  busy: {} as Record<string, true | undefined>,
 });
 const authorizationStates = reactive<Record<string, { status: string }>>({});
 const loadPluginCapabilities = vi.fn(async () => ({
@@ -62,6 +64,9 @@ const loadPluginCapabilities = vi.fn(async () => ({
   mcpServers: [{ runtimeName: 'market-server', enabled: true }],
 }));
 const installSource = vi.fn();
+const installRow = vi.fn(async () => 'installed');
+const setEnabled = vi.fn(async () => {});
+const busyKey = (id: string, action: string) => `${id}:${action}`;
 async function defaultFetchCatalog(url: string): Promise<Response> {
   if (url.endsWith('/readme?lang=zh')) {
     return new Response('社区技能使用说明\n\n[Codex](../../codex/market-demo/INSTALL-zh.md)');
@@ -76,6 +81,9 @@ beforeEach(() => {
   vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
   installSource.mockReset();
+  installRow.mockReset().mockResolvedValue('installed');
+  setEnabled.mockReset();
+  state.busy = {};
   fakes.uploadFile.mockReset();
   fakes.client = client;
   fakes.plugins = {
@@ -84,6 +92,9 @@ beforeEach(() => {
     refresh: vi.fn(async () => {}),
     loadPluginCapabilities,
     installSource,
+    installRow,
+    setEnabled,
+    busyKey,
   };
   fakes.authorization = {
     states: authorizationStates,
@@ -156,6 +167,18 @@ describe('证券办公入口', () => {
     expect(panel.value!.materials).toBe(0);
     expect(panel.value!.context).toContain('最新披露的经营信息');
     button('公告', host).click();
+    await nextTick();
+    const detail = document.querySelector('[role="dialog"]')!;
+    expect(detail.textContent).toContain('最新披露的经营信息');
+    expect(detail.querySelector('#shared-material')).toBeNull();
+    button('编辑', detail).click();
+    await nextTick();
+    expect(document.querySelector<HTMLFormElement>('#shared-material')).not.toBeNull();
+    button('取消').click();
+    await nextTick();
+    const returnedDetail = document.querySelector('[role="dialog"]')!;
+    expect(returnedDetail.textContent).toContain('最新披露的经营信息');
+    button('编辑', returnedDetail).click();
     await nextTick();
     button('移除').click();
     await nextTick();
@@ -267,16 +290,18 @@ describe('证券办公入口', () => {
     ];
     authorizationStates['market-server'] = { status: 'oauth-required' };
     await mount(Capabilities);
-    await vi.waitFor(() => expect(host.textContent).toContain('未授权'));
     const plugin = host.querySelector<HTMLElement>('.plugin-catalog-card')!;
+    expect(plugin.querySelector('.plugin-connection')?.textContent).toBe('已安装');
+    expect(plugin.querySelector('.plugin-connection')?.classList.contains('status-success')).toBe(true);
     button('查看详情 ↗', plugin).click();
     await nextTick();
+    await vi.waitFor(() => expect(document.querySelector('[role="dialog"]')?.textContent).toContain('未授权'));
     expect(
       document.querySelector('[data-plugin-details="data-plugin"]'),
     ).not.toBeNull();
     authorizationStates['market-server'] = { status: 'oauth-authorized' };
     await nextTick();
-    expect(plugin.textContent).toContain('已授权');
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain('已授权');
     expect(host.textContent).not.toContain('样例已配置');
   });
 
@@ -302,17 +327,18 @@ describe('证券办公入口', () => {
     ];
     if (status) authorizationStates['market-server'] = { status };
     await mount(Capabilities);
+    button('查看详情 ↗', host.querySelector('.plugin-catalog-card')!).click();
+    await nextTick();
     await vi.waitFor(() =>
-      expect(host.querySelector('.plugin-catalog-card')?.textContent).toContain(
+      expect(document.querySelector('[role="dialog"]')?.textContent).toContain(
         label,
       ),
     );
     expect(
-      host.querySelector('.plugin-catalog-card')?.textContent,
+      document.querySelector('[role="dialog"]')?.textContent,
     ).not.toContain('已授权');
-    expect(host.querySelector('.plugin-connection')?.classList.contains('status-success')).toBe(
-      status === 'bearer-token' || status === 'not-applicable',
-    );
+    expect(host.querySelector('.plugin-connection')?.textContent).toBe('已安装');
+    expect(host.querySelector('.plugin-connection')?.classList.contains('status-success')).toBe(true);
   });
 
   it('数据服务被禁用时显示未启用状态', async () => {
@@ -334,8 +360,10 @@ describe('证券办公入口', () => {
     });
     authorizationStates['market-server'] = { status: 'oauth-authorized' };
     await mount(Capabilities);
+    button('查看详情 ↗', host.querySelector('.plugin-catalog-card')!).click();
+    await nextTick();
     await vi.waitFor(() =>
-      expect(host.querySelector('.plugin-catalog-card')?.textContent).toContain(
+      expect(document.querySelector('[role="dialog"]')?.textContent).toContain(
         '数据服务未启用',
       ),
     );
@@ -355,6 +383,49 @@ describe('证券办公入口', () => {
     button('查看所有插件').click();
     await nextTick();
     expect(host.querySelectorAll('[aria-labelledby="securities-code-plugins"] .plugin-catalog-card')).toHaveLength(1);
+  });
+
+  it('安装插件并启用后可以在对话中使用', async () => {
+    const installedRow = {
+      id: 'company-announcements',
+      displayName: '公司公告',
+      installId: 'company-announcements',
+      catalogEntry: { id: 'company-announcements' },
+    } as PluginViewModel;
+    rows.value = [installedRow];
+    const plugin = vi.fn();
+    await mount(Capabilities, { onPlugin: plugin });
+    const card = host.querySelector('.plugin-catalog-card')!;
+    const installButton = button('安装', card);
+    expect(installButton.disabled).toBe(false);
+    installButton.click();
+    await vi.waitFor(() => expect(installRow).toHaveBeenCalledWith(installedRow));
+
+    rows.value = [{
+      id: 'company-announcements',
+      displayName: '公司公告',
+      installId: 'company-announcements',
+      installedPlugin: { id: 'company-announcements', enabled: false, state: 'ok' },
+    } as PluginViewModel];
+    await nextTick();
+    const installedCard = host.querySelector('.plugin-catalog-card')!;
+    const pluginSwitch = installedCard.querySelector<HTMLButtonElement>('[role="switch"]')!;
+    expect(pluginSwitch.disabled).toBe(false);
+    expect(pluginSwitch.getAttribute('aria-checked')).toBe('false');
+    pluginSwitch.click();
+    await nextTick();
+    expect(setEnabled).toHaveBeenCalledWith('company-announcements', true);
+    rows.value[0]!.installedPlugin!.enabled = true;
+    await nextTick();
+    expect(pluginSwitch.getAttribute('aria-checked')).toBe('true');
+    button('查看详情 ↗', installedCard).click();
+    await nextTick();
+    const dialog = document.querySelector('[role="dialog"]')!;
+    button('在对话中使用', dialog).click();
+    expect(plugin).toHaveBeenCalledWith(
+      '公司公告',
+      expect.stringContaining('公司或证券代码、公告类型与时间范围'),
+    );
   });
 
   it('为每个插件显示独立图标，筛选后图标不变', async () => {
@@ -448,6 +519,9 @@ describe('证券办公入口', () => {
     await vi.waitFor(() => expect(host.textContent).toContain('第三方市场介绍'));
     expect(host.textContent).toContain('价值投资评分');
     expect(host.textContent).toContain('客户账户解释');
+    const allSkills = host.querySelector('.skill-catalog')!;
+    expect(allSkills.querySelectorAll('.skill-meta-date')).toHaveLength(allSkills.querySelectorAll('.skill-card').length);
+    expect(allSkills.querySelector('[aria-label="查看market-demo详情"] .skill-meta-date')?.textContent).toContain('同步');
     expect(fetchCatalog).toHaveBeenCalledWith(
       'https://skills-api.zerone.run/api/skills?lang=zh',
       expect.objectContaining({ credentials: 'omit' }),
