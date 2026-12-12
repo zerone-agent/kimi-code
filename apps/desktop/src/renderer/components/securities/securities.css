@@ -14,6 +14,16 @@
   letter-spacing: -0.6px;
   color: #2c4134;
 }
+.plugin-heading-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.plugin-heading-actions .btn {
+  white-space: nowrap;
+}
 .capability-sheets {
   display: flex;
   gap: 10px;
@@ -42,6 +52,9 @@
   margin-top: 0;
   padding-bottom: 22px;
   border-bottom: 1px solid #e8ece2;
+}
+.plugin-catalog-section + .plugin-catalog-section {
+  margin-top: 28px;
 }
 .plugin-catalog-grid {
   display: grid;
@@ -595,6 +608,25 @@ textarea:focus-visible {
   display: grid;
   gap: 8px;
   font-size: 12px;
+}
+.import-form {
+  margin-top: 18px;
+}
+.import-form fieldset {
+  display: grid;
+  gap: 15px;
+  min-width: 0;
+  padding: 0;
+  margin: 0;
+  border: 0;
+}
+.zerone-readme {
+  max-height: 350px;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+.skill-install[href] {
+  text-decoration: none;
 }
 .upload-form input:not([type='file']),
 .upload-form select,

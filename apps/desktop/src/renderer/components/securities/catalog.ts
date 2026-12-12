@@ -10,6 +10,9 @@ export interface SecuritiesSkill {
   description: string;
   role?: SecuritiesRole;
   featured?: boolean;
+  zeroneName?: string;
+  kimiOfficial?: boolean;
+  nativeSkill?: string;
   date: string;
   input: string;
   output: string;
@@ -247,7 +250,101 @@ export const securitiesSkills: readonly SecuritiesSkill[] = [
   },
 ];
 
-export const securitiesPlugins = [
+export const kimiSkillStore = 'https://www.kimi.com/skills';
+export const kimiPluginStore = 'https://www.kimi.com/plugins';
+
+export const kimiFinancePlugins = ([
+  ['19f13845-ed02-8982-8000-00006e26b02c', 'Wind 万得', '行情数据', '万', '查找证券行情、公司基本面和投研数据。', 'Wind'],
+  ['19eb03e2-a3f2-80a5-8000-00009111a8a7', '同花顺 iFinD', '行情数据', '同', '查询中国市场的行情、财务指标和投研资料。', ''],
+  ['19ebbac4-0bc2-8b67-8000-000013d2d1b6', '恒生聚源金融数据', '行情数据', '恒', '检索证券、上市公司和市场数据。', '恒生聚源'],
+  ['19fa7815-97d2-859e-8000-0000de127ce1', '东方财富妙想金融数据', '行情数据', '东', '查询中国证券市场数据及投资资讯。', ''],
+  ['19f89ab5-4592-8191-8000-000056c7bd26', '新华财经资讯', '公告资讯', '新', '浏览财经新闻、市场动态与经济分析。', '新华财经'],
+  ['19eaf954-fa42-8439-8000-000058d6536e', '天眼查', '企业信息', '查', '核查企业登记、关联关系和风险信息。', ''],
+] as const).map(([pluginId, title, category, symbol, description, datasource]) => ({
+  key: `kimi:${pluginId}`,
+  title,
+  category,
+  symbol,
+  description,
+  datasource,
+  href: `${kimiPluginStore}?pluginId=${pluginId}`,
+}));
+
+const kimiFinanceWorkflows = {
+  'value-investing': { input: '公司、证券代码和可核验的财务资料', output: '有证据的价值投资评分表', prompt: '按护城河、管理层、财务质量和估值各 25 分评估。逐项给出评分理由、来源和置信度，缺少资料的项目标为待核实。' },
+  'stock-technical-analysis': { input: '证券代码、市场、日期范围及含复权口径的 OHLCV 数据', output: '含图表说明和指标口径的技术分析', prompt: '先核对时间区间、复权、窗口和缺失值，用实际行情计算均线、MACD、RSI 和布林带，区分指标事实、可能解释与风险。' },
+  'fund-risk': { input: '基金代码、净值或总回报序列、基准及时间范围', output: '基金风险对比表', prompt: '对齐频率和币种，计算年化收益、波动率、最大回撤和夏普比率，记录无风险利率假设。比较多只基金时给出相关性及数据覆盖范围。' },
+  'financial-statements': { input: '公司、报告期和资产负债表、利润表及现金流量表', output: '财报解读及异常变化清单', prompt: '核对三张报表的期间和币种，计算可比的同比、环比变化，区分经营变化、口径变化与一次性项目，并核对利润和经营现金流。' },
+  'china-financial-data': { input: '证券代码、市场、所需字段和时间范围', output: '附来源、日期及口径的金融数据表', prompt: '调用已启用并获授权的金融数据工具查询实际数据。若配置了 Tushare Pro，可按接口范围查询。标注数据源、报告期、币种和复权方式，查询失败时列出缺失字段。' },
+  'dcf-valuation': { input: '公司财报、现金流假设、折现率和估值日期', output: 'DCF 假设、估值过程及敏感性矩阵', prompt: '预测自由现金流并明确区分历史与假设，计算 WACC、终值、企业价值和股权价值。用折现率和终值增长率做敏感性分析并列示公式。' },
+  'primary-market-research': { input: '赛道、地区、时间范围及研究重点', output: '一级市场行业研究提纲与证据表', prompt: '界定赛道、价值链和市场口径，梳理供需、竞争和融资案例，标明估算方法及未证实假设，提出下一步尽调问题。' },
+  'market-insights': { input: '市场范围、报告日期和研究主题', output: '包含摘要、趋势与证据的洞察报告', prompt: '先定义观察范围与数据口径，整理量化指标和关键事件。区分现状、趋势与情景判断，每项洞察附来源和观测日期。' },
+  'investment-memo': { input: '标的、投资主题、估值资料及尽调材料', output: '投资备忘录', prompt: '按背景、核心论点、支持与反证、估值假设、催化剂、风险和待验证事项编排。区分公开事实和研究判断。' },
+  'equity-earnings-review': { input: '公司、报告期、财报与可获取的一致预期', output: '卖方财报点评初稿', prompt: '比较实际业绩、前期表现和可核验预期，逐项解释收入、利润、每股收益和指引变化。仅在材料支持时量化盈利预测或估值变动。' },
+  'commodities-research': { input: '品种、地区、可用价格、库存和产销数据', output: '大宗商品供需研究简报', prompt: '统一品种、交割口径、币种和单位，按供应、需求、库存、价格与风险拆解。明确关键数据截至日期及情景边界。' },
+  'equity-research': { input: '证券或行业范围、报告期和可核验材料', output: '结构化证券研究报告', prompt: '整理研究摘要、行业和公司基本面、财务与估值逻辑、催化因素和风险。为关键数据、引用和图表保留出处。' },
+  'investment-research': { input: '研究主题、资产类型、时间范围及参考资料', output: '投研报告初稿', prompt: '根据股票、固收或行业主题选择合适框架，先写研究问题和摘要，再列事实、核心变量、情景和风险。保留原始出处。' },
+  'fundraising-plan': { input: '项目、融资目标、业务与财务资料', output: '融资 BP 大纲和素材清单', prompt: '按问题、解决方案、市场、商业与竞争、团队进展、融资用途组织大纲。标出数据空缺及适合展示的图表。' },
+  'fundraising-deck': { input: '公司、融资规模、产品市场与经营资料', output: '逐页路演大纲及图表说明', prompt: '按叙事顺序列出每页要说明的结论、支撑材料和图表建议，明确预测假设、资金用途和里程碑。优先复用已有材料。' },
+};
+
+export const kimiFinanceSkills: readonly SecuritiesSkill[] = ([
+  ['value-investing', '价值投资评分', '公司研究', '评估企业的竞争优势、管理、财务质量与估值。'],
+  ['stock-technical-analysis', '股票技术分析', '公司研究', '根据历史行情查看均线、动量与波动指标。'],
+  ['fund-risk', '基金风险分析', '财务分析', '比较基金收益、回撤和风险调整后表现。'],
+  ['financial-statements', '财报解读师', '财务分析', '解读财务报表及同比、环比变化，关注异常项目。'],
+  ['china-financial-data', '中国金融数据', '行业研究', '通过 Tushare Pro 查询行情、财务和宏观数据。'],
+  ['dcf-valuation', 'DCF估值建模', '财务分析', '预测自由现金流、估算终值并比较估值假设。'],
+  ['primary-market-research', '一级市场研究', '行业研究', '围绕赛道、竞争格局与投资主题开展一级市场研究。'],
+  ['market-insights', '市场洞察报告', '行业研究', '整理市场趋势、关键信号与研究结论。'],
+  ['investment-memo', '投资备忘录', '公司研究', '整理投资论点、证据、催化因素与风险。'],
+  ['equity-earnings-review', '股票财报点评', '公告研报', '对比业绩、盈利预期和公司指引，梳理估值变化。'],
+  ['commodities-research', '大宗商品研究', '行业研究', '分析能源、金属或农产品的供需与风险。'],
+  ['equity-research', '证券研报生成', '公告研报', '围绕个股、行业或投资主题生成研究报告。'],
+  ['investment-research', '投研报告生成', '公告研报', '整理股票、固定收益和行业研究所需的材料。'],
+  ['fundraising-plan', '融资 BP 策划', '投行与路演', '梳理融资材料、市场机会与融资需求。'],
+  ['fundraising-deck', '融资路演 PPT', '投行与路演', '把商业计划、市场分析与财务预测组织为路演材料。'],
+] as const).map(([id, title, category, description]) => ({
+  id: `kimi:${id}`,
+  title,
+  category,
+  description,
+  symbol: title.slice(0, 1),
+  source: 'public',
+  publisher: 'Kimi 目录 · 工作台版',
+  kimiOfficial: true,
+  date: '',
+  ...kimiFinanceWorkflows[id],
+}) satisfies SecuritiesSkill);
+
+export const securitiesPlugins: ReadonlyArray<{
+  id?: string;
+  title?: string;
+  category: string;
+  symbol: string;
+  description?: string;
+  input: string;
+  detail?: string;
+  match: readonly string[];
+}> = [
+  {
+    category: '投研材料',
+    symbol: '表',
+    input: '财务数据、估值假设或现有 Excel 工作簿',
+    match: ['kimi-excel'],
+  },
+  {
+    category: '投研材料',
+    symbol: '报',
+    input: '报告结构、参考材料或现有 Word 文档',
+    match: ['kimi-word'],
+  },
+  {
+    category: '投研材料',
+    symbol: '档',
+    input: '需要读取或生成的 PDF 文件以及相关资料范围',
+    match: ['kimi-pdf'],
+  },
   {
     id: 'market',
     title: 'Kimi Datasource',

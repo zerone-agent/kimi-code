@@ -1724,10 +1724,12 @@ function restoreDraftEntries(entries: AttachmentEntry[]): void {
   remintMediaPreviews();
 }
 
-function insertPrompt(value: string): boolean {
+function insertPrompt(value: string, position: 'start' | 'end' = 'end'): boolean {
   if (editor === null) return false;
   const current = editor.getText();
-  editor.insertTextAt(current.length, `${current.trim() ? '\n\n' : ''}${value}`);
+  const separator = current.trim() ? '\n\n' : '';
+  if (position === 'start') editor.insertTextAt(0, `${value}${separator}`);
+  else editor.insertTextAt(current.length, `${separator}${value}`);
   editor.focus();
   return true;
 }

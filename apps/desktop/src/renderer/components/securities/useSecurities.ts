@@ -149,8 +149,8 @@ export function useSecurities() {
     upload: (skill: SecuritiesSkill) =>
       commit({
         ...current(),
-        uploaded: [...uploaded.value, skill],
-        installed: [...installed.value, skill.id],
+        uploaded: [...uploaded.value.filter((item) => item.id !== skill.id), skill],
+        installed: [...new Set([...installed.value, skill.id])],
       }),
   };
 }

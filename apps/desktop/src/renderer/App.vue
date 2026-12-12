@@ -1521,7 +1521,7 @@ async function openSecuritiesTask(skill: SecuritiesSkill | undefined, text: stri
   }
   if (!securities.selectRole(role) || !securities.bindWorkspace(workspaceId)) return;
   await nextTick();
-  conversationPaneRef.value?.insertSecuritiesPrompt(title, text);
+  conversationPaneRef.value?.insertSecuritiesPrompt(title, text, '', skill?.nativeSkill);
   conversationPaneRef.value?.focusComposer();
 }
 

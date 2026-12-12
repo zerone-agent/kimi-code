@@ -445,6 +445,36 @@ describe('server-v2 /api/v1 plugins', () => {
     expect((await call<{ plugins: unknown[] }>('GET', '/api/v1/plugins')).body.data.plugins).toEqual([]);
   });
 
+  it('installs an uploaded MCP config as a regular plugin and consumes the upload', async () => {
+    const form = new FormData();
+    form.append('file', new Blob([JSON.stringify({
+      name: 'imported-mcp',
+      interface: { displayName: 'External data' },
+      mcpServers: { data: { url: 'http://127.0.0.1:9/mcp' } },
+    })], { type: 'application/json' }), 'kimi.plugin.json');
+    const upload = await fetch(`${base}/api/v1/files`, {
+      method: 'POST',
+      headers: authHeaders(server as RunningServer),
+      body: form,
+    });
+    const envelope = (await upload.json()) as Envelope<{ id: string }>;
+    expect(envelope.code).toBe(0);
+    const installed = await call('POST', '/api/v1/plugins', { source: `upload:${envelope.data.id}` });
+    expect(installed.body).toMatchObject({
+      code: 0,
+      data: { id: 'imported-mcp', enabled: true, origin: 'custom', mcp_server_count: 1 },
+    });
+    try {
+      const capabilities = await call('GET', '/api/v1/plugins/imported-mcp');
+      expect(capabilities.body.data).toMatchObject({
+        mcp_servers: [{ name: 'data', enabled: true, transport: 'http' }],
+      });
+      expect((await call('POST', '/api/v1/plugins', { source: `upload:${envelope.data.id}` })).body.code).not.toBe(0);
+    } finally {
+      await call('POST', '/api/v1/plugins/imported-mcp:remove');
+    }
+  });
+
   it('returns installed and marketplace capability details without installing', async () => {
     type CapabilityDetails = {
       skills: Array<{ name: string; display_name?: string; description?: string }>;

@@ -372,8 +372,9 @@ async function loadSecuritiesTask(skill: SecuritiesSkill, text: string): Promise
   emptyComposerRef.value?.submit?.();
 }
 
-function insertSecuritiesPrompt(title: string, text: string, materials = ''): boolean {
-  if (!emptyComposerRef.value?.insertPrompt?.(text)) return false;
+function insertSecuritiesPrompt(title: string, text: string, materials = '', skillName?: string): boolean {
+  const prompt = skillName ? `/skill:${skillName} ${text}` : text;
+  if (!emptyComposerRef.value?.insertPrompt?.(prompt, skillName ? 'start' : 'end')) return false;
   securities.selectCapability(client.activeWorkspaceId.value ?? '', title, materials);
   return true;
 }
@@ -636,7 +637,7 @@ useTranscriptStabilityProbe(panesRef);
 type ComposerHandle = {
   loadForEdit: (value: string, snapshot?: ComposerDocumentSnapshot) => boolean | void;
   prependTaskPrompt?: (prompt: string) => boolean | void;
-  insertPrompt?: (value: string) => boolean;
+  insertPrompt?: (value: string, position?: 'start' | 'end') => boolean;
   submit?: () => void;
   insertQuote?: (quote: string, comment?: string, source?: string) => boolean | void;
   insertPathMention?: (path: string, kind: 'file' | 'folder') => boolean | void;

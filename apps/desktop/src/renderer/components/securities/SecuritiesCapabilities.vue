@@ -6,10 +6,12 @@ import { useI18n } from 'vue-i18n';
 import { Dialog, Icon } from '@moonshot-ai/app-ui';
 import { PluginsPanel } from '@moonshot-ai/app-components';
 import {
+  Markdown,
   frontmatterMetadata,
   splitFrontmatter,
 } from '@moonshot-ai/app-markdown';
 import {
+  CUSTOM_INSTALL_ROW_ID,
   useMcpAuthorization,
   usePlugins,
   type PluginViewModel,
@@ -20,12 +22,26 @@ import type {
 } from '@moonshot-ai/app-core/api';
 import { connectEventsIfNeeded } from '@moonshot-ai/app-client/client';
 import {
+  kimiFinancePlugins,
+  kimiFinanceSkills,
+  kimiPluginStore,
+  kimiSkillStore,
   securitiesCategories,
   securitiesPlugins,
   securitiesTaskPrompt,
   type SecuritiesSkill,
 } from './catalog';
 import { useSecurities } from './useSecurities';
+import { listZeroneSkills, readZeroneSkill, zeroneSite, type ZeroneSkill } from './zeroneSkills';
+import SecuritiesImportDialog from './SecuritiesImportDialog.vue';
+import {
+  financeSkillLicense,
+  openFinancePlugins,
+  openFinanceSkills,
+  readOpenFinanceFile,
+  type OpenFinancePlugin,
+} from './openFinanceCatalog';
+import { stageIntegration } from './integrationImports';
 
 const emit = defineEmits<{
   prompt: [skill: SecuritiesSkill, text: string];
@@ -33,7 +49,7 @@ const emit = defineEmits<{
   back: [];
 }>();
 const { locale } = useI18n();
-const { rows, state, refresh, loadPluginCapabilities } = usePlugins({ locale });
+const { rows, state, refresh, loadPluginCapabilities, installSource } = usePlugins({ locale });
 const authorization = useMcpAuthorization();
 const pluginCapabilities = ref<Record<string, AppPluginCapabilities>>({});
 const capabilityErrors = ref<Record<string, string>>({});
@@ -45,10 +61,14 @@ const scope = ref('all');
 const query = ref('');
 const category = ref('all');
 const selectedSkill = ref<SecuritiesSkill>();
-const selectedPlugin = ref<(typeof securitiesPlugins)[number]>();
-const selectedPluginRow = computed(() =>
-  selectedPlugin.value ? pluginRow(selectedPlugin.value) : undefined,
+const selectedOpenSkill = computed(() => openFinanceSkills.find((skill) => skill.id === selectedSkill.value?.id));
+const selectedSkillPlugin = computed(() => selectedSkill.value && nativeSkillRow(selectedSkill.value));
+const selectedPluginKey = ref<string>();
+const selectedPlugin = computed(() =>
+  pluginCards.value.find((card) => card.key === selectedPluginKey.value),
 );
+const selectedPluginRow = computed(() => selectedPlugin.value?.row);
+const datasourcePlugin = computed(() => pluginCards.value.find((card) => card.row.id === 'kimi-datasource'));
 const selectedPluginError = computed(
   () =>
     authorizationError.value ||
@@ -56,6 +76,17 @@ const selectedPluginError = computed(
       capabilityErrors.value[selectedPluginRow.value.id]),
 );
 const manageOpen = ref(false);
+const importOpen = ref(false);
+const importPreset = ref<OpenFinancePlugin>();
+const zeroneLanguage = computed(() => locale.value.toLowerCase().startsWith('zh') ? 'zh' : 'en');
+const zeroneEntries = ref<ZeroneSkill[]>([]);
+const zeroneLoadedLanguage = ref('');
+const zeroneStatus = ref<'loading' | 'error' | 'ready'>('loading');
+const zeroneRetry = ref(0);
+const skillDocument = ref('');
+const skillDocumentStatus = ref<'loading' | 'error' | 'ready'>('loading');
+const skillInstallError = ref('');
+const skillInstalling = ref(false);
 const uploadOpen = ref(false);
 const uploadTitle = ref('');
 const uploadDescription = ref('');
@@ -72,24 +103,26 @@ onMounted(() => {
   void refresh(true);
 });
 
-const securitiesPluginRows = computed(() =>
-  rows.value.filter((row) =>
-    securitiesPlugins.some((plugin) =>
-      plugin.match.some((name) =>
-        [
-          row.id,
-          row.catalogEntry?.id,
-          row.installedPlugin?.id,
-          row.displayName,
-        ].includes(name),
-      ),
-    ),
-  ),
-);
+const pluginCards = computed(() => rows.value.map((row) => {
+  const metadata = securitiesPlugins.find((plugin) =>
+    plugin.match.some((id) => id === row.id || id === row.installedPlugin?.id || id === row.catalogEntry?.id),
+  );
+  const openPlugin = openFinancePlugins.find((plugin) => plugin.id === row.installedPlugin?.id);
+  return {
+    row,
+    key: row.catalogEntry || !row.installedPlugin ? `catalog:${row.id}` : `installed:${row.installedPlugin.id}`,
+    title: row.displayName,
+    category: metadata?.category ?? openPlugin?.category ?? '通用工具',
+    symbol: metadata?.symbol ?? openPlugin?.symbol ?? Array.from(row.displayName)[0] ?? '工',
+    description: metadata?.description ?? openPlugin?.description ?? row.shortDescription,
+    detail: metadata?.detail ?? row.longDescription,
+    input: metadata?.input ?? '任务目标、资料范围与插件所需参数',
+  };
+}));
 
 watch(
   () =>
-    securitiesPluginRows.value
+    rows.value
       .filter((row) => row.installedPlugin?.enabled)
       .map((row) => `${row.id}:${row.installedPlugin?.version}`)
       .join('\n'),
@@ -99,17 +132,16 @@ watch(
       cancelled = true;
     });
     authorizationError.value = '';
+    pluginCapabilities.value = {};
+    capabilityErrors.value = {};
+    const candidates = rows.value.filter((row) => row.installedPlugin?.enabled);
+    if (!candidates.length) return;
     try {
       await authorization.refresh();
-      const candidates = securitiesPluginRows.value.filter(
-        (row) => row.installedPlugin?.enabled,
-      );
       const results = await Promise.allSettled(
         candidates.map((row) => loadPluginCapabilities(row, 'installed')),
       );
       if (cancelled) return;
-      pluginCapabilities.value = {};
-      capabilityErrors.value = {};
       results.forEach((result, index) => {
         const id = candidates[index]!.id;
         if (result.status === 'fulfilled')
@@ -129,17 +161,78 @@ watch(
   { immediate: true },
 );
 
+watch([tab, zeroneLanguage, zeroneRetry], async ([currentTab, language], _, cleanup) => {
+  if (currentTab !== 'skills' || zeroneLoadedLanguage.value === language) return;
+  const controller = new AbortController();
+  cleanup(() => controller.abort());
+  zeroneStatus.value = 'loading';
+  zeroneLoadedLanguage.value = '';
+  zeroneEntries.value = [];
+  try {
+    const entries = await listZeroneSkills(language, controller.signal);
+    if (controller.signal.aborted) return;
+    zeroneEntries.value = entries;
+    zeroneLoadedLanguage.value = language;
+    zeroneStatus.value = 'ready';
+  } catch {
+    if (!controller.signal.aborted) zeroneStatus.value = 'error';
+  }
+});
+
+watch([selectedSkill, zeroneLanguage], async ([skill, language], _, cleanup) => {
+  skillDocument.value = '';
+  skillInstallError.value = '';
+  const openSkill = selectedOpenSkill.value;
+  if (!skill?.zeroneName && !openSkill) return;
+  const controller = new AbortController();
+  cleanup(() => controller.abort());
+  skillDocumentStatus.value = 'loading';
+  try {
+    const readme = openSkill
+      ? await readOpenFinanceFile(openSkill.markdown, controller.signal)
+      : await readZeroneSkill(skill!.zeroneName!, language, controller.signal);
+    if (controller.signal.aborted) return;
+    skillDocument.value = readme;
+    skillDocumentStatus.value = 'ready';
+  } catch {
+    if (!controller.signal.aborted) skillDocumentStatus.value = 'error';
+  }
+});
+
+const marketSkills = computed<SecuritiesSkill[]>(() => zeroneEntries.value.map((entry) => ({
+  id: `zerone:${entry.name}`,
+  zeroneName: entry.name,
+  title: entry.name,
+  category: entry.category,
+  symbol: entry.name.slice(0, 1).toUpperCase(),
+  source: 'public',
+  publisher: 'Zerone',
+  description: entry.description,
+  date: entry.updated_at && !entry.updated_at.startsWith('0001-') ? entry.updated_at.slice(0, 10) : '',
+  input: '',
+  output: '',
+  prompt: '',
+})));
+
 const categories = computed(() =>
   tab.value === 'skills'
-    ? securitiesCategories
-    : [...new Set(securitiesPlugins.map((item) => item.category))],
+    ? [...new Set([...securitiesCategories, ...marketSkills.value.map((skill) => skill.category)])]
+    : [...new Set([...pluginCards.value, ...openFinancePlugins, ...kimiFinancePlugins].map((item) => item.category))],
 );
+const importedSkills = computed(() => [...kimiFinanceSkills, ...marketSkills.value]);
+const scopedSkills = computed(() => {
+  if (scope.value === 'org') return skills.value.filter((skill) => skill.source === 'org');
+  const local = scope.value === 'mine' ? skills.value.filter((skill) => installed.value.includes(skill.id)) : skills.value;
+  const openSkills = scope.value === 'mine' ? openFinanceSkills.filter((skill) => nativeSkillRow(skill)) : openFinanceSkills;
+  return [
+    ...local,
+    ...openSkills,
+    ...importedSkills.value.filter((skill) => !local.some((item) => item.id === skill.id)),
+  ];
+});
 const visibleSkills = computed(() =>
-  skills.value.filter(
+  scopedSkills.value.filter(
     (skill) =>
-      (scope.value === 'all' ||
-        (scope.value === 'org' && skill.source === 'org') ||
-        (scope.value === 'mine' && installed.value.includes(skill.id))) &&
       (category.value === 'all' || skill.category === category.value) &&
       [skill.title, skill.description, skill.publisher, skill.category]
         .join(' ')
@@ -150,16 +243,33 @@ const visibleSkills = computed(() =>
 const featured = computed(() =>
   visibleSkills.value.filter((skill) => skill.featured),
 );
-const visiblePlugins = computed(() =>
-  securitiesPlugins.filter(
-    (plugin) =>
-      (category.value === 'all' || plugin.category === category.value) &&
-      [plugin.title, plugin.description, plugin.category]
-        .join(' ')
-        .toLocaleLowerCase()
-        .includes(query.value.trim().toLocaleLowerCase()),
-  ),
-);
+function matchesPluginFilters(plugin: { title: string; description: string | undefined; category: string }): boolean {
+  return (category.value === 'all' || plugin.category === category.value) &&
+    [plugin.title, plugin.description, plugin.category]
+      .join(' ')
+      .toLocaleLowerCase()
+      .includes(query.value.trim().toLocaleLowerCase());
+}
+
+const pluginSections = computed(() => [
+  {
+    id: 'securities-code-plugins',
+    title: category.value === 'all' ? '数据与工具' : category.value,
+    items: pluginCards.value.filter(matchesPluginFilters),
+  },
+  {
+    id: 'securities-open-finance-plugins',
+    title: '开源金融插件',
+    items: openFinancePlugins.filter((plugin) =>
+      !rows.value.some((row) => row.installedPlugin?.id === plugin.id) && matchesPluginFilters(plugin),
+    ).map((plugin) => ({ ...plugin, key: `open:${plugin.id}` })),
+  },
+  {
+    id: 'securities-kimi-finance-plugins',
+    title: 'Kimi 金融插件',
+    items: kimiFinancePlugins.filter(matchesPluginFilters),
+  },
+].filter((section) => section.items.length > 0));
 const scopeLabel = computed(
   () => ({ all: '全部技能', org: '机构技能', mine: '我的技能' }[scope.value]),
 );
@@ -168,34 +278,17 @@ const scopeDescription = computed(
     ({
       all: '从研究到客户服务，找到适合这项工作的技能。',
       org: '机构预置的工作方法，按统一口径开展证券办公。',
-      mine: '管理自己安装和上传的技能。',
+      mine: '查看已接入的技能，管理自己的安装和上传。',
     }[scope.value]),
 );
 
-function pluginRow(
-  plugin: (typeof securitiesPlugins)[number],
-): PluginViewModel | undefined {
-  return rows.value.find((row) =>
-    plugin.match.some((name) =>
-      [
-        row.id,
-        row.catalogEntry?.id,
-        row.installedPlugin?.id,
-        row.displayName,
-      ].includes(name),
-    ),
-  );
-}
-
-function pluginStatus(plugin: (typeof securitiesPlugins)[number]): string {
-  if (plugin.id === 'documents') return '可添加材料';
+function pluginStatus(row: PluginViewModel): string {
   if (state.loading && !state.loaded) return '正在读取状态…';
   if (state.error) return '状态读取失败';
-  const row = pluginRow(plugin);
-  if (!row?.installedPlugin) return '未连接';
+  if (row.capabilityUnavailable || row.capability?.supported === false)
+    return '不可用 · 查看原因';
+  if (!row.installedPlugin) return '未安装';
   if (
-    row.capabilityUnavailable ||
-    row.capability?.supported === false ||
     row.installedPlugin.state === 'error' ||
     row.installedPlugin.hasErrors
   )
@@ -227,13 +320,29 @@ function pluginStatus(plugin: (typeof securitiesPlugins)[number]): string {
   ];
 }
 
-function usePlugin(plugin: (typeof securitiesPlugins)[number]): void {
+function usePlugin(plugin: (typeof pluginCards.value)[number]): void {
+  const servers = pluginCapabilities.value[plugin.row.id]?.mcpServers
+    .filter((server) => server.enabled)
+    .map((server) => server.runtimeName)
+    .join('、');
   emit(
     'plugin',
     plugin.title,
-    `请使用「${plugin.title}」处理这项工作。\n\n需要补充的输入包括${plugin.input}。请先确认任务目标与资料范围，并检查连接、启用和授权状态。缺少资料、连接或权限时，说明原因并引导补充。仅根据实际取得的数据回答，保留来源和日期。`,
+    `请使用「${plugin.title}」（插件标识：${plugin.row.installedPlugin?.id ?? plugin.row.id}）处理这项工作。${servers ? `请调用以下 MCP 服务提供的工具：${servers}。` : ''}\n\n需要补充的输入包括${plugin.input}。请先确认任务目标与资料范围，并检查连接、启用和授权状态。缺少资料、连接或权限时，说明原因并引导补充。仅根据实际取得的数据回答，保留来源和日期。`,
   );
-  selectedPlugin.value = undefined;
+  selectedPluginKey.value = undefined;
+}
+
+function useDatasource(provider: string): void {
+  const plugin = datasourcePlugin.value;
+  if (!plugin) return;
+  if (!plugin.row.installedPlugin?.enabled || plugin.row.installedPlugin.hasErrors) {
+    selectedPluginKey.value = plugin.key;
+    return;
+  }
+  emit('plugin', `Kimi Datasource · ${provider}`,
+    `请调用 Kimi Datasource（kimi-datasource），优先查询来自${provider}的数据。先确认证券代码、日期范围和所需字段，并在结果中保留原始来源。如果工具没有返回该来源，说明查询结果和实际数据来源。`,
+  );
 }
 
 function selectTab(next: 'plugins' | 'skills'): void {
@@ -259,16 +368,108 @@ function navigateTabs(event: KeyboardEvent): void {
   );
 }
 
-function installSkill(skill: SecuritiesSkill): void {
+function nativeSkillRow(skill: SecuritiesSkill) {
+  const id = skill.zeroneName ? `zerone-${skill.zeroneName}` : skill.id;
+  return rows.value.find((row) => row.installedPlugin?.id === id);
+}
+
+function skillReady(skill: SecuritiesSkill): boolean {
+  if (!skill.nativeSkill && installed.value.includes(skill.id)) return true;
+  const plugin = nativeSkillRow(skill)?.installedPlugin;
+  return Boolean(plugin?.enabled && !plugin.hasErrors && plugin.skillCount > 0);
+}
+
+function selectSkillAction(skill: SecuritiesSkill): void {
+  if (skill.zeroneName) {
+    selectedSkill.value = skill;
+    if (!nativeSkillRow(skill)) void installZeroneSkill(skill);
+    return;
+  }
+  if (skill.nativeSkill) {
+    selectedSkill.value = skill;
+    return;
+  }
   if (install(skill.id))
     notice.value = `已安装「${skill.title}」，可在对话中使用。`;
 }
 
-function useSkill(skill: SecuritiesSkill): void {
+async function installSkillWithFeedback(skill: SecuritiesSkill, action: () => Promise<void>): Promise<void> {
+  if (skillInstalling.value) return;
+  skillInstalling.value = true;
+  skillInstallError.value = '';
+  try {
+    await action();
+    scope.value = 'mine';
+    query.value = '';
+    category.value = 'all';
+    notice.value = `已安装「${skill.title}」，可在对话中使用。`;
+  } catch (failure) {
+    skillInstallError.value = failure instanceof Error ? failure.message : String(failure);
+  } finally {
+    skillInstalling.value = false;
+  }
+}
+
+async function installZeroneSkill(skill: SecuritiesSkill): Promise<void> {
+  if (!skill.zeroneName) return;
+  await installSkillWithFeedback(skill, async () => {
+    const plugin = await installSource(`zerone:${skill.zeroneName}`);
+    if (!plugin) throw new Error(state.rowErrors[CUSTOM_INSTALL_ROW_ID] ?? '安装失败，请重试。');
+    if (!plugin.enabled || plugin.hasErrors || plugin.skillCount === 0) {
+      throw new Error('技能尚未就绪，请在插件详情中查看原因。');
+    }
+  });
+}
+
+async function installNativeSkill(): Promise<void> {
+  const skill = selectedOpenSkill.value;
+  if (!skill || skillDocumentStatus.value !== 'ready') return;
+  await installSkillWithFeedback(skill, async () => {
+    const name = skill.nativeSkill.split(':')[1];
+    const { frontmatter } = splitFrontmatter(skillDocument.value);
+    if (!name || !frontmatter || frontmatterMetadata(frontmatter)?.find(({ key }) => key === 'name')?.value.trim() !== name) {
+      throw new Error('技能文件的名称和目录记录不一致。');
+    }
+    const license = await readOpenFinanceFile(financeSkillLicense, new AbortController().signal);
+    const source = await stageIntegration({
+      name: skill.id,
+      description: skill.description,
+      interface: { displayName: skill.title },
+      skill: { name, markdown: skillDocument.value, license },
+    });
+    const plugin = await installSource(source);
+    if (!plugin) throw new Error(state.rowErrors[CUSTOM_INSTALL_ROW_ID] ?? '安装失败，请重试。');
+    if (plugin.skillCount === 0 || plugin.hasErrors) throw new Error('技能加载失败，可在插件详情中查看原因。');
+  });
+}
+
+function openPluginImport(preset?: OpenFinancePlugin): void {
+  importPreset.value = preset;
+  importOpen.value = true;
+}
+
+async function useSkill(skill: SecuritiesSkill): Promise<void> {
+  const row = skill.zeroneName ? nativeSkillRow(skill) : undefined;
+  if (row?.installedPlugin?.enabled && !row.installedPlugin.hasErrors) {
+    try {
+      const { skills: available } = pluginCapabilities.value[row.id] ?? await loadPluginCapabilities(row, 'installed');
+      const prefix = `${row.installedPlugin.id}:`;
+      const entry = available.find(({ name }) => name === skill.zeroneName || name === `${prefix}${skill.zeroneName}`) ?? available[0];
+      if (!entry) throw new Error('找不到已注册的技能，请在插件详情中查看。');
+      const nativeSkill = entry.name.startsWith(prefix) ? entry.name : `${prefix}${entry.name}`;
+      emit('prompt', { ...skill, nativeSkill }, `请使用 ${skill.title} 技能。`);
+      selectedSkill.value = undefined;
+    } catch (failure) {
+      selectedSkill.value = skill;
+      await nextTick();
+      skillInstallError.value = failure instanceof Error ? failure.message : String(failure);
+    }
+    return;
+  }
   emit(
     'prompt',
     skill,
-    securitiesTaskPrompt(skill, { company: '', period: '', materials: '' }),
+    skill.nativeSkill ? skill.prompt : securitiesTaskPrompt(skill, { company: '', period: '', materials: '' }),
   );
   selectedSkill.value = undefined;
 }
@@ -414,16 +615,21 @@ function saveUpload(): void {
           v-if="tab === 'skills'"
           class="btn primary skill-upload-button"
           type="button"
-          @click="openUpload"
+          @click="openUpload()"
         >
           <Icon name="plus" size="sm" aria-hidden="true" /> 上传技能</button
-        ><label v-else class="skill-search plugin-search"
-          ><Icon name="search" size="sm" /><input
-            v-model="query"
-            type="search"
-            aria-label="搜索插件"
-            placeholder="搜索插件名称或用途"
-        /></label>
+        ><div v-else class="plugin-heading-actions">
+          <label class="skill-search plugin-search"
+            ><Icon name="search" size="sm" /><input
+              v-model="query"
+              type="search"
+              aria-label="搜索插件"
+              placeholder="搜索插件名称或用途"
+          /></label>
+          <button class="btn primary" type="button" @click="openPluginImport()">
+            <Icon name="plus" size="sm" aria-hidden="true" /> 新增
+          </button>
+        </div>
       </header>
       <div
         class="capability-sheets"
@@ -511,57 +717,77 @@ function saveUpload(): void {
         <p v-if="error" class="error" role="alert">{{ error }}</p>
         <p v-if="notice" class="notice" role="status">{{ notice }}</p>
         <template v-if="tab === 'plugins'">
-          <div class="skill-section-heading">
-            <div>
-              <h2>{{ category === 'all' ? '数据与工具' : category }}</h2>
-              <p>连接证券办公中需要的数据与资料</p>
-            </div>
-            <span class="skill-result-count" role="status"
-              >{{ visiblePlugins.length }} 个插件</span
-            >
-          </div>
-          <p v-if="state.error" class="error" role="alert">
-            {{ state.error }}
+          <p v-if="state.error || state.catalogError" class="error" role="alert">
+            {{ state.error || state.catalogError }}
             <button class="link-button" type="button" @click="refresh(true)">
               重新读取
             </button>
           </p>
-          <div class="plugin-catalog-grid">
-            <article
-              v-for="plugin in visiblePlugins"
-              :key="plugin.id"
-              class="plugin-catalog-card"
-            >
-              <span class="plugin-catalog-icon" aria-hidden="true">{{
-                plugin.symbol
-              }}</span>
+          <section
+            v-for="section in pluginSections"
+            :key="section.id"
+            :aria-labelledby="section.id"
+            class="plugin-catalog-section"
+          >
+            <div class="skill-section-heading">
               <div>
-                <div class="plugin-catalog-title">
-                  <h3>{{ plugin.title }}</h3>
-                  <span class="plugin-category-label">{{
-                    plugin.category
-                  }}</span>
-                </div>
-                <p>{{ plugin.description }}</p>
-                <div class="plugin-catalog-footer">
-                  <span class="plugin-connection">{{
-                    pluginStatus(plugin)
-                  }}</span
-                  ><button
-                    class="link-button"
-                    type="button"
-                    @click="selectedPlugin = plugin"
-                  >
-                    查看详情 ↗
-                  </button>
-                </div>
+                <h2 :id="section.id">{{ section.title }}</h2>
+                <p v-if="section.id === 'securities-kimi-finance-plugins'">在 Kimi 官方市场安装与授权</p>
               </div>
-            </article>
-          </div>
-          <div v-if="!visiblePlugins.length" class="skill-empty">
-            <h3>没有找到匹配的插件</h3>
-            <p>试试其他名称或分类。</p>
+              <span class="skill-result-count" role="status">{{ section.items.length }} 个插件</span>
+            </div>
+            <div class="plugin-catalog-grid">
+              <article
+                v-for="plugin in section.items"
+                :key="plugin.key"
+                class="plugin-catalog-card"
+              >
+                <span class="plugin-catalog-icon" aria-hidden="true">{{ plugin.symbol }}</span>
+                <div>
+                  <div class="plugin-catalog-title">
+                    <h3>{{ plugin.title }}</h3>
+                    <span class="plugin-category-label">{{ plugin.category }}</span>
+                  </div>
+                  <p v-if="plugin.description">{{ plugin.description }}</p>
+                  <div class="plugin-catalog-footer">
+                    <template v-if="'row' in plugin">
+                      <span class="plugin-connection">{{ pluginStatus(plugin.row) }}</span>
+                      <button class="link-button" type="button" @click="selectedPluginKey = plugin.key">
+                        查看详情 ↗
+                      </button>
+                    </template>
+                    <template v-else-if="'href' in plugin">
+                      <a
+                        class="link-button"
+                        :href="plugin.href"
+                        :aria-label="`在 Kimi 市场查看${plugin.title}`"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                      >在 Kimi 市场查看 ↗</a>
+                      <button
+                        v-if="plugin.datasource && datasourcePlugin"
+                        class="link-button"
+                        type="button"
+                        @click="useDatasource(plugin.datasource)"
+                      >{{ datasourcePlugin.row.installedPlugin?.enabled ? '用 Datasource 查询 ↗' : '配置 Datasource ↗' }}</button>
+                    </template>
+                    <button
+                      v-else
+                      class="link-button"
+                      type="button"
+                      :aria-label="`安装${plugin.title}`"
+                      @click="openPluginImport(plugin)"
+                    >安装 MCP ↗</button>
+                  </div>
+                </div>
+              </article>
+            </div>
+          </section>
+          <div v-if="!pluginSections.length && !state.loading && !state.error" class="skill-empty">
+            <h3>{{ query.trim() || category !== 'all' ? '没有找到匹配的插件' : '暂无插件' }}</h3>
+            <p v-if="query.trim() || category !== 'all'">试试其他名称或分类。</p>
             <button
+              v-if="query.trim() || category !== 'all'"
               class="btn"
               type="button"
               @click="
@@ -580,9 +806,15 @@ function saveUpload(): void {
             >
               管理插件与授权 ↗
             </button>
+            <a class="link-button" :href="kimiPluginStore" target="_blank" rel="noopener noreferrer">Kimi 官方市场 ↗</a>
           </p>
         </template>
         <template v-else>
+          <p v-if="scope !== 'org' && zeroneStatus === 'loading'" class="notice" role="status">正在读取 Zerone 技能…</p>
+          <p v-if="scope !== 'org' && zeroneStatus === 'error'" class="error" role="alert">
+            Zerone 技能暂时无法读取。
+            <button class="link-button" type="button" @click="zeroneRetry++">重试</button>
+          </p>
           <section
             v-for="section in [
               {
@@ -637,12 +869,12 @@ function saveUpload(): void {
                   <p>{{ skill.description }}</p>
                   <div class="skill-meta">
                     <span>{{ skill.publisher }}</span
-                    ><span class="skill-meta-date">{{ skill.date }} 更新</span>
+                    ><span v-if="skill.date" class="skill-meta-date">{{ skill.date }} 更新</span>
                   </div>
                 </button>
                 <div class="skill-card-footer">
                   <span class="skill-category-label">{{ skill.category }}</span
-                  ><template v-if="installed.includes(skill.id)"
+                  ><template v-if="skillReady(skill)"
                     ><span class="skill-installed">已安装</span
                     ><button
                       class="skill-use"
@@ -655,7 +887,7 @@ function saveUpload(): void {
                     v-else
                     class="skill-install"
                     type="button"
-                    @click="installSkill(skill)"
+                    @click="selectSkillAction(skill)"
                   >
                     <Icon name="plus" size="sm" aria-hidden="true" /> 安装
                   </button>
@@ -685,7 +917,8 @@ function saveUpload(): void {
             </button>
           </div>
           <p class="skills-page-note">
-            预置工作方法 · 已安装技能保存在当前浏览器，使用时带入可编辑对话
+            预置工作方法 · 安装后可从「我的」打开对话使用 ·
+            <a class="link-button" :href="zeroneSite(zeroneLanguage)" target="_blank" rel="noopener noreferrer">Zerone 技能社区 ↗</a>
           </p>
         </template>
       </section>
@@ -695,10 +928,19 @@ function saveUpload(): void {
       :open="true"
       :title="selectedSkill.title"
       size="md"
+      :close-on-overlay="!skillInstalling"
+      :close-on-esc="!skillInstalling"
+      :hide-close="skillInstalling"
       @close="selectedSkill = undefined"
       ><div class="skill-detail-meta">
         <span>{{
-          selectedSkill.source === 'org'
+          selectedSkill.kimiOfficial
+            ? 'Kimi 目录 · 工作台版'
+            : selectedSkill.zeroneName
+            ? '社区技能'
+            : selectedOpenSkill
+            ? '开源技能'
+            : selectedSkill.source === 'org'
             ? '机构预置'
             : selectedSkill.source === 'mine'
             ? '我的上传'
@@ -706,10 +948,15 @@ function saveUpload(): void {
         }}</span
         ><span>{{ selectedSkill.category }}</span
         ><span>{{ selectedSkill.publisher }}</span
-        ><span v-if="installed.includes(selectedSkill.id)">已安装</span>
+        ><span v-if="skillReady(selectedSkill)">已安装</span>
       </div>
       <p class="detail-description">{{ selectedSkill.description }}</p>
-      <dl class="skill-detail-spec">
+      <template v-if="selectedSkill.zeroneName || selectedOpenSkill">
+        <p v-if="skillDocumentStatus === 'loading'" role="status">正在读取技能说明…</p>
+        <p v-else-if="skillDocumentStatus === 'error'" class="error" role="alert">技能说明暂时无法读取，请打开来源查看。</p>
+        <div v-else class="zerone-readme"><Markdown :text="skillDocument" /></div>
+      </template>
+      <dl v-if="!selectedSkill.zeroneName" class="skill-detail-spec">
         <dt>需要准备</dt>
         <dd>{{ selectedSkill.input }}</dd>
         <dt>预期产物</dt>
@@ -725,31 +972,68 @@ function saveUpload(): void {
           }}
         </dd>
       </dl>
-      <p class="detail-description">
+      <p v-if="selectedSkill.kimiOfficial" class="detail-description">
+        可安装工作台版流程，在对话中使用。官方原版可在 Kimi 技能商店查看。
+      </p>
+      <p v-else-if="!selectedSkill.zeroneName" class="detail-description">
         使用时可补充公司、日期和材料范围再发送。缺少资料或授权时，会先引导补充。
       </p>
+      <p v-if="selectedSkill.zeroneName" class="detail-description">
+        安装时会从源码下载技能和随附文件。需要额外应用或登录的功能，请查看来源说明。
+      </p>
+      <p v-if="skillInstallError" class="error" role="alert">{{ skillInstallError }}</p>
       <template #foot
-        ><template v-if="installed.includes(selectedSkill.id)"
+        ><a
+          v-if="selectedSkill.zeroneName || selectedSkill.kimiOfficial || selectedOpenSkill"
+          class="btn"
+          :href="selectedOpenSkill?.repository ?? (selectedSkill.kimiOfficial ? kimiSkillStore : zeroneSite(zeroneLanguage, selectedSkill.zeroneName))"
+          target="_blank"
+          rel="noopener noreferrer"
+        >{{ selectedOpenSkill ? '查看源码 ↗' : selectedSkill.kimiOfficial ? '查看 Kimi 原版 ↗' : '在 Zerone 查看安装指南 ↗' }}</a>
+        <template v-if="skillReady(selectedSkill)"
           ><button
+            v-if="!selectedSkillPlugin"
             class="btn"
             type="button"
             @click="uninstall(selectedSkill.id)"
           >
             卸载</button
           ><button
+            v-else
+            class="btn"
+            type="button"
+            @click="selectedPluginKey = pluginCards.find((card) => card.row === selectedSkillPlugin)?.key; selectedSkill = undefined"
+          >管理技能插件</button
+          ><button
             class="btn primary"
             type="button"
             @click="useSkill(selectedSkill)"
           >
             使用技能
-          </button></template
-        ><template v-else
+          </button>
+        </template>
+        <template v-else-if="selectedOpenSkill || selectedSkill.zeroneName"
+          ><button
+            v-if="selectedSkillPlugin"
+            class="btn primary"
+            type="button"
+            @click="selectedPluginKey = pluginCards.find((card) => card.row === selectedSkillPlugin)?.key; selectedSkill = undefined"
+          >管理技能插件</button>
+          <button
+            v-else
+            class="btn primary"
+            type="button"
+            :disabled="skillInstalling || (!!selectedOpenSkill && skillDocumentStatus !== 'ready')"
+            @click="selectedSkill.zeroneName ? installZeroneSkill(selectedSkill) : installNativeSkill()"
+          >{{ skillInstalling ? '正在安装…' : '安装技能' }}</button>
+        </template>
+        <template v-else
           ><button class="btn" type="button" @click="selectedSkill = undefined">
             关闭</button
           ><button
             class="btn primary"
             type="button"
-            @click="installSkill(selectedSkill)"
+            @click="selectSkillAction(selectedSkill)"
           >
             安装技能
           </button></template
@@ -761,42 +1045,32 @@ function saveUpload(): void {
       :open="true"
       :title="selectedPlugin.title"
       size="lg"
-      @close="selectedPlugin = undefined"
-      ><p class="detail-description">{{ selectedPlugin.description }}</p>
+      @close="selectedPluginKey = undefined"
+      ><p v-if="selectedPlugin.description" class="detail-description">{{ selectedPlugin.description }}</p>
       <dl class="skill-detail-spec">
         <dt>连接状态</dt>
-        <dd>{{ pluginStatus(selectedPlugin) }}</dd>
+        <dd>{{ pluginStatus(selectedPlugin.row) }}</dd>
         <dt>需要准备</dt>
         <dd>{{ selectedPlugin.input }}</dd>
-        <dt>适用岗位</dt>
-        <dd>证券分析师、投资顾问</dd>
       </dl>
-      <p class="detail-description">{{ selectedPlugin.detail }}</p>
+      <p v-if="selectedPlugin.detail" class="detail-description">{{ selectedPlugin.detail }}</p>
       <p v-if="selectedPluginError" class="error" role="alert">
         {{ selectedPluginError }}
       </p>
       <PluginsPanel
         v-if="selectedPluginRow"
-        :initial-plugin-id="selectedPluginRow.id"
+        :initial-plugin-id="selectedPluginRow.installedPlugin?.id ?? selectedPluginRow.id"
+        :initial-plugin-view="selectedPluginRow.installedPlugin ? 'installed' : 'marketplace'"
       /><template #foot
-        ><button class="btn" type="button" @click="selectedPlugin = undefined">
+        ><button class="btn" type="button" @click="selectedPluginKey = undefined">
           关闭</button
         ><button
+          v-if="selectedPluginRow?.installedPlugin?.enabled && !selectedPluginRow.installedPlugin.hasErrors"
           class="btn primary"
           type="button"
           @click="usePlugin(selectedPlugin)"
         >
           在对话中使用</button
-        ><button
-          v-if="!selectedPluginRow"
-          class="btn primary"
-          type="button"
-          @click="
-            selectedPlugin = undefined;
-            manageOpen = true;
-          "
-        >
-          配置插件与授权
         </button></template
       ></Dialog
     >
@@ -808,6 +1082,19 @@ function saveUpload(): void {
       @close="manageOpen = false"
       ><PluginsPanel
     /></Dialog>
+    <SecuritiesImportDialog
+      v-if="importOpen"
+      :preset="importPreset"
+      @close="importOpen = false"
+      @imported="(message, id) => {
+        notice = message;
+        if (id) {
+          query = '';
+          category = 'all';
+          selectedPluginKey = pluginCards.find((card) => card.row.installedPlugin?.id === id)?.key;
+        }
+      }"
+    />
     <Dialog
       v-if="uploadOpen"
       :open="true"
@@ -859,7 +1146,7 @@ function saveUpload(): void {
           </label>
           <label
             >证券分类<select v-model="uploadCategory">
-              <option v-for="item in securitiesCategories" :key="item">
+              <option v-for="item in new Set([...securitiesCategories, uploadCategory])" :key="item">
                 {{ item }}
               </option>
             </select></label
