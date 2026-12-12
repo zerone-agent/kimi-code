@@ -1,11 +1,11 @@
-import { computed, ref, watch, type Ref } from 'vue';
+import { computed, ref, type Ref } from 'vue';
 import type { Dashboard, DashboardEditTarget } from '@moonshot-ai/app-core/api';
 import { getClientApi, getDeviceApi } from '../client/api';
 import type { useKimiWebClient } from '../client/useKimiWebClient';
 import { workspacesStore } from '../stores/workspaces';
 import { useComposerDraft } from './useComposerDraft';
 
-type DashboardConversationClient = Pick<ReturnType<typeof useKimiWebClient>, 'experimentalFlags' | 'openSessionLink'>;
+type DashboardConversationClient = Pick<ReturnType<typeof useKimiWebClient>, 'openSessionLink'>;
 
 export function useDashboardHost(projectWorkspaceId: Readonly<Ref<string | null | undefined>>, client: DashboardConversationClient) {
   const workspaces = workspacesStore();
@@ -17,18 +17,7 @@ export function useDashboardHost(projectWorkspaceId: Readonly<Ref<string | null 
     try { return getDeviceApi(customHost.value).getDashboardApi?.(); }
     catch { return undefined; }
   });
-  const remoteCustomEnabled = ref(false);
-  watch(customHost, async (hostId, _, cleanup) => {
-    remoteCustomEnabled.value = false;
-    if (!hostId) return;
-    const controller = new AbortController();
-    cleanup(() => controller.abort());
-    try {
-      const meta = await getDeviceApi(hostId).getMeta({ signal: controller.signal });
-      if (!controller.signal.aborted) remoteCustomEnabled.value = meta.experimentalFlags['custom_dashboard'] === true;
-    } catch { if (!controller.signal.aborted) remoteCustomEnabled.value = false; }
-  }, { immediate: true });
-  const customizable = computed(() => (customHost.value ? remoteCustomEnabled.value : client.experimentalFlags.value['custom_dashboard'] === true) && !!customApi.value);
+  const customizable = computed(() => !!customApi.value);
   const executionWorkspaces = computed(() => workspaces.workspacesView.filter(item => item.hostId === customHost.value && workspaces.visibleWorkspaceIds.has(item.id)).map(item => ({ id: item.id, name: item.name })));
   async function modifyDashboard(input: { board: Dashboard; target: DashboardEditTarget }) {
     if (openingConversation.value) return;

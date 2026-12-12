@@ -154,7 +154,7 @@ For an open-source finance skill, preview the instructions and choose **安装�
 
 ## Dashboard {#workspace-dashboard}
 
-Enable **Custom dashboards** (`custom_dashboard`) in experimental settings to use editable dashboards. Your first visit opens a securities preset with global indices, a watchlist, daily candles and volume, an A-share sample heatmap, and market clocks. This feature's interface is in Chinese. With the flag off, the saved market cards described below remain available.
+Select **Work → Dashboard** in the sidebar. Your first visit opens the securities preset with global indices, a watchlist, daily candles and volume, an A-share sample heatmap, and market clocks. The dashboard interface is in Chinese. Saved market cards remain accessible from the dashboard list.
 
 Drag a card's title to move it, drag its lower-right corner to resize it, and press `Escape` to cancel a drag. Grid and free layouts are saved separately. Narrow screens use a single-column view without overwriting the desktop layout. Focus the move handle and use arrow keys to move, or `Shift` + arrow keys to resize. Create blank or preset dashboards, edit titles, add or duplicate cards, undo removal, and expand cards. Restoring a preset first explains what will be replaced.
 

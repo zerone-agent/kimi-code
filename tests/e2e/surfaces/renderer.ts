@@ -1745,6 +1745,7 @@ export class RendererSurface implements DriverActionsOn<'desktop' | 'web'> {
     const board = this.page.getByRole('main').filter({ has: this.page.getByRole('heading', { name: 'Dashboard', exact: true }) });
     const empty = board.getByText('No market cards yet. Ask in chat to save a quote as a market card.', { exact: true });
     const state = await this.wait('the dashboard to show its cards or empty state', async () => {
+      if (await this.page.getByRole('main').getByRole('heading', { name: '证券观察', exact: true }).isVisible()) return 'populated';
       if (!(await board.isVisible())) return undefined;
       if (await empty.isVisible()) return 'empty';
       return (await board.getByRole('article').first().isVisible()) ? 'populated' : undefined;

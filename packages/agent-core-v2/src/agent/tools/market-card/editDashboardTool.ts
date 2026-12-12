@@ -2,7 +2,6 @@ import { v4 as uuid } from 'uuid';
 import { z } from 'zod';
 import { createDecorator } from '#/_base/di/instantiation';
 import { registerAgentToolService } from '#/agent/toolRegistry/toolContribution';
-import { IFlagService } from '#/app/flag/flag';
 import { createDashboardWidget, dashboardIdSchema, widgetConfigSchema, widgetKindSchema } from '#/app/dashboard/dashboard';
 import { IDashboardService } from '#/app/dashboard/dashboardService';
 import { ISessionContext } from '#/session/sessionContext/sessionContext';
@@ -106,6 +105,5 @@ export class EditDashboardTool implements AgentTool<EditDashboardInput> {
 }
 
 registerAgentToolService(IEditDashboardTool, EditDashboardTool, {
-  name: 'EditDashboard', domain: 'dashboard', reconcileOnFlagChange: true,
-  when: accessor => accessor.get(IFlagService).enabled('custom_dashboard'),
+  name: 'EditDashboard', domain: 'dashboard',
 });

@@ -11,7 +11,7 @@ scenario(
     await product.send(prompt);
     await product.waitIdle();
     await product.expectReply('Workspace ready.');
-    await product.openDashboard('empty');
+    await product.openDashboard('populated');
     await product.openSession(prompt);
     await product.expectReply('Workspace ready.');
     expect(model.requests('main'), '打开看板再返回会话没有重复发送消息').toHaveLength(1);

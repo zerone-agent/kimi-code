@@ -45,7 +45,7 @@ it('opens an authorized chat with a recoverable context draft and never sends a 
     return 1;
   });
   const scope = effectScope();
-  const host = scope.run(() => useDashboardHost(ref(undefined), { experimentalFlags: ref({ custom_dashboard: true }), openSessionLink }))!;
+  const host = scope.run(() => useDashboardHost(ref(undefined), { openSessionLink }))!;
   await host.modifyDashboard({ board, target });
   expect(createSession).toHaveBeenCalledWith({ workspaceId: 'workspace', title: `修改看板 · ${board.widgets[2]!.title}` });
   expect(api.grant).toHaveBeenCalledWith(board.id, 'dashboard-draft', 'workspace', target);
@@ -62,7 +62,7 @@ it('keeps the user on the board when its execution project has not been trusted'
   initClientApi(createFakeKimiWebApi({ getDashboardApi: () => api, createSession, getWorkspaceTrust: vi.fn(async () => ({ trusted: false })) }));
   const openSessionLink = vi.fn();
   const scope = effectScope();
-  const host = scope.run(() => useDashboardHost(ref(undefined), { experimentalFlags: ref({ custom_dashboard: true }), openSessionLink }))!;
+  const host = scope.run(() => useDashboardHost(ref(undefined), { openSessionLink }))!;
   await host.modifyDashboard({ board: createDashboard('Test', true, 'workspace'), target: {} });
   expect(createSession).not.toHaveBeenCalled();
   expect(api.grant).not.toHaveBeenCalled();

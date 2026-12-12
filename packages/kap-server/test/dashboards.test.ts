@@ -23,12 +23,11 @@ it('serves editable presets, rejects stale clients and requires workspace-backed
     const post = async <T>(path: string, body: unknown) => (await fetch(base + path, {
       method: 'POST', headers: { ...headers, 'content-type': 'application/json' }, body: JSON.stringify(body),
     })).json() as Promise<{ code: number; data: T }>;
-    expect((await get('/dashboards')).code).toBe(40948);
-    server.core.accessor.get(IFlagService).setConfigOverrides({ custom_dashboard: true });
     const initial = await get<{ items: Dashboard[] }>('/dashboards');
     expect(initial.code).toBe(0);
     expect(initial.data.items).toHaveLength(1);
     const board = initial.data.items[0]!;
+    expect(board).toMatchObject({ title: '证券观察', preset: { id: 'securities' } });
     const path = `/dashboards/${board.id}`;
     board.title = 'My research';
     board.widgets[1]!.config.symbols = [];
@@ -64,7 +63,7 @@ it('isolates project dashboards and global boards with private bindings by calle
   const home = await createTestHome('dashboard-visibility');
   const server = await startServer({ host: '127.0.0.1', port: 0, hostIdentity: TEST_HOST_IDENTITY, homeDir: home.home, logLevel: 'silent' });
   try {
-    server.core.accessor.get(IFlagService).setConfigOverrides({ custom_dashboard: true });
+    server.core.accessor.get(IFlagService).setConfigOverrides({ custom_dashboard: false });
     const project = await server.core.accessor.get(IProjectService).create({ root: home.workspace, clientKind: 'vscode' });
     const request = async <T>(client: string, path: string, body?: object) => {
       const response = await fetch(`http://127.0.0.1:${server.port}/api/v1${path}`, {
@@ -98,7 +97,7 @@ it('isolates project dashboards and global boards with private bindings by calle
 
 const editTest = base.extend<KapFixtures<RunningServer>>(kapFixtures({
   startServer,
-  env: { ...PRODUCT_DEFAULT_READ_MODEL, KIMI_CODE_EXPERIMENTAL_CUSTOM_DASHBOARD: '1' },
+  env: PRODUCT_DEFAULT_READ_MODEL,
 }));
 
 editTest('edits the granted existing widget through a model tool call and rejects a different conversation', { timeout: 30000 }, async ({ kap, model }) => {
@@ -160,13 +159,13 @@ editTest('applies conversational chart changes and rollback after watchlist and 
   expect(restored.placements.find(item => item.id === placement.id)!.view).toEqual({});
 });
 
-const disabledTest = base.extend<KapFixtures<RunningServer>>(kapFixtures({ startServer, env: PRODUCT_DEFAULT_READ_MODEL }));
-disabledTest('does not advertise dashboard tools while the experiment is disabled', async ({ kap, model }) => {
+editTest('advertises dashboard tools without an experimental flag', async ({ kap, model }) => {
+  vi.stubEnv('KIMI_CODE_EXPERIMENTAL_CUSTOM_DASHBOARD', '0');
   const session = await kap.createSession();
   model.script(say('Hello.'));
   await kap.prompt(session.id, 'Hello');
   await kap.waitIdle(session.id);
-  expect(model.requests('main')[0]?.tools).not.toContain('EditDashboard');
+  expect(model.requests('main')[0]?.tools).toContain('EditDashboard');
 });
 
 it('authorizes exact file and task bindings over KAP and returns idempotent task run identities', { timeout: 30000 }, async () => {
@@ -175,7 +174,6 @@ it('authorizes exact file and task bindings over KAP and returns idempotent task
   const home = await createTestHome('dashboard-binding-routes');
   const server = await startServer({ host: '127.0.0.1', port: 0, hostIdentity: TEST_HOST_IDENTITY, homeDir: home.home, logLevel: 'silent' });
   try {
-    server.core.accessor.get(IFlagService).setConfigOverrides({ custom_dashboard: true });
     const project = await server.core.accessor.get(IProjectService).create({ root: home.workspace });
     const trust = server.core.accessor.get(IProjectTrustStore).forProject(project);
     await trust.trust();
