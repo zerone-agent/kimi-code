@@ -2947,6 +2947,32 @@ export class RendererSurface implements DriverActionsOn<'desktop' | 'web'> {
     return prompt;
   }
 
+  async openHostedChatCredentials(): Promise<void> {
+    const verb = 'openHostedChatCredentials()';
+    if (!(await this.idle())) throw new Error(`${verb} needs an idle product.\n${await this.describe()}`);
+    const work = this.sidebar().getByRole('tab', { name: 'Work', exact: true });
+    const chat = this.sidebar().getByRole('tab', { name: 'Chat', exact: true });
+    await this.wait('the Work and Chat sidebar areas to be available by default', async () =>
+      (await work.isVisible()) && (await chat.isVisible()) ? true : undefined,
+    );
+    await this.press(verb, 'Chat', chat);
+    const settings = this.page.getByRole('dialog', { name: SETTINGS, exact: true });
+    const key = settings.getByLabel('KHA API key', { exact: true });
+    await this.wait('Chat to open the Kimi Hosted Agents credentials settings', async () =>
+      (await settings.getByRole('heading', { name: 'Kimi Hosted Agents', exact: true }).isVisible()) &&
+      (await key.isVisible()) && (await key.getAttribute('placeholder')) === 'Enter your API key' ? true : undefined,
+    );
+    if ((await key.inputValue()) !== '') throw new Error(`${verb} expected an empty KHA API key field.`);
+    const save = settings.locator('form').filter({ has: key }).getByRole('button', { name: 'Save', exact: true });
+    if (!(await save.isDisabled())) throw new Error(`${verb} expected Save to be disabled without a key.`);
+    await this.press(verb, `the ${CLOSE_SETTINGS} button`, settings.getByRole('button', { name: CLOSE_SETTINGS, exact: true }));
+    await this.wait('the credentials settings to close', async () => !(await settings.isVisible()) || undefined);
+    await this.press(verb, 'Work', work);
+    await this.wait('Work to restore the regular conversation', async () =>
+      !(await this.page.getByRole('navigation', { name: 'Chat', exact: true }).isVisible()) && (await this.composer().isVisible()) ? true : undefined,
+    );
+  }
+
   async addProvider(provider: CustomProvider): Promise<void> {
     const settings = await this.openProviderList('addProvider()');
     const row = this.providerRow(settings, provider.name);

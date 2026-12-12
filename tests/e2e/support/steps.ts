@@ -65,6 +65,7 @@ export const STEP_TITLES: { readonly [Name in Verb]: (...args: Parameters<Action
   mention: (path, text) => `用户在输入框里用 @ 提到${quote(path)}，接着写${quote(text)}发送`,
   openTaskCenter: expected => expected === 'empty' ? '用户查看空任务中心' : `用户在任务中心查看来自${quote(expected.sourceSession)}的${quote(expected.instruction)}`,
   openDashboard: () => '用户打开看板',
+  openHostedChatCredentials: () => '用户进入 Chat 查看密钥设置，再返回 Work',
   openFile: (path) => `用户点击回复中的文件链接${quote(path)}`,
   expectFilePreview: ({ path, cells }) => `检查${quote(path)}的文档预览显示单元格${cells.map(quote).join('、')}`,
   queue: (text) => `用户趁回合还在进行，把${quote(text)}排进队列`,

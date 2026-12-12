@@ -108,8 +108,7 @@ const emit = defineEmits<{
 }>();
 
 const client = useKimiWebClient();
-const hostedChatEnabled = computed(() => client.experimentalFlags.value['hosted_chat'] === true);
-const showHostedChat = computed(() => hostedChatEnabled.value && client.mainView.value === 'hostedChat');
+const showHostedChat = computed(() => client.mainView.value === 'hostedChat');
 const sessionViews = sessionViewsStore();
 const workspaces = workspacesStore();
 const sessionStore = sessionsStore();
@@ -388,7 +387,6 @@ async function chooseBackend(name: BackendName): Promise<void> {
       <RcDeviceSwitcher />
 
       <HostedChatSidebarTabs
-        v-if="hostedChatEnabled"
         :area="showHostedChat ? 'chat' : 'work'"
         @change="emit('switchArea', $event)"
       />
@@ -449,7 +447,7 @@ async function chooseBackend(name: BackendName): Promise<void> {
           />
         </div>
 
-        <WorkbenchNav v-if="!desktopBridge" />
+        <WorkbenchNav v-show="!showHostedChat" />
 
         <SessionListPanel
           v-show="!showHostedChat"

@@ -472,6 +472,10 @@ export abstract class PageDriver implements SurfaceDriver<'desktop' | 'web'> {
     return this.window().addProvider(provider);
   }
 
+  openHostedChatCredentials(): Promise<void> {
+    return this.window().openHostedChatCredentials();
+  }
+
   deleteProvider(name: string): Promise<void> {
     return this.window().deleteProvider(name);
   }
