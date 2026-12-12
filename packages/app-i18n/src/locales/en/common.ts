@@ -4,9 +4,12 @@ export default {
   close: 'Close',
   dismiss: 'Dismiss',
   loading: 'Loading',
+  save: 'Save',
   copy: 'Copy',
   decrease: 'Decrease',
   increase: 'Increase',
   errorBoundaryTitle: 'Something went wrong',
   errorBoundaryRetry: 'Try again',
+  prevPage: 'Previous',
+  nextPage: 'Next',
 } as const;

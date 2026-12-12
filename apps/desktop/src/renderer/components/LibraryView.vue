@@ -11,16 +11,26 @@ import {
 } from '@moonshot-ai/app-client/lib';
 import type { KnowledgeAsset, LibraryFilter } from '@moonshot-ai/app-client/lib';
 
+const PAGE_SIZE = 10;
+
 const props = defineProps<{ mobile?: boolean }>();
-const emit = defineEmits<{ navigateWorkspace: [assetId: string] }>();
+const emit = defineEmits<{
+  navigateWorkspace: [assetId: string];
+  referenceAsset: [payload: { assetId: string; containerId: string }];
+}>();
 
 const { t } = useKimiI18n();
 const library = libraryStore();
 
 const searchInput = ref('');
+const minePage = ref(1);
+const teamPage = ref(1);
+const flatPage = ref(1);
 const showCreate = ref(false);
 const showVersions = ref(false);
+const showReference = ref(false);
 const versionTarget = ref<number | null>(null);
+const referenceTarget = ref('current');
 const createForm = reactive({ title: '', body: '', scope: 'mine' });
 const editForm = reactive({ title: '', body: '' });
 
@@ -32,16 +42,43 @@ const filterOptions = computed(() => [
   { label: t('library.filter.local'), value: 'local' },
 ]);
 
+const groupedTotals = computed(() => {
+  const list = library.visibleAssets;
+  return {
+    mine: list.filter((asset) => asset.scope === 'mine').length,
+    team: list.filter((asset) => asset.scope === 'team').length,
+  };
+});
+
+const mineTotalPages = computed(() => Math.max(1, Math.ceil(groupedTotals.value.mine / PAGE_SIZE)));
+const teamTotalPages = computed(() => Math.max(1, Math.ceil(groupedTotals.value.team / PAGE_SIZE)));
+
 const grouped = computed(() => {
   const list = library.visibleAssets;
   if (library.state.filter !== 'all') return [];
   return [
-    { scope: 'mine', label: t('library.scope.mine'), assets: list.filter((asset) => asset.scope === 'mine') },
-    { scope: 'team', label: t('library.scope.team'), assets: list.filter((asset) => asset.scope === 'team') },
+    {
+      scope: 'mine' as const,
+      label: t('library.scope.mine'),
+      assets: paginate(list.filter((asset) => asset.scope === 'mine'), minePage.value),
+      page: minePage.value,
+      totalPages: mineTotalPages.value,
+      total: groupedTotals.value.mine,
+    },
+    {
+      scope: 'team' as const,
+      label: t('library.scope.team'),
+      assets: paginate(list.filter((asset) => asset.scope === 'team'), teamPage.value),
+      page: teamPage.value,
+      totalPages: teamTotalPages.value,
+      total: groupedTotals.value.team,
+    },
   ];
 });
 
-const flatList = computed(() => library.visibleAssets);
+const flatList = computed(() => paginate(library.visibleAssets, flatPage.value));
+const flatTotal = computed(() => library.visibleAssets.length);
+const flatTotalPages = computed(() => Math.max(1, Math.ceil(flatTotal.value / PAGE_SIZE)));
 
 const versionList = computed(() => {
   const asset = selected.value;
@@ -56,8 +93,38 @@ const versionSelected = computed(() => {
   return versionList.value.find((entry) => entry.version === versionTarget.value) ?? versionList.value[1] ?? versionList.value[0] ?? null;
 });
 
+function paginate(list: KnowledgeAsset[], page: number): KnowledgeAsset[] {
+  const start = (page - 1) * PAGE_SIZE;
+  return list.slice(start, start + PAGE_SIZE);
+}
+
+function pageLabelOf(page: number, totalPages: number): string {
+  return t('library.pageLabel', { page, total: totalPages });
+}
+
 watch(() => library.state.query, (value) => {
   if (searchInput.value !== value) searchInput.value = value;
+  minePage.value = 1;
+  teamPage.value = 1;
+  flatPage.value = 1;
+});
+
+watch(() => library.state.filter, () => {
+  minePage.value = 1;
+  teamPage.value = 1;
+  flatPage.value = 1;
+});
+
+watch(mineTotalPages, (total) => {
+  if (minePage.value > total) minePage.value = total;
+});
+
+watch(teamTotalPages, (total) => {
+  if (teamPage.value > total) teamPage.value = total;
+});
+
+watch(flatTotalPages, (total) => {
+  if (flatPage.value > total) flatPage.value = total;
 });
 
 watch(() => selected.value?.id, (id) => {
@@ -129,14 +196,45 @@ function onVersionChange(event: Event): void {
   versionTarget.value = Number((event.target as HTMLSelectElement).value);
 }
 
-function reference(): void {
+function openReference(): void {
+  referenceTarget.value = 'current';
+  showReference.value = true;
+}
+
+function submitReference(): void {
   const asset = selected.value;
   if (!asset) return;
-  emit('navigateWorkspace', asset.id);
+  emit('referenceAsset', { assetId: asset.id, containerId: referenceTarget.value });
+  showReference.value = false;
+}
+
+function confirmDelete(): void {
+  const asset = selected.value;
+  if (!asset || asset.local) return;
+  if (typeof window !== 'undefined' && !window.confirm(t('library.deleteConfirm'))) return;
+  library.removeAsset(asset.id);
 }
 
 function iconFor(asset: KnowledgeAsset): string {
   return asset.type === 'meeting' ? 'microphone' : 'file-text';
+}
+
+function prevGroupPage(scope: 'mine' | 'team'): void {
+  if (scope === 'mine' && minePage.value > 1) minePage.value -= 1;
+  if (scope === 'team' && teamPage.value > 1) teamPage.value -= 1;
+}
+
+function nextGroupPage(scope: 'mine' | 'team'): void {
+  if (scope === 'mine' && minePage.value < mineTotalPages.value) minePage.value += 1;
+  if (scope === 'team' && teamPage.value < teamTotalPages.value) teamPage.value += 1;
+}
+
+function prevFlatPage(): void {
+  if (flatPage.value > 1) flatPage.value -= 1;
+}
+
+function nextFlatPage(): void {
+  if (flatPage.value < flatTotalPages.value) flatPage.value += 1;
 }
 
 onMounted(() => {
@@ -181,7 +279,7 @@ onMounted(() => {
               <div class="kb-section-head">
                 <button type="button" @click="library.toggleSection(group.scope)">
                   <span>{{ group.label }}</span>
-                  <span class="kb-count">{{ group.assets.length }}</span>
+                  <span class="kb-count">{{ group.scope === 'mine' ? groupedTotals.mine : groupedTotals.team }}</span>
                 </button>
                 <IconButton size="sm" :label="t('library.new')" @click="openCreate(group.scope)">
                   <Icon name="plus" />
@@ -202,14 +300,19 @@ onMounted(() => {
                     <small>{{ displayMeta(asset) }}</small>
                   </span>
                 </button>
-                <p v-if="!group.assets.length" class="kb-section-empty">{{ t('library.emptyGroup') }}</p>
+                <p v-if="!group.total" class="kb-section-empty">{{ t('library.emptyGroup') }}</p>
+                <div v-if="group.total > PAGE_SIZE" class="kb-pager">
+                  <button type="button" :disabled="group.page <= 1" @click="prevGroupPage(group.scope)">{{ t('common.prevPage') }}</button>
+                  <span>{{ pageLabelOf(group.page, group.totalPages) }}</span>
+                  <button type="button" :disabled="group.page >= group.totalPages" @click="nextGroupPage(group.scope)">{{ t('common.nextPage') }}</button>
+                </div>
               </template>
             </section>
           </template>
           <template v-else>
             <p class="kb-list-label">
               <span>{{ library.state.filter === 'local' ? t('library.localHint') : t('library.recentHint') }}</span>
-              <span>{{ flatList.length }}</span>
+              <span>{{ flatTotal }}</span>
             </p>
             <button
               v-for="asset in flatList"
@@ -226,6 +329,11 @@ onMounted(() => {
               </span>
             </button>
             <p v-if="!flatList.length" class="kb-section-empty">{{ t('library.emptySearch') }}</p>
+            <div v-if="flatTotal > PAGE_SIZE" class="kb-pager">
+              <button type="button" :disabled="flatPage <= 1" @click="prevFlatPage">{{ t('common.prevPage') }}</button>
+              <span>{{ pageLabelOf(flatPage, flatTotalPages) }}</span>
+              <button type="button" :disabled="flatPage >= flatTotalPages" @click="nextFlatPage">{{ t('common.nextPage') }}</button>
+            </div>
           </template>
         </div>
       </aside>
@@ -252,7 +360,7 @@ onMounted(() => {
               </template>
               <template v-else-if="selected.local">
                 <Button variant="primary" icon="plus" @click="saveLocal">{{ t('library.saveToMine') }}</Button>
-                <Button variant="secondary" icon="arrow-up-right" @click="reference">{{ t('library.reference') }}</Button>
+                <Button variant="secondary" icon="arrow-up-right" @click="openReference">{{ t('library.reference') }}</Button>
               </template>
               <template v-else>
                 <Button variant="secondary" @click="openVersions">{{ t('library.version') }} {{ selected.version }}</Button>
@@ -261,7 +369,8 @@ onMounted(() => {
                 </Button>
                 <Button v-if="selected.access === 'edit'" variant="secondary" icon="pencil" @click="beginEdit">{{ t('library.edit') }}</Button>
                 <span v-else class="kb-readonly">{{ t('library.readonly') }}</span>
-                <Button variant="primary" icon="arrow-up-right" @click="reference">{{ t('library.reference') }}</Button>
+                <Button variant="primary" icon="arrow-up-right" @click="openReference">{{ t('library.reference') }}</Button>
+                <Button variant="danger" icon="trash" @click="confirmDelete">{{ t('library.delete') }}</Button>
               </template>
             </div>
           </header>
@@ -343,6 +452,21 @@ onMounted(() => {
         </section>
       </div>
     </Dialog>
+
+    <Dialog v-model:open="showReference" :title="t('library.referenceTitle')" size="sm">
+      <div class="kb-form">
+        <p class="kb-hint">{{ selected?.title }} · v{{ selected?.version }}</p>
+        <label class="input-label" for="kb-reference-target">{{ t('library.referenceTarget') }}</label>
+        <select id="kb-reference-target" v-model="referenceTarget" class="text-input">
+          <option value="current">{{ t('library.referenceCurrent') }}</option>
+        </select>
+        <p class="kb-hint">{{ t('library.referenceHint') }}</p>
+        <div class="modal-footer">
+          <Button variant="secondary" @click="showReference = false">{{ t('common.cancel') }}</Button>
+          <Button variant="primary" @click="submitReference">{{ t('library.referenceConfirm') }}</Button>
+        </div>
+      </div>
+    </Dialog>
   </main>
 </template>
 
@@ -376,6 +500,10 @@ onMounted(() => {
 .kb-asset-copy small { display: block; font-size: 10px; color: var(--color-text-muted); }
 .kb-section-empty, .kb-list-label { color: var(--color-text-muted); font-size: 11px; padding: 8px; }
 .kb-list-label { display: flex; justify-content: space-between; }
+.kb-pager { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin: 10px 4px 0; font-size: 10px; color: var(--color-text-muted); }
+.kb-pager button { border: 1px solid var(--color-border); background: var(--color-bg-body); color: var(--color-text); border-radius: 5px; padding: 4px 8px; cursor: pointer; }
+.kb-pager button:disabled { opacity: 0.45; cursor: default; }
+.kb-hint { font-size: 12px; color: var(--color-text-muted); line-height: 1.7; margin: 0 0 10px; }
 .kb-reader { display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--color-bg-body); }
 .kb-reader-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 60px; padding: 12px 22px; border-bottom: 1px solid var(--color-border); flex-wrap: wrap; }
 .kb-breadcrumb { display: flex; align-items: center; gap: 8px; font-size: 11px; color: var(--color-text-muted); min-width: 0; }

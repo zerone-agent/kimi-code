@@ -37,10 +37,11 @@ function rowKey(item: MentionItem): string {
   if (item.kind === 'attachment') return `attachment:${item.attachment.entry.attId}`;
   if (item.kind === 'session-group') return 'session-group';
   if (item.kind === 'session') return `session:${item.session.id}`;
+  if (item.kind === 'knowledge') return `knowledge:${item.knowledge.source}:${item.knowledge.id}`;
   return item.kind === 'skill' ? `skill:${skillIdentity(item.skill)}` : item.file.path;
 }
 
-function rowSection(item: MentionItem): 'media' | 'file' | 'skill' | 'browser' | 'session' {
+function rowSection(item: MentionItem): 'media' | 'file' | 'skill' | 'browser' | 'session' | 'knowledge' {
   if (item.kind === 'browser') return 'browser';
   if (item.kind === 'attachment') {
     return item.attachment.entry.kind === 'image' || item.attachment.entry.kind === 'video'
@@ -48,6 +49,7 @@ function rowSection(item: MentionItem): 'media' | 'file' | 'skill' | 'browser' |
       : 'file';
   }
   if (item.kind === 'skill') return 'skill';
+  if (item.kind === 'knowledge') return 'knowledge';
   if (item.kind === 'session-group' || item.kind === 'session') return 'session';
   return 'file';
 }
@@ -60,6 +62,7 @@ function sectionLabel(item: MentionItem): string {
   if (item.kind === 'browser') return t('browserReference.group');
   if (rowSection(item) === 'media') return t('composer.imagesAndVideos');
   if (item.kind === 'skill') return t('mention.skills');
+  if (item.kind === 'knowledge') return t('mention.knowledge');
   if (rowSection(item) === 'session') return '';
   return t('composer.addFiles');
 }
@@ -78,6 +81,7 @@ function rowIcon(item: MentionItem): string {
   if (item.kind === 'browser') return iconSvg('browser', 'sm');
   if (item.kind === 'attachment') return attachmentKindIconSvg(item.attachment.entry.kind);
   if (item.kind === 'skill') return mentionIconSvg('skill', '', item.skill.name);
+  if (item.kind === 'knowledge') return iconSvg(item.knowledge.source === 'meeting' ? 'microphone' : 'ft-database', 'sm');
   if (item.kind === 'session-group' || item.kind === 'session') return mentionIconSvg('session', '', '');
   return fileMentionIconSvg(item.file.path, item.file.name, item.kind === 'folder');
 }
@@ -242,6 +246,11 @@ defineExpose({ el: menuEl });
             <span class="mention-icon" v-html="rowIcon(row)" aria-hidden="true" />
             <span class="mention-name mention-session-title"><template v-for="(span, k) in sessionSpans(row)" :key="k"><span v-if="span.hit" class="mention-hit">{{ span.text }}</span><template v-else>{{ span.text }}</template></template></span>
             <span v-if="sessionMeta(row)" class="mention-dir">{{ sessionMeta(row) }}</span>
+          </template>
+          <template v-else-if="row.kind === 'knowledge'">
+            <span class="mention-icon" v-html="rowIcon(row)" aria-hidden="true" />
+            <span class="mention-name">{{ row.knowledge.title }}</span>
+            <span class="mention-meta">{{ row.knowledge.source === 'meeting' ? t('meeting.title') : t('library.title') }}</span>
           </template>
           <template v-else>
             <span class="mention-icon" v-html="rowIcon(row)" aria-hidden="true" />

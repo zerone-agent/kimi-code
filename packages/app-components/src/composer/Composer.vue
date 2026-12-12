@@ -88,7 +88,8 @@ import { useMentionMenu, type MentionEntry } from '@moonshot-ai/app-client/compo
 import { useComposerDraft } from '@moonshot-ai/app-client/composables';
 import { useAttachmentUpload, usePasteImageAutoMention } from '@moonshot-ai/app-client/composables';
 import { useKimiWebClient } from '@moonshot-ai/app-client/client';
-import { effortSwitchStore, hostsStore, sessionsStore, modelsStore } from '@moonshot-ai/app-client/stores';
+import { effortSwitchStore, hostsStore, sessionsStore, modelsStore, libraryStore, meetingsStore } from '@moonshot-ai/app-client/stores';
+import { contextTextOf, hasMeetingContent } from '@moonshot-ai/app-client/lib';
 import {
   createComposerEditor,
   discardStashedEditorState,
@@ -933,6 +934,15 @@ function insertMentionEntry(entry: MentionEntry, range: { start: number; end: nu
     );
     return;
   }
+  if (entry.kind === 'knowledge') {
+    const safeName = entry.name.replace(/[<>:"/\\|?*\u0000-\u001f]/g, '_').trim() || 'reference';
+    const file = new File([entry.body], `${safeName.slice(0, 80)}.md`, { type: 'text/markdown' });
+    editor?.replaceTextRange(range, '');
+    void nextTick(() => {
+      addFiles([file]);
+    });
+    return;
+  }
   editor?.insertMention(
     entry.kind === 'skill'
       ? { kind: 'skill', name: entry.name, path: entry.path }
@@ -1025,6 +1035,23 @@ const {
   skills: () => skills.value,
   sessions: () => client.sessionMentionCandidates.value,
   searchSessions: client.searchSessionMentions,
+  knowledge: () => {
+    const meetings = meetingsStore().items
+      .filter((item) => hasMeetingContent(item))
+      .map((item) => ({
+        id: item.id,
+        title: item.title,
+        body: contextTextOf(item),
+        source: 'meeting' as const,
+      }));
+    const assets = libraryStore().assets.map((asset) => ({
+      id: asset.id,
+      title: asset.title,
+      body: asset.body,
+      source: 'library' as const,
+    }));
+    return [...meetings, ...assets];
+  },
   attachments: () => attachmentMentionCandidates.value,
   browsers: () => browserCaptures.value.map((capture) => ({
     captureId: capture.id, label: capture.label, title: capture.page.title, url: capture.page.url,

@@ -38,4 +38,13 @@ export default {
   recentHint: '最近更新',
   emptyTitle: '让每一次产出，都成为下一次工作的起点',
   emptyDesc: '从左侧选择资料，或把工作台中的产物存入资料库。',
+  delete: '删除资料',
+  deleteConfirm: '删除这份资料？此操作无法撤销。',
+  referenceTitle: '引用到工作台',
+  referenceTarget: '目标位置',
+  referenceCurrent: '当前对话',
+  referenceConfirm: '确认引用',
+  referenceHint: '保留版本快照，后续编辑不会自动覆盖已引用内容。',
+  localPath: '本地目录',
+  pageLabel: '第 {page} / {total} 页',
 };

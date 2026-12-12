@@ -19,6 +19,13 @@ export interface BrowserMentionCandidate {
   thumbnail?: string;
 }
 
+export interface KnowledgeMentionCandidate {
+  id: string;
+  title: string;
+  body: string;
+  source: 'meeting' | 'library';
+}
+
 export type MentionItem =
   | { kind: 'browser'; browser: BrowserMentionCandidate }
   | {
@@ -40,6 +47,11 @@ export type MentionItem =
       kind: 'session';
       session: SessionMentionCandidate;
       matchPositions?: number[];
+    }
+  | {
+      kind: 'knowledge';
+      knowledge: KnowledgeMentionCandidate;
+      matchPositions?: number[];
     };
 
 export type MentionEntry =
@@ -52,7 +64,14 @@ export type MentionEntry =
     }
   | { kind: 'file' | 'folder'; path: string; name: string }
   | { kind: 'skill'; name: string; path: string }
-  | { kind: 'session'; name: string; path: string };
+  | { kind: 'session'; name: string; path: string }
+  | {
+      kind: 'knowledge';
+      id: string;
+      name: string;
+      body: string;
+      source: 'meeting' | 'library';
+    };
 
 export interface FileSearchOptions {
   signal?: AbortSignal;
@@ -77,6 +96,7 @@ export interface MentionMenuDeps {
   attachments?: () => AttachmentMentionCandidate[];
   browsers?: () => BrowserMentionCandidate[];
   sessions?: () => SessionMentionCandidate[];
+  knowledge?: () => KnowledgeMentionCandidate[];
   searchSessions?: SessionSearch;
   insertMention?: (entry: MentionEntry, range: { start: number; end: number }) => void;
   completeMention?: (text: string, range: { start: number; end: number }) => void;
@@ -240,8 +260,22 @@ function rankSessions(sessions: readonly SessionMentionCandidate[], token: strin
     }));
 }
 
+function rankKnowledge(candidates: readonly KnowledgeMentionCandidate[], token: string): MentionItem[] {
+  const query = token.toLowerCase();
+  return candidates
+    .map((knowledge, index) => {
+      const title = knowledge.title.toLowerCase();
+      const tier = title === query ? 4 : title.startsWith(query) ? 3 : title.includes(query) || query === '' ? 2 : 0;
+      return { knowledge, index, tier, matchPositions: contiguousMatchPositions(knowledge.title, token) };
+    })
+    .filter(({ tier }) => tier > 0)
+    .toSorted((left, right) => right.tier - left.tier || left.index - right.index)
+    .slice(0, 20)
+    .map(({ knowledge, matchPositions }) => ({ kind: 'knowledge' as const, knowledge, matchPositions }));
+}
+
 export function useMentionMenu(deps: MentionMenuDeps) {
-  const { text, editorRef, searchFiles, skills, attachments, browsers, sessions, searchSessions, insertMention, completeMention } = deps;
+  const { text, editorRef, searchFiles, skills, attachments, browsers, sessions, knowledge, searchSessions, insertMention, completeMention } = deps;
 
   const open = ref(false);
   const fileItems = ref<FileItem[]>([]);
@@ -317,10 +351,13 @@ export function useMentionMenu(deps: MentionMenuDeps) {
     const browserItems: MentionItem[] = localItemsEnabled.value
       ? (browsers?.() ?? []).filter((browser) => [browser.label, browser.title, browser.url].some((value) => value.toLowerCase().includes(query.value.toLowerCase()))).map((browser) => ({ kind: 'browser', browser }))
       : [];
+    const knowledgeItems: MentionItem[] = localItemsEnabled.value
+      ? rankKnowledge(knowledge?.() ?? [], query.value)
+      : [];
     const sessionGroup: MentionItem[] = sessionItems.value.length > 0 ? [{ kind: 'session-group' }] : [];
     return query.value === ''
-      ? [...mediaAttachments, ...browserItems, ...sessionGroup, ...groupedLocalItems]
-      : [...mediaAttachments, ...browserItems, ...groupedLocalItems, ...sessionGroup];
+      ? [...mediaAttachments, ...browserItems, ...knowledgeItems, ...sessionGroup, ...groupedLocalItems]
+      : [...mediaAttachments, ...browserItems, ...knowledgeItems, ...groupedLocalItems, ...sessionGroup];
   });
 
   let searchSeq = 0;
@@ -358,6 +395,7 @@ export function useMentionMenu(deps: MentionMenuDeps) {
     if (item.kind === 'attachment') return `attachment:${item.attachment.entry.attId}`;
     if (item.kind === 'session-group') return 'session-group';
     if (item.kind === 'session') return `session:${item.session.id}`;
+    if (item.kind === 'knowledge') return `knowledge:${item.knowledge.source}:${item.knowledge.id}`;
     return item.kind === 'skill' ? `skill:${skillIdentity(item.skill)}` : `${item.kind}:${item.file.path}`;
   }
 
@@ -559,7 +597,7 @@ export function useMentionMenu(deps: MentionMenuDeps) {
   );
 
   watch(
-    () => [attachments?.(), browsers?.()],
+    () => [attachments?.(), browsers?.(), knowledge?.()],
     () => {
       if (dismissed) return;
       const mt = getMentionToken();
@@ -575,6 +613,15 @@ export function useMentionMenu(deps: MentionMenuDeps) {
   function toEntry(item: Exclude<MentionItem, { kind: 'session-group' }>): MentionEntry {
     if (item.kind === 'browser') return { kind: 'browser', captureId: item.browser.captureId, name: item.browser.label };
     if (item.kind === 'session') return { kind: 'session', name: item.session.title, path: item.session.id };
+    if (item.kind === 'knowledge') {
+      return {
+        kind: 'knowledge',
+        id: item.knowledge.id,
+        name: item.knowledge.title,
+        body: item.knowledge.body,
+        source: item.knowledge.source,
+      };
+    }
     if (item.kind === 'attachment') {
       return {
         kind: 'attachment',
@@ -627,7 +674,7 @@ export function useMentionMenu(deps: MentionMenuDeps) {
       insertMention(toEntry(item), { start: mt.start, end: mt.end });
       return;
     }
-    if (item.kind === 'skill' || item.kind === 'attachment' || item.kind === 'browser' || item.kind === 'session') return;
+    if (item.kind === 'skill' || item.kind === 'attachment' || item.kind === 'browser' || item.kind === 'session' || item.kind === 'knowledge') return;
     const val = text.value;
     text.value = val.slice(0, mt.start) + item.file.path + val.slice(mt.end);
     void nextTick(() => {
@@ -651,7 +698,7 @@ export function useMentionMenu(deps: MentionMenuDeps) {
   function complete(item: MentionItem): void {
     const mt = getMentionToken();
     if (!mt) return;
-    if (item.kind === 'attachment' || item.kind === 'browser' || item.kind === 'session-group' || item.kind === 'session') {
+    if (item.kind === 'attachment' || item.kind === 'browser' || item.kind === 'session-group' || item.kind === 'session' || item.kind === 'knowledge') {
       select(item);
       return;
     }

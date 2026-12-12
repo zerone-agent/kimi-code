@@ -1,11 +1,13 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue';
+import { computed, onMounted, reactive, ref, watch } from 'vue';
 import { meetingsStore } from '@moonshot-ai/app-client/stores';
 import { useKimiI18n } from '@moonshot-ai/app-i18n';
 import { Button, Dialog, EmptyState, Icon, SegmentedControl } from '@moonshot-ai/app-ui';
 import {
   actionsOf,
   defaultMeetingServiceUrl,
+  hasMeetingContent,
+  meetingDownloadTargetId,
   meetingImportAccept,
   meetingImportExtensions,
   provenanceOf,
@@ -14,17 +16,22 @@ import {
 } from '@moonshot-ai/app-client/lib';
 import type { MeetingItem, MeetingPreviewTab } from '@moonshot-ai/app-client/lib';
 
+const PAGE_SIZE = 10;
+
 const props = defineProps<{ mobile?: boolean }>();
-const emit = defineEmits<{ navigateWorkspace: [assetId?: string]; startConversation: [meeting: MeetingItem] }>();
+const emit = defineEmits<{ startConversation: [meeting: MeetingItem] }>();
 
 const { t } = useKimiI18n();
 const meetings = meetingsStore();
 
 const searchInput = ref('');
+const page = ref(1);
 const showImport = ref(false);
 const showConnect = ref(false);
 const showSave = ref(false);
 const showEdit = ref(false);
+const showClear = ref(false);
+const clearMode = ref<'empty' | 'server' | 'all'>('empty');
 const importBusy = ref(false);
 const importFeedback = ref('');
 const connectToken = ref('');
@@ -37,10 +44,15 @@ const fileDraft = ref<{ title: string; body: string; minutes: string; segments?:
 const importForm = reactive({ title: '', type: 'transcript', body: '', minutes: '' });
 
 const active = computed(() => meetings.active);
-const items = computed(() => meetings.items.filter((item) => {
+const filteredItems = computed(() => meetings.items.filter((item) => {
   const query = searchInput.value.trim().toLowerCase();
-  return !query || item.title.toLowerCase().includes(query);
+  return hasMeetingContent(item) && (!query || item.title.toLowerCase().includes(query));
 }));
+const totalPages = computed(() => Math.max(1, Math.ceil(filteredItems.value.length / PAGE_SIZE)));
+const items = computed(() => {
+  const start = (page.value - 1) * PAGE_SIZE;
+  return filteredItems.value.slice(start, start + PAGE_SIZE);
+});
 const actions = computed(() => (active.value ? actionsOf(active.value) : []));
 const transcript = computed(() => (active.value ? transcriptOf(active.value) : ''));
 const tabOptions = computed(() => [
@@ -49,6 +61,20 @@ const tabOptions = computed(() => [
   { label: `${t('meeting.tab.actions')} ${actions.value.length}`, value: 'actions' },
 ]);
 const dotClass = computed(() => `mt-connection-dot ${meetings.phase}`);
+const pageLabel = computed(() => t('meeting.pageLabel', { page: page.value, total: totalPages.value }));
+const syncProgressLabel = computed(() => {
+  const progress = meetings.syncProgress;
+  if (!progress || progress.total <= 0) return t('meeting.syncing');
+  return `${t('meeting.syncProgress')} ${progress.current}/${progress.total}`;
+});
+
+watch([() => searchInput.value, () => filteredItems.value.length], () => {
+  page.value = 1;
+});
+
+watch(totalPages, (total) => {
+  if (page.value > total) page.value = total;
+});
 
 function setTab(value: string): void {
   meetings.setPreviewTab(value as MeetingPreviewTab);
@@ -111,9 +137,14 @@ function openConnect(): void {
 
 async function submitConnect(): Promise<void> {
   const baseUrl = serviceUrl.value.trim();
+  const secret = connectToken.value.trim();
   if (!baseUrl) return;
+  if (!secret) {
+    if (typeof window !== 'undefined') window.alert(t('meeting.tokenRequired'));
+    return;
+  }
   showConnect.value = false;
-  await meetings.connect(baseUrl, connectToken.value, remember.value);
+  await meetings.connect(baseUrl, secret, remember.value);
   connectToken.value = '';
 }
 
@@ -139,7 +170,9 @@ async function submitEdit(): Promise<void> {
 }
 
 async function review(): Promise<void> {
-  if (active.value) await meetings.review(active.value.id);
+  if (!active.value) return;
+  if (typeof window !== 'undefined' && !window.confirm(t('meeting.reviewConfirm'))) return;
+  await meetings.review(active.value.id);
 }
 
 function confirmDelete(): void {
@@ -153,53 +186,85 @@ async function retry(): Promise<void> {
   if (active.value) await meetings.retry(active.value.id);
 }
 
-function openAsset(): void {
-  emit('navigateWorkspace', active.value?.savedAssetId);
-}
-
-function openTranscriptAsset(): void {
-  emit('navigateWorkspace', active.value?.transcriptAssetId);
-}
-
 function startChat(): void {
-  if (active.value) emit('startConversation', active.value);
+  if (!active.value) return;
+  if (!hasMeetingContent(active.value)) {
+    if (typeof window !== 'undefined') window.alert(t('meeting.discussEmpty'));
+    return;
+  }
+  emit('startConversation', active.value);
 }
 
 function download(kind: 'audio' | 'minutes'): void {
   const item = active.value;
   if (!item) return;
-  const id = item.recordingId ?? item.remoteId;
+  if (kind === 'minutes') {
+    const filename = `会议纪要_${item.title}.md`;
+    if (meetings.downloadLocalMinutes(item, filename)) return;
+    const id = meetingDownloadTargetId('minutes', item);
+    if (!id) {
+      if (typeof window !== 'undefined') window.alert(t('meeting.noMinutes'));
+      return;
+    }
+    void meetings.download('minutes', id, filename);
+    return;
+  }
+  const id = meetingDownloadTargetId('audio', item);
   if (!id) return;
-  const suffix = kind === 'audio' ? `${item.title}.ogg` : `会议纪要_${item.title}.md`;
-  void meetings.download(kind, id, suffix);
+  void meetings.download('audio', id, `${item.title}.ogg`);
+}
+
+function submitClear(): void {
+  if (typeof window !== 'undefined' && !window.confirm(t('meeting.clearConfirm'))) return;
+  void meetings.clearLocalHistory(clearMode.value).then(() => {
+    showClear.value = false;
+    page.value = 1;
+  });
+}
+
+function prevPage(): void {
+  if (page.value > 1) page.value -= 1;
+}
+
+function nextPage(): void {
+  if (page.value < totalPages.value) page.value += 1;
 }
 
 onMounted(() => {
-  meetings.pause();
   void meetings.hydrate();
 });
 </script>
 
 <template>
   <main class="meeting-main dashboard-main conversation-layout" :class="{ 'meeting-macos': props.mobile === false }">
-    <div class="mt-shell">
+    <div class="mt-shell" :class="{ 'mt-syncing': meetings.syncing }">
       <aside class="mt-list" :aria-label="t('meeting.title')">
         <div class="mt-list-head"><h2>{{ t('meeting.title') }}</h2><button type="button" aria-label="导入会议" @click="openImport">＋</button></div>
         <div class="mt-entry-actions">
           <button type="button" @click="openImport">＋ {{ t('meeting.import') }}</button>
           <button type="button" @click="openConnect">⌁ {{ t('meeting.connect') }}</button>
+          <button type="button" @click="showClear = true">{{ t('meeting.clearHistory') }}</button>
         </div>
         <section class="mt-service-status" :class="meetings.phase" aria-live="polite">
           <span :class="dotClass" />
           <div>
-            <strong>{{ meetings.statusLabel }}</strong>
+            <strong>{{ meetings.syncing ? syncProgressLabel : meetings.statusLabel }}</strong>
             <small>{{ meetings.state.service.lastSync ? `${t('meeting.lastSync')} ${meetings.state.service.lastSync}` : t('meeting.connectHint') }}</small>
           </div>
-          <button v-if="meetings.state.service.enabled" type="button" :aria-label="t('meeting.syncNow')" :disabled="meetings.phase === 'syncing'" @click="meetings.syncNow()">↻</button>
+          <button
+            v-if="meetings.state.service.enabled"
+            type="button"
+            class="mt-sync-btn"
+            :class="{ spinning: meetings.syncing }"
+            :aria-label="t('meeting.syncNow')"
+            :disabled="meetings.syncing"
+            @click="meetings.syncNow()"
+          >↻</button>
         </section>
+        <div v-if="meetings.syncing" class="mt-sync-bar" aria-hidden="true"><span /></div>
         <p v-if="meetings.syncError" class="mt-sync-error">{{ meetings.syncError }}</p>
         <input v-model="searchInput" class="mt-search" :placeholder="t('meeting.searchPlaceholder')" :aria-label="t('meeting.searchPlaceholder')">
-        <p class="mt-list-label">{{ t('meeting.recent') }} · {{ items.length }}</p>
+        <p class="mt-list-label">{{ t('meeting.recent') }} · {{ filteredItems.length }}</p>
         <div class="mt-meeting-list">
           <button
             v-for="item in items"
@@ -207,18 +272,28 @@ onMounted(() => {
             type="button"
             class="mt-list-item"
             :class="{ active: active?.id === item.id }"
+            :disabled="meetings.syncing"
             @click="selectItem(item.id)"
           >
             <strong>{{ item.title }}</strong>
             <span>{{ item.date }}</span>
-            <small>{{ provenanceOf(item) }} · {{ item.minutes ? t('meeting.hasMinutes') : t('meeting.hasTranscript') }}</small>
+            <small>{{ provenanceOf(item) }}<template v-if="item.savedAssetId"> · {{ t('meeting.savedInLibrary') }}</template></small>
           </button>
           <p v-if="!items.length" class="mt-muted">{{ t('meeting.noMatch') }}</p>
+        </div>
+        <div v-if="filteredItems.length > PAGE_SIZE" class="mt-pager">
+          <button type="button" :disabled="page <= 1" @click="prevPage">{{ t('common.prevPage') }}</button>
+          <span>{{ pageLabel }}</span>
+          <button type="button" :disabled="page >= totalPages" @click="nextPage">{{ t('common.nextPage') }}</button>
         </div>
         <p class="mt-local-note">{{ t('meeting.localNote') }}</p>
       </aside>
 
       <section class="mt-workspace">
+        <div v-if="meetings.syncing" class="mt-sync-overlay" aria-live="polite">
+          <span class="mt-sync-spinner" />
+          <strong>{{ syncProgressLabel }}</strong>
+        </div>
         <template v-if="!active">
           <EmptyState size="lg" :title="t('meeting.emptyTitle')" :hint="t('meeting.emptyDesc')">
             <template #icon><Icon name="microphone" size="lg" /></template>
@@ -232,7 +307,7 @@ onMounted(() => {
               <p>
                 {{ active.date }}
                 <span v-if="active.sourceFileName"> · {{ active.sourceFileName }}</span>
-                <span class="mt-status">{{ active.minutes ? t('meeting.hasMinutes') : t('meeting.hasTranscript') }}</span>
+                <span v-if="active.savedAssetId" class="mt-status">{{ t('meeting.savedInLibrary') }}</span>
               </p>
             </div>
             <div class="mt-head-actions">
@@ -245,13 +320,6 @@ onMounted(() => {
           </nav>
           <div class="mt-document-scroll">
             <div class="mt-document-wrap">
-              <div v-if="active.savedAssetId || active.transcriptAssetId" class="mt-auto-saved">
-                <span>✓ {{ t('meeting.autoSaved') }}</span>
-                <div>
-                  <button v-if="active.transcriptAssetId" type="button" @click="openTranscriptAsset">{{ t('meeting.viewTranscript') }} ↗</button>
-                  <button v-if="active.savedAssetId" type="button" @click="openAsset">{{ t('meeting.viewMinutes') }} ↗</button>
-                </div>
-              </div>
               <p v-if="active.warning" class="mt-warning">{{ active.warning }}</p>
 
               <article v-if="meetings.previewTab === 'minutes'" class="mt-document">
@@ -282,13 +350,13 @@ onMounted(() => {
               </article>
 
               <div class="mt-work-actions">
-                <Button variant="primary" size="sm" icon="message" @click="startChat">{{ t('meeting.discuss') }}</Button>
+                <Button variant="primary" size="sm" icon="message" :disabled="meetings.syncing" @click="startChat">{{ t('meeting.discuss') }}</Button>
                 <template v-if="active.kind === 'server'">
-                  <Button v-if="active.minutes" variant="secondary" size="sm" icon="pencil" @click="openEdit">{{ t('meeting.editMinutes') }}</Button>
-                  <Button v-if="!active.reviewed && active.reviewKey" variant="secondary" size="sm" icon="check" @click="review">{{ t('meeting.review') }}</Button>
-                  <Button v-if="active.state === 'failed'" variant="secondary" size="sm" @click="retry">{{ t('meeting.retry') }}</Button>
-                  <Button variant="secondary" size="sm" icon="download" @click="download('audio')">{{ t('meeting.downloadAudio') }}</Button>
-                  <Button variant="danger" size="sm" icon="trash" @click="confirmDelete">{{ t('meeting.delete') }}</Button>
+                  <Button v-if="active.minutes" variant="secondary" size="sm" icon="pencil" :disabled="meetings.syncing" @click="openEdit">{{ t('meeting.editMinutes') }}</Button>
+                  <Button v-if="!active.reviewed && active.reviewKey" variant="secondary" size="sm" icon="check" :disabled="meetings.syncing" @click="review">{{ t('meeting.review') }}</Button>
+                  <Button v-if="active.state === 'failed'" variant="secondary" size="sm" :disabled="meetings.syncing" @click="retry">{{ t('meeting.retry') }}</Button>
+                  <Button variant="secondary" size="sm" icon="download" :disabled="meetings.syncing" @click="download('audio')">{{ t('meeting.downloadAudio') }}</Button>
+                  <Button variant="danger" size="sm" icon="trash" :disabled="meetings.syncing" @click="confirmDelete">{{ t('meeting.delete') }}</Button>
                 </template>
               </div>
             </div>
@@ -335,7 +403,7 @@ onMounted(() => {
         <div class="modal-footer">
           <Button v-if="meetings.state.service.enabled" variant="secondary" @click="showConnect = false; meetings.disconnect()">{{ t('meeting.disconnect') }}</Button>
           <Button variant="secondary" @click="showConnect = false">{{ t('common.cancel') }}</Button>
-          <Button variant="primary" @click="submitConnect">{{ t('meeting.connectAndFetch') }}</Button>
+          <Button variant="primary" :disabled="!connectToken.trim()" @click="submitConnect">{{ t('meeting.connectAndFetch') }}</Button>
         </div>
       </div>
     </Dialog>
@@ -363,13 +431,29 @@ onMounted(() => {
         </div>
       </div>
     </Dialog>
+
+    <Dialog v-model:open="showClear" :title="t('meeting.clearHistory')" size="sm">
+      <div class="mt-form">
+        <p class="mt-hint">{{ t('meeting.clearHint') }}</p>
+        <label class="input-label" for="mt-clear-mode">{{ t('meeting.clearHistory') }}</label>
+        <select id="mt-clear-mode" v-model="clearMode" class="text-input">
+          <option value="empty">{{ t('meeting.clearEmpty') }}</option>
+          <option value="server">{{ t('meeting.clearServer') }}</option>
+          <option value="all">{{ t('meeting.clearAll') }}</option>
+        </select>
+        <div class="modal-footer">
+          <Button variant="secondary" @click="showClear = false">{{ t('common.cancel') }}</Button>
+          <Button variant="danger" @click="submitClear">{{ t('meeting.clearHistory') }}</Button>
+        </div>
+      </div>
+    </Dialog>
   </main>
 </template>
 
 <style scoped src="./chat/conversation-layout.css"></style>
 <style scoped>
 .meeting-main { min-height: 0; overflow: hidden; color: var(--color-text); box-sizing: border-box; }
-.mt-shell { display: grid; grid-template-columns: 250px minmax(0, 1fr); height: 100%; min-height: 0; text-align: left; }
+.mt-shell { display: grid; grid-template-columns: 250px minmax(0, 1fr); height: 100%; min-height: 0; text-align: left; position: relative; }
 .mt-list { padding: 20px 14px; min-width: 0; overflow: auto; border-right: 1px solid var(--color-border); background: var(--color-bg-1); }
 .mt-list-head { display: flex; justify-content: space-between; align-items: center; padding: 0 6px 14px; }
 .mt-list-head h2 { font-size: 18px; margin: 0; }
@@ -381,10 +465,13 @@ onMounted(() => {
 .mt-connection-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--color-text-faint); flex: none; }
 .mt-connection-dot.connected { background: #4b8965; }
 .mt-connection-dot.error { background: #c1825c; }
-.mt-connection-dot.syncing, .mt-connection-dot.connecting { background: #9f9856; }
+.mt-connection-dot.syncing, .mt-connection-dot.connecting { background: #9f9856; animation: mt-pulse 1s ease-in-out infinite; }
 .mt-service-status strong { display: block; font-size: 11px; font-weight: 500; }
 .mt-service-status small { display: block; font-size: 9px; color: var(--color-text-muted); margin-top: 2px; }
-.mt-service-status button { margin-left: auto; border: 0; background: transparent; font-size: 17px; color: var(--color-text); cursor: pointer; }
+.mt-sync-btn { margin-left: auto; border: 0; background: transparent; font-size: 17px; color: var(--color-text); cursor: pointer; }
+.mt-sync-btn.spinning { animation: mt-spin 1s linear infinite; }
+.mt-sync-bar { height: 2px; background: var(--color-border); margin: 0 0 10px; overflow: hidden; border-radius: 999px; }
+.mt-sync-bar span { display: block; height: 100%; width: 40%; background: #9f9856; animation: mt-bar 1.2s ease-in-out infinite; }
 .mt-sync-error { font-size: 10px; color: #c1825c; margin: 0 4px 10px; overflow-wrap: anywhere; }
 .mt-search { width: 100%; box-sizing: border-box; border: 1px solid var(--color-border); border-radius: 6px; background: var(--color-bg-body); padding: 8px 10px; font-size: 11px; color: var(--color-text); margin-bottom: 14px; }
 .mt-list-label { font-size: 10px; color: var(--color-text-muted); margin: 0 6px 8px; }
@@ -394,9 +481,14 @@ onMounted(() => {
 .mt-list-item.active { background: var(--color-fill-2, var(--color-fill-1)); }
 .mt-list-item strong { display: block; font-size: 12px; font-weight: 500; }
 .mt-list-item span, .mt-list-item small { display: block; font-size: 10px; color: var(--color-text-muted); }
+.mt-pager { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin: 12px 4px 0; font-size: 10px; color: var(--color-text-muted); }
+.mt-pager button { border: 1px solid var(--color-border); background: var(--color-bg-body); color: var(--color-text); border-radius: 5px; padding: 4px 8px; cursor: pointer; }
+.mt-pager button:disabled { opacity: 0.45; cursor: default; }
 .mt-muted { font-size: 12px; color: var(--color-text-muted); }
 .mt-local-note { font-size: 10px; color: var(--color-text-muted); border-top: 1px solid var(--color-border); margin: 20px 6px 0; padding-top: 14px; line-height: 1.7; }
-.mt-workspace { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.mt-workspace { display: flex; flex-direction: column; min-width: 0; min-height: 0; position: relative; }
+.mt-sync-overlay { position: absolute; inset: 0; z-index: 2; display: grid; place-content: center; gap: 10px; background: color-mix(in srgb, var(--color-bg-body) 72%, transparent); backdrop-filter: blur(1px); }
+.mt-sync-spinner { width: 22px; height: 22px; border: 2px solid var(--color-border); border-top-color: #9f9856; border-radius: 50%; margin: 0 auto; animation: mt-spin 0.8s linear infinite; }
 .mt-meeting-head { padding: 22px 28px 18px; border-bottom: 1px solid var(--color-border); flex: none; }
 .mt-eyebrow { font-size: 10px; color: var(--color-text-muted); letter-spacing: 1px; margin: 0 0 8px; }
 .mt-meeting-head h1 { font-size: 23px; margin: 0 0 8px; }
@@ -406,8 +498,6 @@ onMounted(() => {
 .mt-preview-tabs { padding: 0 28px; border-bottom: 1px solid var(--color-border); flex: none; }
 .mt-document-scroll { overflow: auto; min-height: 0; flex: 1; }
 .mt-document-wrap { max-width: 1000px; margin: 0 auto; padding: 22px 28px 44px; }
-.mt-auto-saved { display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; background: var(--color-fill-1); border-radius: 6px; padding: 9px 12px; margin-bottom: 16px; font-size: 10px; }
-.mt-auto-saved button { border: 0; background: transparent; color: var(--color-text); font-size: 10px; cursor: pointer; margin-left: 10px; }
 .mt-warning { font-size: 11px; color: #c1825c; background: var(--color-fill-1); padding: 10px 12px; border-radius: 6px; }
 .mt-document { padding: 30px 36px 40px; border: 1px solid var(--color-border); border-radius: 9px; min-height: 320px; background: var(--color-bg-body); }
 .mt-document-label { font-size: 10px; color: var(--color-text-muted); margin: 0 0 8px; }
@@ -429,5 +519,8 @@ onMounted(() => {
 .mt-edit-text { min-height: 360px; }
 .mt-remember { display: flex; gap: 8px; align-items: center; font-size: 12px; margin-top: 12px; }
 .modal-footer { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+@keyframes mt-spin { to { transform: rotate(360deg); } }
+@keyframes mt-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
+@keyframes mt-bar { 0% { transform: translateX(-100%); } 100% { transform: translateX(350%); } }
 @media (max-width: 900px) { .mt-shell { grid-template-columns: 200px minmax(0, 1fr); } }
 </style>

@@ -7,7 +7,16 @@ import { watchBrowserControlPresentation } from './lib/browserControlPresentatio
 import { showBrowserTab, openBrowserLinkTab } from './lib/browserTabVisibility';
 import { browserControlOutOfView, createBrowserLiveView } from './lib/browserLiveView';
 import { browserFaviconSignature, createBrowserFaviconSource } from './lib/browserFavicons';
-import { commandArgumentText, commandPromptContent, composerSnapshotFromMetadata } from '@moonshot-ai/app-client/lib';
+import {
+  assetReferenceFile,
+  commandArgumentText,
+  commandPromptContent,
+  composerSnapshotFromMetadata,
+  hasMeetingContent,
+  knowledgeAtPrompt,
+  meetingReferenceFile,
+} from '@moonshot-ai/app-client/lib';
+import type { MeetingItem } from '@moonshot-ai/app-client/lib';
 import type { ComposerDocumentSnapshot } from '@moonshot-ai/app-composer/model';
 import { BrowserFaviconSourceKey, BrowserLiveViewKey, BrowserReceiptReaderKey, ComposerBrowserReferenceHostKey, ComposerNativeMenuHostKey } from '@moonshot-ai/app-components';
 import { registerBrowserOverlayMenu } from './lib/browserOverlayMenu';
@@ -2719,7 +2728,17 @@ function wireKnowledgeStores(): void {
   const meetings = meetingsStore();
   library.setToast(notifyKnowledge);
   meetings.setToast(notifyKnowledge);
-  meetings.setLibraryBridge({ create: (spec) => library.create(spec), select: (id) => library.select(id) });
+  meetings.setLibraryBridge({
+    create: (spec) => library.create(spec),
+    select: (id) => library.select(id),
+    removeAssets: (ids) => library.removeAssets(ids),
+    removeByMeetingIds: (ids) => library.removeByMeetingIds(ids),
+  });
+  library.setAttachHandler((snapshot, containerId) => {
+    void containerId;
+    void snapshot;
+    return false;
+  });
   library.setContainers([]);
   void library.hydrate();
   void meetings.hydrate();
@@ -2727,7 +2746,6 @@ function wireKnowledgeStores(): void {
 
 function openMeetingsView(): void {
   wireKnowledgeStores();
-  meetingsStore().pause();
   client.openMeetings();
 }
 
@@ -2742,10 +2760,38 @@ function openKnowledgeAsset(assetId?: string): void {
   client.openLibrary();
 }
 
-function startMeetingConversation(): void {
-  wireKnowledgeStores();
+function injectKnowledgeIntoChat(files: File[], prompt: string): boolean {
   handleCreateSession();
+  void nextTick(() => {
+    const pane = conversationPaneRef.value;
+    if (!pane?.insertKnowledgeReference || !pane.insertKnowledgeReference(files, prompt)) {
+      notifyKnowledge(t('meeting.discussReady'));
+    }
+  });
+  return true;
+}
+
+function startMeetingConversation(meeting: MeetingItem): void {
+  wireKnowledgeStores();
+  if (!hasMeetingContent(meeting)) {
+    notifyKnowledge(t('meeting.discussEmpty'));
+    return;
+  }
+  const file = meetingReferenceFile(meeting);
+  const files = file ? [file] : [];
+  injectKnowledgeIntoChat(files, knowledgeAtPrompt(meeting.title, 'meeting'));
   notifyKnowledge(t('meeting.discussReady'));
+}
+
+function referenceLibraryAsset(payload: { assetId: string; containerId: string }): void {
+  wireKnowledgeStores();
+  const library = libraryStore();
+  const asset = library.ensureAsset(payload.assetId);
+  if (!asset) return;
+  library.attachToWorkspace(asset.id, payload.containerId);
+  const file = assetReferenceFile(asset);
+  injectKnowledgeIntoChat([file], knowledgeAtPrompt(asset.title, 'library'));
+  notifyKnowledge(t('library.referenceConfirm'));
 }
 
 function setColorSchemeFromSettings(
@@ -2959,13 +3005,13 @@ const conversationPaneBindings = computed(() => ({
     <MeetingView
       v-if="!workbenchState.active && mainView === 'meetings'"
       :mobile="isMobile"
-      @navigate-workspace="openKnowledgeAsset"
       @start-conversation="startMeetingConversation"
     />
     <LibraryView
       v-if="!workbenchState.active && mainView === 'library'"
       :mobile="isMobile"
       @navigate-workspace="openKnowledgeAsset"
+      @reference-asset="referenceLibraryAsset"
     />
 
     <PanelTabs
