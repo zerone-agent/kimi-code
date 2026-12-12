@@ -62,6 +62,7 @@ const query = ref('');
 const category = ref('all');
 const selectedSkill = ref<SecuritiesSkill>();
 const selectedOpenSkill = computed(() => openFinanceSkills.find((skill) => skill.id === selectedSkill.value?.id));
+const selectedSkillPlugin = computed(() => selectedSkill.value && nativeSkillRow(selectedSkill.value));
 const selectedPluginKey = ref<string>();
 const selectedPlugin = computed(() =>
   pluginCards.value.find((card) => card.key === selectedPluginKey.value),
@@ -87,7 +88,6 @@ const skillDocumentStatus = ref<'loading' | 'error' | 'ready'>('loading');
 const skillInstallError = ref('');
 const skillInstalling = ref(false);
 const uploadOpen = ref(false);
-const uploadOrigin = ref<SecuritiesSkill>();
 const uploadTitle = ref('');
 const uploadDescription = ref('');
 const uploadContent = ref('');
@@ -223,7 +223,7 @@ const importedSkills = computed(() => [...kimiFinanceSkills, ...marketSkills.val
 const scopedSkills = computed(() => {
   if (scope.value === 'org') return skills.value.filter((skill) => skill.source === 'org');
   const local = scope.value === 'mine' ? skills.value.filter((skill) => installed.value.includes(skill.id)) : skills.value;
-  const openSkills = scope.value === 'mine' ? openFinanceSkills.filter((skill) => nativeSkillPlugin(skill)) : openFinanceSkills;
+  const openSkills = scope.value === 'mine' ? openFinanceSkills.filter((skill) => nativeSkillRow(skill)) : openFinanceSkills;
   return [
     ...local,
     ...openSkills,
@@ -368,23 +368,50 @@ function navigateTabs(event: KeyboardEvent): void {
   );
 }
 
-function nativeSkillPlugin(skill: SecuritiesSkill) {
-  return rows.value.find((row) => row.installedPlugin?.id === skill.id)?.installedPlugin;
+function nativeSkillRow(skill: SecuritiesSkill) {
+  const id = skill.zeroneName ? `zerone-${skill.zeroneName}` : skill.id;
+  return rows.value.find((row) => row.installedPlugin?.id === id);
 }
 
 function skillReady(skill: SecuritiesSkill): boolean {
-  if (!skill.nativeSkill) return installed.value.includes(skill.id);
-  const plugin = nativeSkillPlugin(skill);
+  if (!skill.nativeSkill && installed.value.includes(skill.id)) return true;
+  const plugin = nativeSkillRow(skill)?.installedPlugin;
   return Boolean(plugin?.enabled && !plugin.hasErrors && plugin.skillCount > 0);
 }
 
 function selectSkillAction(skill: SecuritiesSkill): void {
-  if (skill.nativeSkill || skill.zeroneName) {
+  if (skill.zeroneName) {
+    selectedSkill.value = skill;
+    if (!nativeSkillRow(skill)) void installZeroneSkill(skill);
+    return;
+  }
+  if (skill.nativeSkill) {
     selectedSkill.value = skill;
     return;
   }
   if (install(skill.id))
     notice.value = `已安装「${skill.title}」，可在对话中使用。`;
+}
+
+async function installZeroneSkill(skill: SecuritiesSkill): Promise<void> {
+  if (!skill.zeroneName || skillInstalling.value) return;
+  skillInstalling.value = true;
+  skillInstallError.value = '';
+  try {
+    const plugin = await installSource(`zerone:${skill.zeroneName}`);
+    if (!plugin) throw new Error(state.rowErrors[CUSTOM_INSTALL_ROW_ID] ?? '安装失败，请重试。');
+    if (!plugin.enabled || plugin.hasErrors || plugin.skillCount === 0) {
+      throw new Error('技能尚未就绪，请在插件详情中查看原因。');
+    }
+    scope.value = 'mine';
+    query.value = '';
+    category.value = 'all';
+    notice.value = `已安装「${skill.title}」，可在对话中使用。`;
+  } catch (failure) {
+    skillInstallError.value = failure instanceof Error ? failure.message : String(failure);
+  } finally {
+    skillInstalling.value = false;
+  }
 }
 
 async function installNativeSkill(): Promise<void> {
@@ -424,7 +451,24 @@ function openPluginImport(preset?: OpenFinancePlugin): void {
   importOpen.value = true;
 }
 
-function useSkill(skill: SecuritiesSkill): void {
+async function useSkill(skill: SecuritiesSkill): Promise<void> {
+  const row = skill.zeroneName ? nativeSkillRow(skill) : undefined;
+  if (row?.installedPlugin?.enabled && !row.installedPlugin.hasErrors) {
+    try {
+      const { skills: available } = pluginCapabilities.value[row.id] ?? await loadPluginCapabilities(row, 'installed');
+      const prefix = `${row.installedPlugin.id}:`;
+      const entry = available.find(({ name }) => name === skill.zeroneName || name === `${prefix}${skill.zeroneName}`) ?? available[0];
+      if (!entry) throw new Error('找不到已注册的技能，请在插件详情中查看。');
+      const nativeSkill = entry.name.startsWith(prefix) ? entry.name : `${prefix}${entry.name}`;
+      emit('prompt', { ...skill, nativeSkill }, `请使用 ${skill.title} 技能。`);
+      selectedSkill.value = undefined;
+    } catch (failure) {
+      selectedSkill.value = skill;
+      await nextTick();
+      skillInstallError.value = failure instanceof Error ? failure.message : String(failure);
+    }
+    return;
+  }
   emit(
     'prompt',
     skill,
@@ -433,14 +477,13 @@ function useSkill(skill: SecuritiesSkill): void {
   selectedSkill.value = undefined;
 }
 
-function openUpload(origin?: SecuritiesSkill): void {
+function openUpload(): void {
   uploadGeneration++;
-  uploadOrigin.value = origin;
   uploading.value = false;
   uploadTitle.value = '';
   uploadDescription.value = '';
   uploadContent.value = '';
-  uploadCategory.value = origin?.category ?? securitiesCategories[0]!;
+  uploadCategory.value = securitiesCategories[0]!;
   uploadFilename.value = '';
   uploadError.value = '';
   uploadOpen.value = true;
@@ -528,23 +571,20 @@ function saveUpload(): void {
     skills.value.some(
       (skill) =>
         skill.source === 'mine' &&
-        skill.id !== uploadOrigin.value?.id &&
         skill.title.toLocaleLowerCase() === title.toLocaleLowerCase(),
     )
   ) {
     uploadError.value = '已有同名技能，请修改名称后安装。';
     return;
   }
-  const origin = uploadOrigin.value;
   const skill: SecuritiesSkill = {
-    id: origin?.id ?? `uploaded-${randomUUID()}`,
+    id: `uploaded-${randomUUID()}`,
     title,
     description: uploadDescription.value.trim(),
     category: uploadCategory.value,
     symbol: title.slice(0, 1),
     source: 'mine',
-    publisher: origin?.publisher ?? '我的上传',
-    ...(origin?.zeroneName ? { zeroneName: origin.zeroneName } : {}),
+    publisher: '我的上传',
     date: new Intl.DateTimeFormat('zh-CN', {
       month: '2-digit',
       day: '2-digit',
@@ -942,7 +982,7 @@ function saveUpload(): void {
         使用时可补充公司、日期和材料范围再发送。缺少资料或授权时，会先引导补充。
       </p>
       <p v-if="selectedSkill.zeroneName" class="detail-description">
-        请按来源说明准备运行环境。已有 SKILL.md 或 ZIP 技能包时，可上传并带入工作台对话。
+        安装时会从源码下载技能和随附文件。需要额外应用或登录的功能，请查看来源说明。
       </p>
       <p v-if="skillInstallError" class="error" role="alert">{{ skillInstallError }}</p>
       <template #foot
@@ -953,20 +993,20 @@ function saveUpload(): void {
           target="_blank"
           rel="noopener noreferrer"
         >{{ selectedOpenSkill ? '查看源码 ↗' : selectedSkill.kimiOfficial ? '查看 Kimi 原版 ↗' : '在 Zerone 查看安装指南 ↗' }}</a>
-        <button
-          v-if="selectedSkill.zeroneName && !skillReady(selectedSkill)"
-          class="btn primary"
-          type="button"
-          @click="openUpload(selectedSkill); selectedSkill = undefined"
-        >上传并安装技能</button>
-        <template v-else-if="skillReady(selectedSkill)"
+        <template v-if="skillReady(selectedSkill)"
           ><button
-            v-if="!selectedOpenSkill"
+            v-if="!selectedSkillPlugin"
             class="btn"
             type="button"
             @click="uninstall(selectedSkill.id)"
           >
             卸载</button
+          ><button
+            v-else
+            class="btn"
+            type="button"
+            @click="selectedPluginKey = pluginCards.find((card) => card.row === selectedSkillPlugin)?.key; selectedSkill = undefined"
+          >管理技能插件</button
           ><button
             class="btn primary"
             type="button"
@@ -975,19 +1015,19 @@ function saveUpload(): void {
             使用技能
           </button>
         </template>
-        <template v-else-if="selectedOpenSkill"
+        <template v-else-if="selectedOpenSkill || selectedSkill.zeroneName"
           ><button
-            v-if="nativeSkillPlugin(selectedSkill)"
+            v-if="selectedSkillPlugin"
             class="btn primary"
             type="button"
-            @click="selectedPluginKey = pluginCards.find((card) => card.row.installedPlugin?.id === selectedSkill?.id)?.key; selectedSkill = undefined"
+            @click="selectedPluginKey = pluginCards.find((card) => card.row === selectedSkillPlugin)?.key; selectedSkill = undefined"
           >管理技能插件</button>
           <button
             v-else
             class="btn primary"
             type="button"
-            :disabled="skillInstalling || skillDocumentStatus !== 'ready'"
-            @click="installNativeSkill"
+            :disabled="skillInstalling || (!!selectedOpenSkill && skillDocumentStatus !== 'ready')"
+            @click="selectedSkill.zeroneName ? installZeroneSkill(selectedSkill) : installNativeSkill()"
           >{{ skillInstalling ? '正在安装…' : '安装技能' }}</button>
         </template>
         <template v-else

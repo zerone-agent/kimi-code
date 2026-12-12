@@ -126,11 +126,11 @@ Under **开源金融插件** (Open-source finance plugins), choose **安装 MCP*
 
 Select **新增** (Add) to enter a plugin source, paste or upload an MCP configuration, connect a read-only HTTP GET business API, or import a model provider. Business APIs expose the `fetch_data` tool through an MCP plugin and require Node.js 18 or later on the server's `PATH`. For APIs that require a bearer token, use HTTPS and configure the token in a server environment variable. Imported models are available in the model picker.
 
-Both **全部** (All) and **我的** (Mine) show the connected Zerone and Kimi finance catalogs. You can install the workspace version of a Kimi finance workflow or open the original from its details. For Zerone entries, open the installation instructions and their links. After downloading the skill package, choose **上传并安装技能** (Upload and install skill).
+Both **全部** (All) and **我的** (Mine) show the connected Zerone and Kimi finance catalogs. You can install the workspace version of a Kimi finance workflow or open the original from its details. For supported Zerone entries, select **安装** (Install) to download and register the skill and its bundled scripts and templates. In **我的** (Mine), select **使用技能** (Use skill) to open a conversation. See the source guide for any additional apps or account setup.
 
 For an open-source finance skill, preview the instructions and choose **安装技能** (Install skill). Once installed, it appears in **我的** (Mine). Select **使用技能** (Use skill) to prefill its native skill command in a workspace conversation. Add your research subject and materials before sending. Other installed workspace skills add their instructions to the conversation. Skills such as meeting-note organization request an editable Markdown file. Check the file link in the reply to confirm the saved result.
 
-**上传技能** (Upload skill) accepts Markdown files and ZIP archives containing one `SKILL.md`. Uploads are limited to 5 MB and skill instructions to 1 MB. Review the name, purpose and instructions, then choose **安装到我的技能** (Install to my skills). Instructions are added to the conversation as a prompt. Role selections, workspace associations, installed skills and uploaded instructions are stored in the current browser.
+**上传技能** (Upload skill) accepts Markdown files and ZIP archives containing one `SKILL.md`. Uploads are limited to 5 MB and skill instructions to 1 MB. Review the name, purpose and instructions, then choose **安装到我的技能** (Install to my skills). Instructions are added to the conversation as a prompt. Role selections, workspace associations and manually uploaded skills are stored in the current browser. Native skills are installed on the server and managed under **Plugins** in Settings.
 
 ## Dashboard {#workspace-dashboard}
 

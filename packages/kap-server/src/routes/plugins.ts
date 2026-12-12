@@ -52,6 +52,7 @@ import {
   type PluginSummaryWire,
 } from '../protocol/rest-plugin';
 import { type ActionTable, dispatchAction } from './action-dispatch';
+import { installZeroneSkillPackage } from './zerone-skill-package';
 
 interface PluginsRouteHost {
   get(
@@ -453,9 +454,12 @@ export function registerPluginsRoutes(
               };
         const plugins = core.accessor.get(IPluginService);
         const upload = typeof input.source === 'string' ? /^upload:(f_[a-z0-9_-]+)$/i.exec(input.source) : null;
-        const plugin = upload?.[1] === undefined
-          ? await plugins.installPlugin(input)
-          : await installUploadedManifest(core, upload[1]);
+        const zerone = typeof input.source === 'string' ? /^zerone:([a-z0-9][a-z0-9_-]{0,79})$/.exec(input.source) : null;
+        const plugin = upload?.[1] !== undefined
+          ? await installUploadedManifest(core, upload[1])
+          : zerone?.[1] !== undefined
+            ? await installZeroneSkillPackage(plugins, zerone[1])
+            : await plugins.installPlugin(input);
         reply.send(okEnvelope(toPluginSummaryWire(plugin), req.id));
       } catch (error) {
         reply.send(mapPluginError(error, req.id));
