@@ -22,9 +22,12 @@ import { OpenMarketCardKey, OpenScheduledTaskKey } from '@moonshot-ai/app-client
 import WorkspaceTaskCenterView from './components/WorkspaceTaskCenterView.vue';
 import WorkspaceTaskProject from './components/WorkspaceTaskProject.vue';
 import WorkspaceDashboardView from './components/WorkspaceDashboardView.vue';
+import SecuritiesCapabilities from './components/securities/SecuritiesCapabilities.vue';
+import { useSecurities } from './components/securities/useSecurities';
+import type { SecuritiesSkill } from './components/securities/catalog';
 import Sidebar from './components/Sidebar.vue';
 import SecuritiesWorkbench from './securities/Workbench.vue';
-import { activeSession as activeSecuritiesSession, bindKimiSession, securities, type Material as SecuritiesMaterial, type Session as SecuritiesSession } from './securities/state';
+import { activeSession as activeSecuritiesSession, bindKimiSession, securities as workbenchState, type Material as SecuritiesMaterial, type Session as SecuritiesSession } from './securities/state';
 import { activateRealSession, formatMaterialQuote, workbenchDraftScope } from './securities/real-session';
 import { ResizeHandle } from '@moonshot-ai/app-components';
 import ConversationPane from './components/chat/ConversationPane.vue';
@@ -252,8 +255,8 @@ async function openTaskConversation(source: TaskSessionSource, anchor?: { turnNu
     client.notify({ severity: 'warning', title: t('workspace.taskCenter.notFound') });
   }
 }
-const showChatPanels = computed(() => (!securities.active && client.mainView.value !== 'dashboard' && client.mainView.value !== 'taskCenter'));
-const showNativeWorkbench = computed(() => securities.active && !securities.selecting && Boolean(activeSecuritiesSession()));
+const showChatPanels = computed(() => !workbenchState.active && !['dashboard', 'taskCenter', 'capabilities'].includes(client.mainView.value));
+const showNativeWorkbench = computed(() => workbenchState.active && !workbenchState.selecting && Boolean(activeSecuritiesSession()));
 const securitiesDraftScope = computed(() => {
   const session = activeSecuritiesSession();
   return session ? workbenchDraftScope(session) : undefined;
@@ -262,13 +265,13 @@ const workbenchChatReady = ref(false);
 let workbenchActivation = 0;
 let pendingWorkbenchSession: SecuritiesSession | undefined;
 watch(
-  () => [showNativeWorkbench.value, securities.deskId, securities.sessionId] as const,
+  () => [showNativeWorkbench.value, workbenchState.deskId, workbenchState.sessionId] as const,
   async ([visible, deskId, sessionId]) => {
     const activation = ++workbenchActivation;
     workbenchChatReady.value = false;
     const session = activeSecuritiesSession();
     if (!visible || !session) return;
-    const current = () => activation === workbenchActivation && showNativeWorkbench.value && securities.deskId === deskId && securities.sessionId === sessionId;
+    const current = () => activation === workbenchActivation && showNativeWorkbench.value && workbenchState.deskId === deskId && workbenchState.sessionId === sessionId;
     try {
       const ready = await activateRealSession(session, {
         select: async (id) => { await client.selectSession(id, { source: 'sidebar' }); },
@@ -1501,6 +1504,33 @@ function onTerminalWindowResize(): void {
 }
 
 const conversationPaneRef = ref<InstanceType<typeof ConversationPane> | null>(null);
+const securities = useSecurities();
+let pendingSecuritiesTask: { skill?: SecuritiesSkill; text: string; title: string } | undefined;
+
+async function openSecuritiesTask(skill: SecuritiesSkill | undefined, text: string, title = skill?.title ?? '证券办公'): Promise<void> {
+  const role = skill?.role ?? securities.role.value;
+  const bound = securities.workspaceByRole.value[role];
+  const workspaceId = client.workspacesView.value.some(workspace => workspace.id === bound) ? bound : client.activeWorkspaceId.value;
+  if (!workspaceId || !client.openWorkspaceDraft(workspaceId)) {
+    pendingSecuritiesTask = { skill, text, title };
+    requestWorkspaceDialog();
+    return;
+  }
+  if (!securities.selectRole(role) || !securities.bindWorkspace(workspaceId)) return;
+  await nextTick();
+  conversationPaneRef.value?.insertSecuritiesPrompt(title, text);
+  conversationPaneRef.value?.focusComposer();
+}
+
+function returnFromCapabilities(): void {
+  const sessionId = client.activeSessionId.value;
+  if (sessionId) void client.selectSession(sessionId);
+  else workspaces.openNewSessionDraft();
+}
+
+watch(client.experimentalFlags, flags => {
+  if (client.mainView.value === 'capabilities' && flags['securities_workspace'] !== true) workspaces.openNewSessionDraft();
+});
 const panelTabsRef = ref<InstanceType<typeof PanelTabs> | null>(null);
 
 const layoutMotion = useLayoutMotion({
@@ -2589,6 +2619,7 @@ function closeWorkspaceDialog(): void {
   const dialog = workspaceDialog.value;
   workspaceDialog.value = null;
   if (dialog?.mode === 'create') {
+    pendingSecuritiesTask = undefined;
     workspaces.resetCreateWorkspaceAttempt();
     dropPendingWorkspaceSubmit();
   }
@@ -2608,6 +2639,9 @@ async function onWorkspaceDialogSubmit(payload: { name: string; dirs: string[]; 
       if (originWorkbenchSession && showNativeWorkbench.value && activeSecuritiesSession()?.id === originWorkbenchSession.id && client.activeSessionId.value) {
         if (!bindKimiSession(originWorkbenchSession, client.activeSessionId.value)) client.notify({ severity: 'warning', title: '工作台会话关联失败，请从普通会话查看结果。' });
       }
+      const pending = pendingSecuritiesTask;
+      pendingSecuritiesTask = undefined;
+      if (pending) await openSecuritiesTask(pending.skill, pending.text, pending.title);
       track('native_feature_used', { feature: 'workspace_picker' });
     } else {
       const current = workspaces.workspaces.find((w) => w.id === dialog.id);
@@ -2770,11 +2804,11 @@ function openPr(url: string): void {
         :dragging="sidebarDragging"
         :moving="layoutMotion.layoutMoving.value"
         :col-width="sideWidth"
-        @select="securities.active = false; handleSelectSession($event)"
-        @create="securities.active = false; runShortcutAction('newSession', 'button')"
-        @open-task-center="securities.active = false; client.openTaskCenter()"
-        @open-dashboard="securities.active = false; client.openDashboard()"
-        @create-in-workspace="securities.active = false; handleCreateSessionInWorkspace($event)"
+        @select="workbenchState.active = false; handleSelectSession($event)"
+        @create="workbenchState.active = false; runShortcutAction('newSession', 'button')"
+        @open-task-center="workbenchState.active = false; client.openTaskCenter()"
+        @open-dashboard="workbenchState.active = false; client.openDashboard()"
+        @create-in-workspace="workbenchState.active = false; handleCreateSessionInWorkspace($event)"
         @add-workspace="requestWorkspaceDialog()"
         @edit-workspace="openWorkspaceEditor($event)"
         @add-workspace-paths="void handleDropWorkspacePaths($event)"
@@ -2802,14 +2836,14 @@ function openPr(url: string): void {
     <MobileTopBar
       v-else
       :workspace="showChatPanels ? visibleWorkspace : null"
-      :label="showChatPanels ? '' : t(mainView === 'taskCenter' ? 'workspace.taskCenter.title' : 'workspace.market.dashboard')"
+      :label="showChatPanels ? '' : mainView === 'capabilities' ? '插件' : t(mainView === 'taskCenter' ? 'workspace.taskCenter.title' : 'workspace.market.dashboard')"
       :session-title="showChatPanels ? sessionViews.activeSessionTitle : ''"
       :status="showChatPanels ? activeDisplayStatus : 'idle'"
       @open-switcher="showMobileSwitcher = true"
       @open-settings="runShortcutAction('openSettings', 'button')"
     />
 
-    <SecuritiesWorkbench v-if="securities.active" @task-prompt="handleWorkbenchTaskPrompt" @select-material="handleWorkbenchMaterial">
+    <SecuritiesWorkbench v-if="workbenchState.active" @task-prompt="handleWorkbenchTaskPrompt" @select-material="handleWorkbenchMaterial">
       <template #conversation>
         <div v-if="workbenchChatReady" id="securities-native-chat" class="securities-native-chat" />
         <div v-else>正在打开真实会话…</div>
@@ -2839,6 +2873,8 @@ function openPr(url: string): void {
       :available-tabs="sessionInfoAvailableTabs"
       @select-workspace="handleDraftWorkspaceSelect($event)"
       @add-workspace="requestWorkspaceDialog()"
+      @open-workspace-files="panel.openFilesPanel()"
+      @open-workspace-file="openFileTarget({ path: $event })"
       @open-pr="openPr"
       @open-diff="panel.openDiffDetail"
       @activate-tab="panel.activateTab"
@@ -2861,7 +2897,7 @@ function openPr(url: string): void {
     </Teleport>
     <ConversationPane v-else
       ref="conversationPaneRef"
-      v-show="!securities.active && mainView === 'chat'"
+      v-show="!workbenchState.active && mainView === 'chat'"
       :mobile="isMobile"
       :right-panel-open="panel.panelVisible.value"
       :conversation-width="panel.conversationWidth.value"
@@ -2880,6 +2916,8 @@ function openPr(url: string): void {
       :available-tabs="sessionInfoAvailableTabs"
       @select-workspace="handleDraftWorkspaceSelect($event)"
       @add-workspace="requestWorkspaceDialog()"
+      @open-workspace-files="panel.openFilesPanel()"
+      @open-workspace-file="openFileTarget({ path: $event })"
       @open-pr="openPr"
       @open-diff="panel.openDiffDetail"
       @activate-tab="panel.activateTab"
@@ -2902,10 +2940,11 @@ function openPr(url: string): void {
 
     <!-- Session admin page (/admin/sessions): a full-pane main view switched
          with ConversationPane via v-show so the chat keeps its state. -->
-    <WorkspaceTaskCenterView v-if="!securities.active && mainView === 'taskCenter'" :mobile="isMobile" @conversation="openTaskConversation" @add-workspace="requestWorkspaceDialog()" />
-    <WorkspaceDashboardView v-if="!securities.active && (mainView === 'dashboard' || client.dashboardTarget.value)" :mobile="isMobile" />
+    <WorkspaceTaskCenterView v-if="!workbenchState.active && mainView === 'taskCenter'" :mobile="isMobile" @conversation="openTaskConversation" @add-workspace="requestWorkspaceDialog()" />
+    <WorkspaceDashboardView v-if="!workbenchState.active && (mainView === 'dashboard' || client.dashboardTarget.value)" :mobile="isMobile" />
+    <SecuritiesCapabilities v-if="!workbenchState.active && mainView === 'capabilities' && client.experimentalFlags.value['securities_workspace']" @prompt="openSecuritiesTask" @plugin="(title, text) => openSecuritiesTask(undefined, text, title)" @back="returnFromCapabilities" />
     <SessionAdminView
-      v-show="!securities.active && mainView === 'sessionAdmin'"
+      v-show="!workbenchState.active && mainView === 'sessionAdmin'"
       :batch-running="sessionAdminBatchRunning"
       @archive-sessions="(ids) => void runSessionAdminBatch('archive', ids)"
       @restore-sessions="(ids) => void runSessionAdminBatch('restore', ids)"
