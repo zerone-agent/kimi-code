@@ -220,12 +220,10 @@ async function createBoundState(options: SetupOptions) {
 }
 
 describe('mainView ↔ URL binding (session admin page)', () => {
-  it('opens the securities catalog only when enabled and supports history back to chat', async () => {
+  it.each([undefined, false, true])('opens the securities catalog with retired flag %s and supports history back to chat', async (enabled) => {
     useWorkspaces('ws1');
     const { rawState, ws, url } = await createBoundState({ sessions: [pooledSession('a')], activeSessionId: 'a', initialPath: '/sessions/a' });
-    ws.openCapabilities();
-    expect(rawState.mainView).toBe('chat');
-    rawState.experimentalFlags['securities_workspace'] = true;
+    rawState.experimentalFlags = enabled === undefined ? {} : { securities_workspace: enabled };
     ws.openCapabilities();
     expect(rawState.mainView).toBe('capabilities');
     expect(url.path()).toBe('/capabilities');
@@ -237,9 +235,9 @@ describe('mainView ↔ URL binding (session admin page)', () => {
     await vi.waitFor(() => expect(rawState.mainView).toBe('capabilities'));
   });
 
-  it('restores the securities catalog deep link without selecting a recent chat', async () => {
+  it.each([undefined, false, true])('restores the securities catalog deep link with retired flag %s without selecting a recent chat', async (enabled) => {
     const { rawState, ws } = createState({ initialPath: '/capabilities', sessions: [pooledSession('a')] });
-    rawState.experimentalFlags['securities_workspace'] = true;
+    rawState.experimentalFlags = enabled === undefined ? {} : { securities_workspace: enabled };
     await ws.load();
     await ws.bindSessionRoute();
     expect(rawState.mainView).toBe('capabilities');

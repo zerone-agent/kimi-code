@@ -139,7 +139,6 @@ import {
   Icon,
   IconButton,
   Input,
-  Kbd,
   Menu,
   MenuItem,
   Spinner,
@@ -152,7 +151,7 @@ import { panelApiKey } from '@moonshot-ai/app-client/panel';
 import BottomSheet from '../dialogs/BottomSheet.vue';
 import MediaLightbox from '../chat/MediaLightbox.vue';
 import ComposerMediaRail from './ComposerMediaRail.vue';
-import ComposerScreenshotShortcut from './ComposerScreenshotShortcut.vue';
+import ComposerAddMenuItem, { type ComposerAddMenuEntry } from './ComposerAddMenuItem.vue';
 import MentionMenu from './MentionMenu.vue';
 import SlashMenu from './SlashMenu.vue';
 import ModelSelectMenu from './ModelSelectMenu.vue';
@@ -172,6 +171,7 @@ const props = defineProps<{
   deferSubmitReset?: boolean;
   draftScopeKey?: string;
   placeholderText?: string;
+  extraAddItem?: { label: string; action: () => void };
   extraBuiltinCommands?: readonly SlashCommand[];
   onCaptureScreenshot?: () => void;
   screenshotShortcutKeys?: string[];
@@ -2547,12 +2547,31 @@ function closeAddMenu(): void {
 }
 
 const addItems = computed(() => {
-  const items: { id: string; icon: IconName; nameKey: string; descKey?: string; shortcutKeys?: string[]; action: () => void }[] = [];
+  const items: ComposerAddMenuEntry[] = [];
+  const extra = props.extraAddItem;
+  if (extra) {
+    items.push({ id: 'extra', icon: 'file-text', nameKey: 'composer.addMenu', label: extra.label, action: () => {
+      closeAddMenu();
+      extra.action();
+    } });
+  }
   if (hasUpload.value) {
     items.push({ id: 'files', icon: 'attachment', nameKey: 'composer.addFiles', descKey: 'composer.addFilesDesc', action: onAddFiles });
   }
   if (props.onCaptureScreenshot !== undefined) {
-    items.push({ id: 'screenshot', icon: 'screenshot', nameKey: 'composer.addScreenshot', descKey: 'composer.addScreenshotDesc', shortcutKeys: props.screenshotShortcutKeys, action: onAddScreenshot });
+    items.push({
+      id: 'screenshot',
+      icon: 'screenshot',
+      nameKey: 'composer.addScreenshot',
+      descKey: 'composer.addScreenshotDesc',
+      shortcut: {
+        keys: props.screenshotShortcutKeys ?? [],
+        unavailable: props.screenshotShortcutUnavailable,
+        failureReason: props.screenshotShortcutFailureReason,
+        configure: props.onConfigureScreenshotShortcut ? onConfigureScreenshotShortcut : undefined,
+      },
+      action: onAddScreenshot,
+    });
   }
   if (isMobile.value) {
     items.push({ id: 'slash', icon: 'terminal', nameKey: 'composer.addSlash', descKey: 'composer.addSlashDesc', action: onAddSlashMenu });
@@ -2572,7 +2591,7 @@ const addItems = computed(() => {
 
 function selectAddItem(item: { id?: string; action: () => void }): void {
   item.action();
-  if (isMobile.value && item.id === 'files') return;
+  if (item.id === 'extra' || (isMobile.value && item.id === 'files')) return;
   focus();
 }
 
@@ -3506,6 +3525,7 @@ watch(() => client.activeSessionId.value, () => { closeDropdown(); closePermDrop
       </IconButton>
     </div>
     <div class="composer-card" :class="{ 'labels-collapsed': toolbarLabelsCollapsed, 'has-media': activeMediaEntries.length > 0 }">
+      <slot name="before-input" />
       <ComposerMediaRail
         v-if="activeMediaEntries.length > 0"
         :entries="activeMediaEntries"
@@ -3542,28 +3562,13 @@ watch(() => client.activeSessionId.value, () => { closeDropdown(); closePermDrop
         <Transition name="ui-menu-pop">
           <div v-if="addMenuOpen && !isMobile" ref="addMenuRef" class="add-menu" @click.stop @keydown="onAddMenuKeydown">
             <div ref="addScrollRef" class="am-scroll" role="menu" @scroll="onAddMenuScroll">
-              <div v-for="item in addItems" :key="item.id" class="am-entry">
-                <button
-                  type="button"
-                  class="am-row"
-                  role="menuitem"
-                  @mousedown.prevent
-                  @click="selectAddItem(item)"
-                >
-                  <span class="am-icon"><Icon :name="item.icon" size="sm" /></span>
-                  <span class="am-name">{{ t(item.nameKey) }}</span>
-                  <span v-if="item.descKey" class="am-desc">{{ t(item.descKey) }}</span>
-                </button>
-                <ComposerScreenshotShortcut
-                  v-if="item.id === 'screenshot' && props.onConfigureScreenshotShortcut"
-                  class="am-shortcut"
-                  :keys="item.shortcutKeys ?? []"
-                  :unavailable="props.screenshotShortcutUnavailable"
-                  :failure-reason="props.screenshotShortcutFailureReason"
-                  @configure="onConfigureScreenshotShortcut"
-                />
-                <Kbd v-else-if="item.shortcutKeys?.length" class="am-shortcut" :keys="item.shortcutKeys" />
-              </div>
+              <ComposerAddMenuItem
+                v-for="item in addItems"
+                :key="item.id"
+                :item="item"
+                preserve-focus
+                @select="selectAddItem(item)"
+              />
             </div>
             <div v-if="addThumb" class="scroll-thumb" :style="{ top: `${addThumb.top}px`, height: `${addThumb.height}px` }" />
           </div>
@@ -3633,6 +3638,7 @@ watch(() => client.activeSessionId.value, () => { closeDropdown(); closePermDrop
             <Icon name="plus" />
           </IconButton>
 
+          <slot name="attachment-summary" :count="activeAttachmentEntries.length" />
           <Tooltip v-if="status && !isSideChat" :text="toolbarLabelsCollapsed ? permLabel : null">
             <span
               ref="permPillRef"
@@ -4026,27 +4032,12 @@ watch(() => client.activeSessionId.value, () => { closeDropdown(); closePermDrop
       @update:model-value="onAddSheetClose"
     >
       <div ref="addSheetRef" class="msheet-add" role="menu" @keydown="onAddMenuKeydown">
-        <div v-for="item in addItems" :key="item.id" class="am-entry">
-          <button
-            type="button"
-            class="am-row"
-            role="menuitem"
-            @click="selectAddItem(item)"
-          >
-            <span class="am-icon"><Icon :name="item.icon" size="sm" /></span>
-            <span class="am-name">{{ t(item.nameKey) }}</span>
-            <span v-if="item.descKey" class="am-desc">{{ t(item.descKey) }}</span>
-          </button>
-          <ComposerScreenshotShortcut
-            v-if="item.id === 'screenshot' && props.onConfigureScreenshotShortcut"
-            class="am-shortcut"
-            :keys="item.shortcutKeys ?? []"
-            :unavailable="props.screenshotShortcutUnavailable"
-            :failure-reason="props.screenshotShortcutFailureReason"
-            @configure="onConfigureScreenshotShortcut"
-          />
-          <Kbd v-else-if="item.shortcutKeys?.length" class="am-shortcut" :keys="item.shortcutKeys" />
-        </div>
+        <ComposerAddMenuItem
+          v-for="item in addItems"
+          :key="item.id"
+          :item="item"
+          @select="selectAddItem(item)"
+        />
       </div>
     </BottomSheet>
   </Teleport>
@@ -4483,66 +4474,6 @@ watch(() => client.activeSessionId.value, () => { closeDropdown(); closePermDrop
   padding: 0 var(--menu-row-hug);
   font-family: var(--font-ui);
 }
-.am-entry {
-  display: flex;
-  align-items: center;
-  margin: 0 calc(-1 * var(--menu-row-hug));
-  border-radius: var(--radius-menu-row);
-  transition: background var(--duration-base) var(--ease-out);
-}
-.am-entry:hover:not(:has(.am-shortcut button:hover)) { background: var(--color-hover); }
-.am-row {
-  display: flex;
-  flex: 1;
-  min-width: 0;
-  align-items: center;
-  gap: var(--menu-row-gap-icon);
-  padding: var(--menu-row-padding-block) var(--menu-row-padding-inline);
-  border: none;
-  border-radius: var(--radius-menu-row);
-  background: none;
-  cursor: pointer;
-  font-size: var(--text-base);
-  color: var(--color-text);
-  text-align: left;
-  transition: background var(--duration-base) var(--ease-out);
-}
-.am-row:focus-visible { background: var(--color-selected); outline: none; }
-@media (hover: none) {
-  .am-row {
-    padding-top: var(--menu-row-touch-padding-block);
-    padding-bottom: var(--menu-row-touch-padding-block);
-  }
-}
-.am-entry:hover:not(:has(.am-shortcut button:hover)) .am-icon,
-.am-row:focus-visible .am-icon { color: var(--color-text); }
-.am-icon {
-  flex: none;
-  width: var(--p-ic-sm);
-  display: flex;
-  justify-content: center;
-  color: var(--color-text-muted);
-  transition: color var(--duration-base) var(--ease-out);
-}
-.am-name {
-  flex: none;
-  font-weight: var(--weight-medium);
-}
-.am-desc {
-  min-width: 0;
-  margin-left: var(--space-1);
-  color: var(--color-text-muted);
-  font-size: var(--text-sm);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.am-shortcut {
-  flex: none;
-  margin-right: var(--menu-row-padding-inline);
-  color: var(--color-text-muted);
-}
-
 .trust-overlay {
   position: absolute;
   inset: 0;

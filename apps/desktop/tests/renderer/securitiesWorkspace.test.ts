@@ -35,6 +35,7 @@ vi.mock('@moonshot-ai/app-components', async () => ({
   },
 }));
 
+import SharedMaterials from '../../src/renderer/components/securities/SharedMaterials.vue';
 import Home from '../../src/renderer/components/securities/SecuritiesHome.vue';
 import Capabilities from '../../src/renderer/components/securities/SecuritiesCapabilities.vue';
 import { useSecurities } from '../../src/renderer/components/securities/useSecurities';
@@ -129,6 +130,38 @@ function button(text: string, root: ParentNode = document): HTMLButtonElement {
 }
 
 describe('证券办公入口', () => {
+  it('共享证据显示在工作台标签中并保留供新对话使用', async () => {
+    const workspaceId = 'example-materials';
+    const panel = ref<InstanceType<typeof SharedMaterials>>();
+    host = document.createElement('div');
+    document.body.append(host);
+    app = createApp({
+      render: () => h(SharedMaterials, { workspaceId, workspaceName: '研究工作台', ref: panel }),
+    }).use(createKimiI18n({ locale: 'zh' }));
+    app.mount(host);
+    panel.value!.open();
+    await nextTick();
+    const form = document.querySelector<HTMLFormElement>('#shared-material')!;
+    const title = form.querySelector('input')!;
+    title.value = '公告';
+    title.dispatchEvent(new Event('input'));
+    const body = form.querySelector('textarea')!;
+    body.value = '最新披露的经营信息';
+    body.dispatchEvent(new Event('input'));
+    form.querySelector<HTMLInputElement>('[type="checkbox"]')!.click();
+    await nextTick();
+    button('保存到共享资料').click();
+    await nextTick();
+    expect(panel.value!.evidence).toBe(1);
+    expect(panel.value!.materials).toBe(0);
+    expect(panel.value!.context).toContain('最新披露的经营信息');
+    button('公告', host).click();
+    await nextTick();
+    button('移除').click();
+    await nextTick();
+    expect(panel.value!.context).toBe('');
+  });
+
   it('只保留证券工作推荐，不渲染继续工作与最近文稿区域', async () => {
     await mount(Home);
     expect(host.querySelectorAll('.home-recommendation')).toHaveLength(3);
@@ -277,6 +310,9 @@ describe('证券办公入口', () => {
     expect(
       host.querySelector('.plugin-catalog-card')?.textContent,
     ).not.toContain('已授权');
+    expect(host.querySelector('.plugin-connection')?.classList.contains('status-success')).toBe(
+      status === 'bearer-token' || status === 'not-applicable',
+    );
   });
 
   it('数据服务被禁用时显示未启用状态', async () => {
@@ -321,6 +357,17 @@ describe('证券办公入口', () => {
     expect(host.querySelectorAll('[aria-labelledby="securities-code-plugins"] .plugin-catalog-card')).toHaveLength(1);
   });
 
+  it('为每个插件显示独立图标，筛选后图标不变', async () => {
+    rows.value = ['kimi-browser-extension', 'kimi-cu-win', 'kimi-datasource', 'kimix-website-publish', 'mobile-app-building', 'kimi-word', 'kimi-excel', 'kimi-pdf', 'chrome-devtools-mcp', 'cloudbase', 'cloudflare', 'modern-web-guidance', 'supabase', 'superpowers', 'vercel'].map(id => ({ id, displayName: id })) as PluginViewModel[];
+    await mount(Capabilities);
+    const icons = () => [...host.querySelectorAll('.plugin-catalog-icon path')].map(node => node.getAttribute('d'));
+    const all = icons();
+    expect(new Set(all).size).toBe(24);
+    button('投研材料').click();
+    await nextTick();
+    expect(icons()).toEqual(all.slice(5, 8));
+  });
+
   it('可按用途查找 Kimi 金融插件并打开官方详情页', async () => {
     await mount(Capabilities);
     const finance = host.querySelector('[aria-labelledby="securities-kimi-finance-plugins"]')!;
@@ -355,6 +402,33 @@ describe('证券办公入口', () => {
     expect(plugin.mock.calls[0]?.[1]).toContain('检查连接、启用和授权状态');
   });
 
+  it('安装技能合集后选择子技能再发起任务', async () => {
+    const prompt = vi.fn();
+    const installedPlugin = { id: 'zerone-baoyu-skills', enabled: true, state: 'ok', skillCount: 2 };
+    installSource.mockImplementation(async () => {
+      rows.value = [{ id: installedPlugin.id, displayName: 'baoyu-skills', installedPlugin }] as PluginViewModel[];
+      return installedPlugin;
+    });
+    loadPluginCapabilities.mockResolvedValue({ skills: [{ name: 'baoyu-first' }, { name: 'baoyu-second' }], mcpServers: [] });
+    fetchCatalog.mockResolvedValueOnce(Response.json({
+      data: [{ name: 'baoyu-skills', description: '社区技能合集', category: '效率工具' }],
+    }));
+    await mount(Capabilities, { onPrompt: prompt });
+    button('技能').click();
+    await vi.waitFor(() => expect(host.textContent).toContain('社区技能合集'));
+    host.querySelector<HTMLButtonElement>('[aria-label="查看baoyu-skills详情"]')!.click();
+    await nextTick();
+    button('安装技能').click();
+    await vi.waitFor(() => expect(document.querySelector('.bundle-picker select')).not.toBeNull());
+    expect(button('使用技能').disabled).toBe(true);
+    const select = document.querySelector<HTMLSelectElement>('.bundle-picker select')!;
+    select.value = 'baoyu-second';
+    select.dispatchEvent(new Event('change'));
+    await nextTick();
+    button('使用技能').click();
+    expect(prompt).toHaveBeenCalledWith(expect.objectContaining({ nativeSkill: 'zerone-baoyu-skills:baoyu-second' }), '请使用 baoyu-second 技能。');
+  });
+
   it('已接入的 Kimi 和 Zerone 技能出现在全部和我的技能', async () => {
     const prompt = vi.fn();
     const installedPlugin = { id: 'zerone-market-demo', displayName: 'market-demo', enabled: true, state: 'ok', skillCount: 1 };
@@ -380,9 +454,13 @@ describe('证券办公入口', () => {
     );
     button('我的').click();
     await nextTick();
+    expect(host.querySelector('.skill-featured h2')?.textContent).toBe('精选');
     const mySkills = host.querySelector('.skill-catalog')!;
     expect(mySkills.textContent).toContain('价值投资评分');
     expect(mySkills.textContent).toContain('第三方市场介绍');
+    expect(mySkills.querySelectorAll('.skill-meta-date')).toHaveLength(mySkills.querySelectorAll('.skill-card').length);
+    expect(mySkills.textContent).toContain('12-12 更新');
+    expect(mySkills.textContent).toContain('同步');
     expect(mySkills.textContent).not.toContain('客户账户解释');
     const card = mySkills.querySelector<HTMLButtonElement>('[aria-label="查看market-demo详情"]')!;
     card.click();
