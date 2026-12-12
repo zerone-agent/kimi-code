@@ -5,6 +5,7 @@ import { googleGenAIProtocol } from '#/llm/builtin/protocol/google-genai/index';
 import { openAIResponsesProtocol } from '#/llm/builtin/protocol/openai-responses/index';
 import { openAIProtocol } from '#/llm/builtin/protocol/openai/index';
 import { kimiOpenAIProtocol } from '#/llm/builtin/provider/kimi/protocol';
+import { zeroneRouterRequester } from '#/llm/builtin/provider/zerone-router';
 import {
   createAssistantMessage,
   createToolMessage,
@@ -56,6 +57,48 @@ function modelWith<TOptions = never>(profile: {
     options: profile.options,
   });
 }
+
+it.each([
+  { dialect: 'http://json-schema.org/draft-07/schema#', removesDialect: true },
+  { dialect: 'https://json-schema.org/draft/2020-12/schema', removesDialect: false },
+  { dialect: 'https://example.test/schema', removesDialect: false },
+  { dialect: undefined, removesDialect: false },
+])('preserves Router tool constraints when serializing schema dialect $dialect', ({ dialect, removesDialect }) => {
+  const constraints = {
+    type: 'object',
+    properties: {
+      $schema: { type: 'string', enum: ['example'] },
+      count: { type: 'integer', minimum: 1, maximum: 10 },
+      details: {
+        $schema: 'http://json-schema.org/draft-07/schema#',
+        type: 'object',
+        properties: { value: { type: 'string', minLength: 1 } },
+        required: ['value'],
+        additionalProperties: false,
+      },
+    },
+    required: ['$schema', 'count', 'details'],
+    additionalProperties: false,
+  };
+  const parameters = dialect === undefined ? constraints : { $schema: dialect, ...constraints };
+  const original = structuredClone(parameters);
+  const tool = { name: 'example', description: 'Example tool', parameters };
+  const protocol = zeroneRouterRequester.request({
+    model: TEST_MODEL,
+    content: { messages: [] },
+  }).protocol.base;
+  const encoded = protocol.encode(modelWith({ profile: { tools: [tool] } }));
+
+  expect(record(encoded.params)['tools']).toEqual([{
+    type: 'function',
+    function: { ...tool, parameters: removesDialect ? constraints : original },
+  }]);
+  expect(parameters).toEqual(original);
+  expect(record(openAIProtocol.encode(modelWith({ profile: { tools: [tool] } })).params)['tools']).toEqual([{
+    type: 'function',
+    function: { ...tool, parameters: original },
+  }]);
+});
 
 describe('response format and tool result conversion', () => {
   it('maps json_object and json_schema to response_format', () => {

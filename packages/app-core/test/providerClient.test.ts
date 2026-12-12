@@ -29,6 +29,21 @@ const wireProvider = {
   models: ['my-openai/gpt-4.1'],
 };
 
+describe('DaemonKimiWebApi.connectZeroneRouter', () => {
+  it('connects through the provider collection action and returns the imported models', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(envelope({ provider: wireProvider, models_imported: 1 }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const result = await makeApi().connectZeroneRouter('YOUR_API_KEY');
+
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe('http://test.local/api/v1/providers:connect_zerone_router');
+    expect(init.method).toBe('POST');
+    expect(JSON.parse(init.body as string)).toEqual({ api_key: 'YOUR_API_KEY' });
+    expect(result).toMatchObject({ provider: { id: wireProvider.id, hasApiKey: true }, modelsImported: 1 });
+  });
+});
+
 describe('DaemonKimiWebApi.getProvider', () => {
   it('GETs the single provider and maps the revealed api_key', async () => {
     const fetchMock = vi.fn().mockResolvedValue(envelope({ ...wireProvider, api_key: 'sk-real' }));

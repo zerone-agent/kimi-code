@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { DaemonKimiWebApi } from '@moonshot-ai/app-core/api';
 
 const trackMock = vi.hoisted(() => vi.fn());
 vi.mock('../../src/renderer/lib/track', () => ({ track: trackMock }));
@@ -230,6 +231,43 @@ describe('HTTP exchange', () => {
     setTraceEnabled(false);
     clearTrace();
   });
+
+  it.each(['success', 'rejected', 'invalid-response'] as const)(
+    'keeps Router credentials out of raw traces and HTTP details after %s',
+    async (outcome) => {
+      const apiKey = 'YOUR_API_KEY';
+      const body = outcome === 'success'
+        ? JSON.stringify({
+            code: 0, msg: '', data: {
+              provider: { id: 'zerone-router', type: 'openai', has_api_key: true, status: 'connected' },
+              models_imported: 1,
+            },
+          })
+        : outcome === 'rejected'
+          ? JSON.stringify({ code: 40004, msg: apiKey, details: { api_key: apiKey }, data: null })
+          : apiKey;
+      const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(new Response(body));
+      vi.stubGlobal('fetch', fetchMock);
+      const api = new DaemonKimiWebApi({
+        origin: 'http://example.test',
+        identity: { clientId: 'web_test', clientName: 'test', clientVersion: '0', clientUiMode: 'web' },
+        tracer: { restRequest: traceRestRequest, restResponse: traceRestResponse, restFailure: traceRestFailure },
+      });
+
+      const connected = await api.connectZeroneRouter(apiKey).then(() => true, () => false);
+      expect(connected).toBe(outcome === 'success');
+
+      expect(JSON.parse(fetchMock.mock.calls[0]?.[1]?.body as string)).toEqual({ api_key: apiKey });
+      const entries = traceEntries();
+      expect(entries).toMatchObject([
+        { kind: 'rest:request', path: '/providers:connect_zerone_router' },
+        { kind: outcome === 'success' ? 'rest:response' : 'rest:error', path: '/providers:connect_zerone_router' },
+      ]);
+      expect.soft(entries.map((entry) => traceRawJson(entry.id)).join('\n')).not.toContain(apiKey);
+      expect.soft(JSON.stringify(traceHttpExchange(entries[0]!.requestId!))).not.toContain(apiKey);
+      expect(traceToJsonl()).not.toContain(apiKey);
+    },
+  );
 
   it('pairs a request with its response by request id', () => {
     traceRestRequest({

@@ -1,15 +1,17 @@
 import { KIMI_CODE_PROVIDER_NAME } from '@moonshot-ai/kimi-code-oauth';
+import { ZERONE_ROUTER_BASE_URL, ZERONE_ROUTER_PROVIDER_ID } from '@moonshot-ai/kimi-code-oauth/zerone-router';
 import { describe, expect, it, vi } from 'vitest';
 
 import { SyncDescriptor } from '#/_base/di/descriptors';
-import { createScopedTestHost } from '#/_base/di/test';
+import { createScopedTestHost, TestInstantiationService } from '#/_base/di/test';
 import { isError2 } from '#/_base/errors/errors';
 import { ILogService, type LogPayload } from '#/_base/log/log';
 import { IOAuthService } from '#/features/auth/auth';
 import { IAgentIdentity } from '#/app/agentIdentity/agentIdentity';
 import { IBootstrapService } from '#/app/bootstrap/bootstrap';
-import { IConfigService } from '#/app/config/config';
-import { ConfigRegistry } from '#/app/config/configService';
+import { IConfigRegistry, IConfigService } from '#/app/config/config';
+import { IManagedPolicyService } from '#/app/managedPolicy/managedPolicy';
+import { ConfigRegistry, ConfigService } from '#/app/config/configService';
 import { IEventService } from '#/app/event/event';
 import { IProviderDiscoveryService, type RetiredModel } from '#/features/providerCatalog/config/discovery';
 import { ProviderDiscoveryService } from '#/features/providerCatalog/config/discoveryService';
@@ -19,6 +21,10 @@ import { KosongConfigService } from '#/features/providerCatalog/config/kosongCon
 import { HostRequestHeadersAdapter } from '#/features/providerCatalog/config/hostRequestHeadersAdapter';
 import { IHostRequestHeaders } from '#/features/providerCatalog/catalog/model/host-request-headers';
 import { IModelOAuthTokens } from '#/features/providerCatalog/catalog/model/model-oauth';
+import { InMemoryStorageService } from '#/persistence/backends/memory/inMemoryStorageService';
+import { TomlAtomicDocumentStore } from '#/persistence/backends/node-fs/atomicDocumentStore';
+import { IAtomicTomlDocumentStore } from '#/persistence/interface/atomicDocumentStore';
+import { IFileSystemStorageService } from '#/persistence/interface/storage';
 import '#/features/providerCatalog/catalog/model/errors';
 import {
   type ModelRecord,
@@ -30,6 +36,7 @@ import {
 import { StubConfigService, stubModelOAuthTokens, stubOAuthService, stubTokenProvider } from '../../../stubs';
 import { stubBootstrap } from '../../../app/bootstrap/stubs';
 import { stubAgentIdentity } from '../../../app/agentIdentity/stubs';
+import { stubManagedPolicyService } from '../../../app/managedPolicy/stubs';
 import {
   IProviderCatalogService,
   ProviderCatalogService,
@@ -67,15 +74,16 @@ function stubLogService(): ILogService {
 async function createHost(
   sections: Record<string, unknown> = {},
   oauth: IOAuthService = stubOAuthService(),
+  suppliedConfig?: IConfigService,
 ): Promise<{
   host: ReturnType<typeof createScopedTestHost>;
-  config: StubConfigService;
+  config: IConfigService;
   events: ReturnType<typeof stubEvents>;
   discovery: IProviderDiscoveryService;
   providers: IProviderCatalogService;
   models: IProviderCatalogService;
 }> {
-  const config = new StubConfigService(sections);
+  const config = suppliedConfig ?? new StubConfigService(sections);
   const events = stubEvents();
   const host = createScopedTestHost([
     [IProviderCatalogService, new SyncDescriptor(ProviderCatalogService)],
@@ -123,6 +131,96 @@ const staticSections: Record<string, unknown> = {
   models: staticModels,
   defaultModel: 's1',
 };
+
+describe('Zerone Router refresh persistence conflicts', () => {
+  it.each(['none', 'selection', 'key', 'disconnect', 'model', 'default'] as const)(
+    'only persists the refresh when its snapshot is current: %s',
+    async (change) => {
+      const conflict = change !== 'none' && change !== 'selection';
+      const services = new TestInstantiationService();
+      const storage = new InMemoryStorageService();
+      services.stub(ILogService, stubLogService());
+      services.stub(IBootstrapService, stubBootstrap('/tmp/example-router-refresh'));
+      services.stub(IFileSystemStorageService, storage);
+      services.stub(IManagedPolicyService, stubManagedPolicyService());
+      services.set(IAtomicTomlDocumentStore, new SyncDescriptor(TomlAtomicDocumentStore));
+      services.set(IConfigRegistry, new SyncDescriptor(ConfigRegistry));
+      services.set(IConfigService, new SyncDescriptor(ConfigService));
+      const config = services.get(IConfigService);
+      await config.ready;
+      await config.replaceSections({
+        providers: {
+          ...staticProviders,
+          [ZERONE_ROUTER_PROVIDER_ID]: { type: 'openai', baseUrl: ZERONE_ROUTER_BASE_URL, apiKey: 'YOUR_API_KEY' },
+        },
+        models: {
+          ...staticModels,
+          'zerone-router/auto': { provider: ZERONE_ROUTER_PROVIDER_ID, model: 'auto', maxContextSize: 32768 },
+        },
+        defaultModel: change === 'selection' ? 's1' : 'zerone-router/auto',
+      });
+      const { host, discovery, events } = await createHost({}, stubOAuthService(), config);
+      try {
+        vi.stubGlobal('fetch', vi.fn<typeof fetch>().mockImplementation(async () => {
+          if (change === 'selection') await config.replace('defaultModel', 'zerone-router/auto');
+          return Response.json({ data: [{ id: 'auto' }, { id: 'kimi-example' }] });
+        }));
+        const replaceSections = config.replaceSections.bind(config);
+        let concurrentDisk: Uint8Array | undefined;
+        vi.spyOn(config, 'replaceSections').mockImplementationOnce(async (...args) => {
+          if (!conflict) {
+            await replaceSections(...args);
+            concurrentDisk = await storage.read('', 'config.toml');
+            return;
+          }
+          const providers = structuredClone(config.inspect<Record<string, ProviderConfig>>('providers').userValue ?? {});
+          const models = structuredClone(config.inspect<Record<string, ModelRecord>>('models').userValue ?? {});
+          if (change === 'key') {
+            providers[ZERONE_ROUTER_PROVIDER_ID] = { ...providers[ZERONE_ROUTER_PROVIDER_ID], apiKey: 'YOUR_NEW_API_KEY' };
+          }
+          if (change === 'disconnect') {
+            delete providers[ZERONE_ROUTER_PROVIDER_ID];
+            delete models['zerone-router/auto'];
+          }
+          if (change === 'model') {
+            models['zerone-router/auto'] = { ...models['zerone-router/auto'], model: 'auto', maxContextSize: 64000 };
+          }
+          await replaceSections({
+            providers,
+            models,
+            defaultModel: change === 'disconnect' || change === 'default' ? 's1' : 'zerone-router/auto',
+          });
+          concurrentDisk = await storage.read('', 'config.toml');
+          await replaceSections(...args);
+        });
+
+        const result = await discovery.refreshProviderModels({ providerId: ZERONE_ROUTER_PROVIDER_ID });
+
+        expect(result.changed).toEqual(!conflict ? [{
+          provider_id: ZERONE_ROUTER_PROVIDER_ID, provider_name: 'Zerone Router', added: 1, removed: 0,
+        }] : []);
+        const expectedFailures = [{
+          provider: ZERONE_ROUTER_PROVIDER_ID,
+          reason: expect.stringMatching(/changed.*retry/i),
+        }];
+        expect(result.failed).toEqual(conflict ? expectedFailures : []);
+        expect(await storage.read('', 'config.toml')).toEqual(concurrentDisk);
+        expect(events.published).toHaveLength(conflict ? 0 : 1);
+        await config.reload();
+        expect(config.inspect<Record<string, ModelRecord>>('models').userValue?.['zerone-router/kimi-example']?.model)
+          .toBe(conflict ? undefined : 'kimi-example');
+        expect(config.inspect<Record<string, ProviderConfig>>('providers').userValue?.['static-p']).toEqual(staticProviders['static-p']);
+        expect(config.inspect<Record<string, ProviderConfig>>('providers').userValue?.[ZERONE_ROUTER_PROVIDER_ID]?.apiKey)
+          .toBe(change === 'disconnect' ? undefined : change === 'key' ? 'YOUR_NEW_API_KEY' : 'YOUR_API_KEY');
+        expect(config.inspect<string>('defaultModel').userValue)
+          .toBe(change === 'disconnect' || change === 'default' ? 's1' : 'zerone-router/auto');
+      } finally {
+        host.dispose();
+        services.dispose();
+      }
+    },
+  );
+});
 
 describe('refreshProviderModels modelSource short-circuit', () => {
   it('answers scoped refreshes of static providers with unchanged and no I/O', async () => {

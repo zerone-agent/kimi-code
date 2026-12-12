@@ -168,7 +168,7 @@ export class ProviderDiscoveryService extends Disposable implements IProviderDis
     return {
       getConfig: async () => this.readUserConfigShape(exclusion),
       removeProvider: (providerId) => this.shapeWithoutProvider(providerId),
-      setConfig: (patch) => this.applyRefreshPatch(patch, exclusion),
+      setConfig: (patch, expectedConfig) => this.applyRefreshPatch(patch, exclusion, expectedConfig),
       resolveOAuthToken: (providerName, oauthRef) => this.resolveOAuthToken(providerName, oauthRef),
       userAgent,
     };
@@ -216,6 +216,7 @@ export class ProviderDiscoveryService extends Disposable implements IProviderDis
   private async applyRefreshPatch(
     patch: ManagedKimiConfigShape,
     exclusion: StaticExclusion,
+    expectedConfig?: ManagedKimiConfigShape,
   ): Promise<ManagedKimiConfigShape> {
     const userProviders =
       this.config.inspect<Record<string, ProviderConfig>>(PROVIDERS_SECTION).userValue ?? {};
@@ -234,7 +235,7 @@ export class ProviderDiscoveryService extends Disposable implements IProviderDis
         ...(patch.models as Record<string, ModelRecord>),
       };
     }
-    const restoreDefault = exclusion.defaultModel !== undefined;
+    const restoreDefault = expectedConfig === undefined && exclusion.defaultModel !== undefined;
     if ('defaultModel' in patch) {
       sections[DEFAULT_MODEL_SECTION] = restoreDefault
         ? exclusion.defaultModel
@@ -243,7 +244,18 @@ export class ProviderDiscoveryService extends Disposable implements IProviderDis
     if ('thinking' in patch) {
       sections[THINKING_SECTION] = restoreDefault ? exclusion.thinking : patch.thinking;
     }
-    await this.config.replaceSections(sections);
+    if (expectedConfig === undefined) {
+      await this.config.replaceSections(sections);
+    } else {
+      await this.config.replaceSections(sections, undefined, {
+        expectedValues: {
+          [PROVIDERS_SECTION]: { ...exclusion.providers, ...expectedConfig.providers },
+          [MODELS_SECTION]: { ...exclusion.models, ...expectedConfig.models },
+          [DEFAULT_MODEL_SECTION]: expectedConfig.defaultModel,
+          [THINKING_SECTION]: expectedConfig.thinking,
+        },
+      });
+    }
     return {
       providers:
         patch.providers !== undefined

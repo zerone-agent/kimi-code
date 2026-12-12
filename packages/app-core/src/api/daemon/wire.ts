@@ -594,6 +594,7 @@ export interface WireProvider {
   base_url?: string;
   default_model?: string;
   has_api_key: boolean;
+  is_zerone_router?: boolean;
   status: 'connected' | 'error' | 'unconfigured';
   models?: string[];
 }

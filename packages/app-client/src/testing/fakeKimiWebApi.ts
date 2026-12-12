@@ -180,6 +180,7 @@ function emptyDaemon(): KimiWebApi {
     listCatalogProviders: async () => [],
     getCatalogProvider: () => notScripted('getCatalogProvider'),
     importCatalogProvider: () => notScripted('importCatalogProvider'),
+    connectZeroneRouter: () => notScripted('connectZeroneRouter'),
     importCustomRegistry: () => notScripted('importCustomRegistry'),
     uploadFile: () => notScripted('uploadFile'),
     getFileUrl: () => notScripted('getFileUrl'),

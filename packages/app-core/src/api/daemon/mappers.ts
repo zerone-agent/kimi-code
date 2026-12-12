@@ -995,6 +995,7 @@ export function toAppProvider(wire: WireProvider): AppProvider {
     baseUrl: wire.base_url,
     defaultModel: wire.default_model,
     hasApiKey: wire.has_api_key,
+    isZeroneRouter: wire.is_zerone_router,
     status: wire.status,
     models: wire.models,
   };

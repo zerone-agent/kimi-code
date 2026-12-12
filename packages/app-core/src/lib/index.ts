@@ -56,6 +56,7 @@ export * from './planUsage';
 export * from './providerForm';
 export * from './providerModelsFetch';
 export * from './providerPresets';
+export { ZERONE_ROUTER_PROVIDER_ID, ZERONE_ROUTER_NAME, ZERONE_ROUTER_BASE_URL, ZERONE_ROUTER_DASHBOARD_URL, ZERONE_ROUTER_CONTEXT_SIZE, isZeroneRouterProvider } from '@moonshot-ai/kimi-code-oauth/zerone-router';
 export * from './purePreview';
 export * from './rcDevices';
 export * from './rcDevicesApi';

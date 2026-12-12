@@ -3,9 +3,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { IConfigService } from '@moonshot-ai/agent-core-v2';
+import { ZERONE_ROUTER_BASE_URL } from '@moonshot-ai/kimi-code-oauth/zerone-router';
 import { createModelCatalog, type ModelCatalog } from '@moonshot-ai/testkit/services';
 import { parse as parseToml } from 'smol-toml';
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   resetModelsDevUpstreamForTest,
@@ -118,6 +119,7 @@ describe('server-v2 /api/v1 catalog browse + import endpoints', () => {
   let home: string | undefined;
   let base: string;
   let modelsDev: ModelCatalog;
+  const routerCatalogs: ModelCatalog[] = [];
 
   beforeAll(async () => {
     home = await mkdtemp(join(tmpdir(), 'kimi-server-v2-catalog-'));
@@ -140,6 +142,7 @@ describe('server-v2 /api/v1 catalog browse + import endpoints', () => {
 
   afterEach(() => {
     resetModelsDevUpstreamForTest();
+    for (const catalog of routerCatalogs.splice(0)) catalog.verify();
     const problems = modelsDev.problems();
     if (problems.length > 0) throw new Error(`The fake models.dev catalog saw: ${problems.join('; ')}`);
   });
@@ -186,6 +189,152 @@ describe('server-v2 /api/v1 catalog browse + import endpoints', () => {
     const text = await readFile(join(home as string, 'config.toml'), 'utf-8');
     return parseToml(text) as Record<string, unknown>;
   }
+
+  function routerCatalog(status = 200, apiKey = 'YOUR_API_KEY') {
+    const localFetch = fetch;
+    const catalog = createModelCatalog({ apiKey });
+    routerCatalogs.push(catalog);
+    catalog.providers(status === 200
+      ? { object: 'list', data: [{ id: 'kimi-example' }, { id: 'auto' }, { id: 'other-example' }, { id: 'kimi-3-k3.1-pro' }] }
+      : { status, message: 'Invalid YOUR_API_KEY' });
+    const upstream = vi.fn((input: Parameters<typeof fetch>[0], init?: RequestInit) => catalog.fetch(input, init));
+    vi.stubGlobal('fetch', (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+      const url = new URL(input instanceof Request ? input.url : input.toString());
+      return url.protocol === 'https:' && url.pathname === '/v1/models'
+        ? upstream(input, init)
+        : localFetch(input, init);
+    });
+    return upstream;
+  }
+
+  it('connects Router by default without registering an experimental flag', async () => {
+    await boot();
+    const upstream = routerCatalog();
+    const result = await postJson('/api/v1/providers:connect_zerone_router', {
+      api_key: 'YOUR_API_KEY',
+    });
+    expect(result.status).toBe(201);
+    expect(result.body.code).toBe(0);
+    expect(upstream).toHaveBeenCalledTimes(1);
+    const meta = await getJson<{ experimental_flags: Record<string, boolean> }>('/api/v1/meta');
+    expect(meta.body.data.experimental_flags).not.toHaveProperty('zerone_router');
+    expect((await readConfigToml())['default_model']).toBe('zerone-router/auto');
+  });
+
+  it('connects Router with its model directory while preserving the current Kimi default', async () => {
+    await boot(DEFAULTED_TOML);
+    const upstream = routerCatalog();
+    const connected = await postJson<{ provider: Record<string, unknown>; models_imported: number }>(
+      '/api/v1/providers:connect_zerone_router', { api_key: ' YOUR_API_KEY ' },
+    );
+    expect(connected.status).toBe(201);
+    expect(connected.body).toMatchObject({ code: 0, data: {
+      provider: { id: 'zerone-router', type: 'openai', has_api_key: true },
+      models_imported: 2,
+    } });
+    expect(JSON.stringify(connected.body)).not.toContain('YOUR_API_KEY');
+    expect(upstream).toHaveBeenCalledTimes(1);
+    const config = await readConfigToml();
+    expect(config['default_model']).toBe('k2');
+    expect(config['providers']).toMatchObject({
+      kimi: { type: 'kimi', api_key: 'sk-test' },
+      'zerone-router': { type: 'openai', api_key: 'YOUR_API_KEY' },
+    });
+    const models = await getJson<{ items: Array<Record<string, unknown>> }>('/api/v1/models');
+    expect(models.body.data.items).toEqual(expect.arrayContaining([
+      expect.objectContaining({ provider: 'zerone-router', model: 'zerone-router/auto' }),
+      expect.objectContaining({ provider: 'zerone-router', model: 'zerone-router/kimi-example' }),
+      expect.objectContaining({ provider: 'kimi', model: 'k2' }),
+    ]));
+    expect(models.body.data.items).not.toContainEqual(expect.objectContaining({
+      provider: 'zerone-router', model: 'zerone-router/other-example',
+    }));
+    expect(models.body.data.items).not.toContainEqual(expect.objectContaining({
+      provider: 'zerone-router', model: 'zerone-router/kimi-3-k3.1-pro',
+    }));
+  });
+
+  it('seeds auto for a fresh connection and preserves saved credentials when replacement fails', async () => {
+    await boot();
+    routerCatalog();
+    const connected = await postJson('/api/v1/providers:connect_zerone_router', {
+      api_key: 'YOUR_API_KEY',
+    });
+    expect(connected.body.code).toBe(0);
+    const saved = await readFile(join(home as string, 'config.toml'), 'utf-8');
+    expect((await readConfigToml())['default_model']).toBe('zerone-router/auto');
+    vi.unstubAllGlobals();
+    routerCatalog(401);
+    const rejected = await postJson('/api/v1/providers:connect_zerone_router', {
+      api_key: 'YOUR_API_KEY',
+    });
+    expect(rejected.body.code).not.toBe(0);
+    expect(JSON.stringify(rejected.body)).not.toContain('YOUR_API_KEY');
+    expect(await readFile(join(home as string, 'config.toml'), 'utf-8')).toBe(saved);
+  });
+
+  it('preserves in-memory credentials as well as disk state when saving a new Router key fails', async () => {
+    await boot();
+    routerCatalog();
+    expect((await postJson('/api/v1/providers:connect_zerone_router', {
+      api_key: 'YOUR_API_KEY',
+    })).body.code).toBe(0);
+    const config = (server as RunningServer).core.accessor.get(IConfigService);
+    const before = structuredClone(config.inspect('providers').userValue);
+    const disk = await readFile(join(home as string, 'config.toml'), 'utf-8');
+    vi.unstubAllGlobals();
+    routerCatalog(200, 'REPLACEMENT_API_KEY');
+    const save = vi.spyOn(config, 'replaceSections').mockRejectedValueOnce(new Error('write failed'));
+    try {
+      const replaced = await postJson('/api/v1/providers:connect_zerone_router', {
+        api_key: 'REPLACEMENT_API_KEY',
+      });
+      expect(replaced.body.code).not.toBe(0);
+      expect(config.inspect('providers').userValue).toEqual(before);
+      expect(await readFile(join(home as string, 'config.toml'), 'utf-8')).toBe(disk);
+    } finally {
+      save.mockRestore();
+    }
+  });
+
+  it.each(['models', 'defaultModel', 'providers'] as const)('does not overwrite a concurrent %s update after preparing a Router connection', async (domain) => {
+    await boot(DEFAULTED_TOML);
+    routerCatalog();
+    expect((await postJson('/api/v1/providers:connect_zerone_router', {
+      api_key: 'YOUR_API_KEY',
+    })).body.code).toBe(0);
+    const config = (server as RunningServer).core.accessor.get(IConfigService);
+    const replaceSections = config.replaceSections.bind(config);
+    let concurrentDisk = '';
+    let concurrentProviders: unknown;
+    vi.unstubAllGlobals();
+    routerCatalog(200, 'REPLACEMENT_API_KEY');
+    const save = vi.spyOn(config, 'replaceSections').mockImplementationOnce(async (...args) => {
+      if (domain === 'models') {
+        await config.set('models', {
+          'kimi/concurrent': { provider: 'kimi', model: 'kimi-concurrent', maxContextSize: 65536 },
+        });
+      } else if (domain === 'defaultModel') {
+        await config.set('defaultModel', 'zerone-router/kimi-example');
+      } else {
+        await config.set('providers', { 'zerone-router': { apiKey: 'CONCURRENT_API_KEY' } });
+      }
+      concurrentDisk = await readFile(join(home as string, 'config.toml'), 'utf-8');
+      concurrentProviders = structuredClone(config.inspect('providers').userValue);
+      await replaceSections(...args);
+    });
+    try {
+      const replaced = await postJson('/api/v1/providers:connect_zerone_router', {
+        api_key: 'REPLACEMENT_API_KEY',
+      });
+      expect(replaced.body.code).not.toBe(0);
+      expect(JSON.stringify(replaced.body)).not.toContain('REPLACEMENT_API_KEY');
+      expect(config.inspect('providers').userValue).toEqual(concurrentProviders);
+      expect(await readFile(join(home as string, 'config.toml'), 'utf-8')).toBe(concurrentDisk);
+    } finally {
+      save.mockRestore();
+    }
+  });
 
   it('lists pruned directory entries with import eligibility resolved', async () => {
     await boot();
@@ -537,6 +686,42 @@ describe('server-v2 /api/v1 catalog browse + import endpoints', () => {
     });
     return registry;
   }
+
+  it('keeps registry ownership when the imported id and endpoint match the built-in Router', async () => {
+    const registry = serveRegistry({
+      'zerone-router': {
+        id: 'zerone-router',
+        name: 'Registry models',
+        api: ZERONE_ROUTER_BASE_URL,
+        type: 'openai',
+        models: { 'other-example': { id: 'other-example', limit: { context: 64000 } } },
+      },
+    });
+    await boot();
+    const imported = await postJson<{ providers: Array<Record<string, unknown>> }>(
+      '/api/v1/providers:import_registry',
+      { url: REGISTRY_URL, api_key: 'YOUR_REGISTRY_KEY' },
+    );
+    expect(imported.status).toBe(201);
+    expect(imported.body.data.providers).toContainEqual(expect.objectContaining({ id: 'zerone-router', is_zerone_router: false }));
+    const listed = await getJson<{ items: Array<Record<string, unknown>> }>('/api/v1/providers');
+    expect(listed.body.data.items).toContainEqual(expect.objectContaining({ id: 'zerone-router', is_zerone_router: false }));
+    expect(JSON.stringify(listed.body.data)).not.toContain('YOUR_REGISTRY_KEY');
+    expect(JSON.stringify(listed.body.data)).not.toContain(REGISTRY_URL);
+    registry.verify();
+  });
+
+  it.each([
+    { ownership: 'builtin', identity: true, credential: 'api_key = "YOUR_API_KEY"' },
+    { ownership: 'oauth', identity: false, credential: 'oauth = { storage = "file", key = "oauth/example" }' },
+  ])('projects only a safe built-in identity for $ownership Router providers', async ({ identity, credential }) => {
+    await boot(`[providers.zerone-router]\ntype = "openai"\nbase_url = "${ZERONE_ROUTER_BASE_URL}"\n${credential}\n`);
+    const listed = await getJson<{ items: Array<Record<string, unknown>> }>('/api/v1/providers');
+    expect(listed.body.data.items).toContainEqual(expect.objectContaining({ id: 'zerone-router', is_zerone_router: identity }));
+    const value = JSON.stringify(listed.body.data);
+    expect(value).not.toContain('YOUR_API_KEY');
+    expect(value).not.toContain('oauth/example');
+  });
 
   it('imports every valid registry entry with a source blob and full model metadata', async () => {
     const registry = serveRegistry(REGISTRY_DOC);

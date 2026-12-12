@@ -4022,6 +4022,7 @@ export function useKimiWebClient() {
     refreshOAuthProviderModels: modelProvider.refreshOAuthProviderModels,
     loadCatalogProviders: modelProvider.loadCatalogProviders,
     importCatalogProvider: modelProvider.importCatalogProvider,
+    connectZeroneRouter: modelProvider.connectZeroneRouter,
     importCustomRegistry: modelProvider.importCustomRegistry,
 
     modelsReady,
