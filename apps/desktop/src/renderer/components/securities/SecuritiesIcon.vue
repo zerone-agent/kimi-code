@@ -3,6 +3,9 @@ import { computed } from 'vue';
 import { Icon } from '@moonshot-ai/app-ui';
 
 const paths: Record<string, string> = {
+  'chart-line': 'M4 19l16 0 M4 15l4 -6l4 2l4 -5l4 4',
+  'sparkles': 'M16 18a2 2 0 0 1 2 2a2 2 0 0 1 2 -2a2 2 0 0 1 -2 -2a2 2 0 0 1 -2 2m0 -12a2 2 0 0 1 2 2a2 2 0 0 1 2 -2a2 2 0 0 1 -2 -2a2 2 0 0 1 -2 2m-7 12a6 6 0 0 1 6 -6a6 6 0 0 1 -6 -6a6 6 0 0 1 -6 6a6 6 0 0 1 6 6',
+  'layout-dashboard': 'M5 4h4a1 1 0 0 1 1 1v6a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1v-6a1 1 0 0 1 1 -1 M5 16h4a1 1 0 0 1 1 1v2a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1v-2a1 1 0 0 1 1 -1 M15 12h4a1 1 0 0 1 1 1v6a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1v-6a1 1 0 0 1 1 -1 M15 4h4a1 1 0 0 1 1 1v2a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1v-2a1 1 0 0 1 1 -1',
   'kimi-browser-extension': 'M5 3h14q2 0 2 2v14q0 2-2 2H5q-2 0-2-2V5q0-2 2-2Z M3 8h18M6 5.5h.1M9 5.5h.1M10 11l7 3-3 1-1 3Z',
   'kimi-cu-win': 'M5 3h14q2 0 2 2v10q0 2-2 2H5q-2 0-2-2V5q0-2 2-2Z M12 17v4M8 21h8M8 7h2v2H8zM14 7h2v2h-2zM8 12h2M14 12h2',
   'kimi-cu': 'M4 5h16v12H4zM2 20h20M10 9l-2 2 2 2M14 9l2 2-2 2',

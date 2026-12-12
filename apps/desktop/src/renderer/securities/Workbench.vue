@@ -1053,7 +1053,7 @@ function visibleShared(item: Material): boolean {
 </script>
 
 <template>
-  <main class="workbench" aria-label="证券工作台演示">
+  <main class="workbench yanxu-theme" aria-label="证券工作台演示">
     <section v-if="securities.selecting || !desk || !session" class="presets">
       <p v-if="storageError" class="error" role="alert">{{ storageError }}</p>
       <div class="eyebrow">按岗位开始工作</div>

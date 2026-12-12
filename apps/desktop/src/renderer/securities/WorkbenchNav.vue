@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
+import { Icon } from '@moonshot-ai/app-ui';
 import { newSession, openSession, securities, type Desk, type Session } from './state';
 import WorkbenchSessionRow from './WorkbenchSessionRow.vue';
 
@@ -62,7 +63,7 @@ function rename(session: Session): void {
           securities.selecting = securities.desks.length === 0;
         "
       >
-        ▦ <span>我的工作台</span>
+        <span>我的工作台</span>
       </button>
       <button
         type="button"
@@ -74,14 +75,15 @@ function rename(session: Session): void {
           securities.selecting = true;
         "
       >
-        ＋
+        <Icon name="plus" size="sm" />
       </button>
     </div>
     <div v-for="desk in securities.desks" :key="desk.id" class="desk">
       <div class="desk-line">
-        <button type="button" class="desk-name" @click="toggleDesk(desk)">
-          {{ securities.expanded.includes(desk.id) ? '⌄' : '›' }}
-          {{ desk.name }}
+        <button type="button" class="desk-name" :aria-expanded="securities.expanded.includes(desk.id)" @click="toggleDesk(desk)">
+          <Icon :name="securities.expanded.includes(desk.id) ? 'chevron-down' : 'chevron-right'" size="sm" />
+          <Icon name="folder" size="sm" />
+          <span>{{ desk.name }}</span>
         </button>
         <button
           type="button"
@@ -89,10 +91,10 @@ function rename(session: Session): void {
           :aria-label="`在${desk.name}新建会话`"
           @click="newSession(desk)"
         >
-          ＋
+          <Icon name="plus" size="sm" />
         </button>
       </div>
-      <template v-if="securities.expanded.includes(desk.id)">
+      <div v-if="securities.expanded.includes(desk.id)" class="desk-sessions">
         <WorkbenchSessionRow
           v-for="session in sessions(desk, '')"
           :key="session.id"
@@ -104,16 +106,16 @@ function rename(session: Session): void {
         />
         <div v-for="customer in customers(desk)" :key="customer" class="customer">
           <div class="customer-head">
-            <button type="button" class="customer-toggle" @click="toggleCustomer(desk, customer)">
-              {{ isCustomerExpanded(desk, customer) ? '⌄' : '›' }}
-              {{ customer }}</button
+            <button type="button" class="customer-toggle" :aria-expanded="isCustomerExpanded(desk, customer) || showArchived" @click="toggleCustomer(desk, customer)">
+              <Icon :name="isCustomerExpanded(desk, customer) ? 'chevron-down' : 'chevron-right'" size="sm" />
+              <span>{{ customer }}</span></button
             ><button
               type="button"
               class="icon small"
               :aria-label="`为${customer}新建会话`"
               @click="newSession(desk, customer)"
             >
-              ＋
+              <Icon name="plus" size="sm" />
             </button>
           </div>
           <WorkbenchSessionRow
@@ -128,7 +130,7 @@ function rename(session: Session): void {
             @archive="session.archived = !session.archived"
           />
         </div>
-      </template>
+      </div>
     </div>
     <button
       v-if="securities.desks.length"
@@ -143,8 +145,9 @@ function rename(session: Session): void {
 
 <style scoped>
 .securities-nav {
-  padding: 10px 10px 8px;
-  color: var(--color-text-primary);
+  flex: none;
+  padding: 0 16px 12px;
+  color: var(--color-text-muted);
   font-size: 12px;
 }
 .nav-heading,
@@ -152,73 +155,111 @@ function rename(session: Session): void {
 .customer-head {
   display: flex;
   align-items: center;
-  gap: 3px;
+  gap: 2px;
+}
+.nav-heading {
+  min-height: 28px;
+  margin-bottom: 8px;
+  padding: 0 8px;
 }
 .nav-title,
 .desk-name,
-.archive {
-  border: 0;
-  background: transparent;
-  color: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-.nav-title {
-  font-weight: 600;
-  flex: 1;
-  padding: 7px 4px;
-}
-.nav-title span {
-  margin-left: 4px;
-}
+.customer-toggle,
+.archive,
 .icon {
   border: 0;
   background: transparent;
   color: inherit;
+  font: inherit;
   cursor: pointer;
-  border-radius: 5px;
-  font-size: 16px;
-  width: 25px;
-  height: 25px;
+}
+.nav-title {
+  flex: 1;
+  padding: 0;
+  text-align: left;
+}
+.icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border-radius: 6px;
+  color: var(--color-text-faint);
 }
 .icon:hover,
-.desk-name:hover {
-  background: var(--color-bg-hover, rgba(120, 130, 120, 0.12));
+.desk-name:hover,
+.customer-toggle:hover {
+  background: var(--color-hover);
+  color: var(--color-accent);
 }
-.desk {
-  margin: 3px 0;
+.desk + .desk {
+  margin-top: 5px;
 }
+.desk-line {
+  min-height: 40px;
+  padding: 0 4px;
+  border-radius: 7px;
+}
+.desk:has(.session-line.selected) > .desk-line { background: var(--color-accent-soft); color: var(--color-accent); }
 .desk-name {
+  display: flex;
+  align-items: center;
+  gap: 8px;
   flex: 1;
+  min-width: 0;
+  min-height: 38px;
+  padding: 5px 2px;
+  border-radius: 5px;
+  font-size: 13px;
+  text-align: left;
+}
+.desk-name span,
+.customer-toggle span {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  padding: 6px 4px;
-  border-radius: 5px;
 }
-.small {
-  font-size: 13px;
-  width: 21px;
-  height: 22px;
+.desk-name :deep(svg),
+.customer-toggle :deep(svg) {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  color: var(--color-text-faint);
 }
-.customer-toggle {
-  border: 0;
-  background: transparent;
-  color: inherit;
-  text-align: left;
-  cursor: pointer;
-  flex: 1;
-  padding: 0;
+.desk-sessions {
+  margin: 4px 2px 10px 29px;
+  padding-left: 8px;
+  border-left: 1px solid var(--color-line-strong);
 }
 .customer-head {
-  padding: 5px 0 2px 16px;
-  color: var(--color-text-secondary);
+  min-height: 35px;
   justify-content: space-between;
 }
+.customer-toggle {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex: 1;
+  min-width: 0;
+  min-height: 35px;
+  padding: 7px 8px;
+  border-radius: 5px;
+  text-align: left;
+}
 .archive {
-  font-size: 11px;
-  color: var(--color-text-secondary);
-  padding: 6px 4px;
+  padding: 10px 8px;
+  font-size: 12px;
+  text-align: left;
+  color: var(--color-text-faint);
+}
+.archive:hover {
+  color: var(--color-accent);
+}
+button:focus-visible {
+  outline: none;
+  box-shadow: var(--p-focus-ring);
 }
 </style>

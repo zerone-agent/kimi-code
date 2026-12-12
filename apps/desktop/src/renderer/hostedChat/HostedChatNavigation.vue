@@ -2,20 +2,21 @@
 import { useI18n } from 'vue-i18n';
 import { HOSTED_CHAT_SECTIONS, type HostedChatSection } from '@moonshot-ai/app-core/lib';
 import { Icon } from '@moonshot-ai/app-ui';
+import SecuritiesIcon from '../components/securities/SecuritiesIcon.vue';
 import { hostedSessions } from './api';
 
 defineProps<{ sessionId?: string; section?: HostedChatSection; mobile?: boolean }>();
 const emit = defineEmits<{ openSession: [id?: string]; openSection: [section: HostedChatSection] }>();
 const { t } = useI18n();
 
-const icons = { plugins: 'plugin', inspiration: 'sparkles', research: 'microscope' } satisfies Record<HostedChatSection, string>;
+const icons = { plugins: 'apps', inspiration: 'sparkles', research: 'chart-line' } satisfies Record<HostedChatSection, string>;
 </script>
 
 <template>
   <nav class="hosted-chat-nav" :class="{ 'is-mobile': mobile }" :aria-label="t('hostedChat.chatTab')">
     <div class="hosted-chat-nav-actions">
       <button type="button" :aria-current="!sessionId && !section ? 'page' : undefined" @click="emit('openSession')">
-        <Icon name="chat-new" />
+        <Icon name="plus" />
         <span>{{ t('sidebar.newChat') }}</span>
       </button>
       <button
@@ -25,7 +26,7 @@ const icons = { plugins: 'plugin', inspiration: 'sparkles', research: 'microscop
         :aria-current="section === entry ? 'page' : undefined"
         @click="emit('openSection', entry)"
       >
-        <Icon :name="icons[entry]" />
+        <SecuritiesIcon :name="icons[entry]" />
         <span>{{ t(`hostedChat.sections.${entry}`) }}</span>
       </button>
     </div>
@@ -74,7 +75,7 @@ const icons = { plugins: 'plugin', inspiration: 'sparkles', research: 'microscop
 }
 .hosted-chat-nav-actions svg { flex: none; }
 .hosted-chat-nav button:hover { background: var(--color-hover); }
-.hosted-chat-nav button[aria-current="page"] { background: var(--color-selected); }
+
 .hosted-chat-nav button:focus-visible { outline: none; box-shadow: inset var(--p-focus-ring); }
 .hosted-chat-nav-history { display: flex; flex: 1; flex-direction: column; min-height: 0; margin-top: var(--space-4); }
 .hosted-chat-nav-history h2, .hosted-chat-nav-sessions p {
@@ -88,4 +89,27 @@ const icons = { plugins: 'plugin', inspiration: 'sparkles', research: 'microscop
 .is-mobile { padding-bottom: var(--space-2); }
 .is-mobile button { min-height: 44px; font-size: var(--text-base); }
 .is-mobile .hosted-chat-nav-sessions { overflow: visible; }
+
+.hosted-chat-nav:not(.is-mobile) { padding-inline: 16px; }
+.hosted-chat-nav:not(.is-mobile) .hosted-chat-nav-actions { display: grid; gap: 3px; }
+.hosted-chat-nav:not(.is-mobile) .hosted-chat-nav-actions button {
+  min-height: 42px;
+  padding: 10px 12px;
+  gap: 11px;
+  border-radius: 7px;
+  color: var(--color-text-muted);
+  font-size: 14px;
+}
+.hosted-chat-nav:not(.is-mobile) .hosted-chat-nav-actions svg { width: 20px; height: 20px; }
+.hosted-chat-nav button[aria-current="page"] { background: var(--color-accent-soft); color: var(--color-accent); font-weight: 600; }
+.hosted-chat-nav:not(.is-mobile) .hosted-chat-nav-actions button[aria-current="page"] { color: var(--color-accent); }
+.hosted-chat-nav:not(.is-mobile) .hosted-chat-nav-actions button:first-child {
+  margin-bottom: 9px;
+  background: var(--color-accent);
+  color: var(--color-text-on-accent);
+}
+.hosted-chat-nav:not(.is-mobile) .hosted-chat-nav-actions button:first-child:hover { background: var(--color-accent-hover); }
+.hosted-chat-nav:not(.is-mobile) .hosted-chat-nav-history { margin-top: 20px; }
+.hosted-chat-nav-history h2 { margin: 0 0 8px; font-size: 12px; font-weight: 400; }
+.hosted-chat-nav:not(.is-mobile) .hosted-chat-nav-sessions button { min-height: 38px; padding: 8px 10px; font-size: 13px; }
 </style>

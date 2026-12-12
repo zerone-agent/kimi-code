@@ -461,7 +461,10 @@ function togglePinFromHeader(id: string): void {
   });
 });
 
-usePageTitle({ title: desktopBridge ? 'Kimi Code' : client.documentBaseTitle });
+usePageTitle({
+  title: () => desktopBridge || client.documentBaseTitle.value === 'Kimi Code' ? '华泰研序' : client.documentBaseTitle.value,
+  animateFavicon: false,
+});
 
 const statusPanelModel = computed(() =>
   client.models.value.find((m) => m.id === client.status.value.modelId),
@@ -3746,3 +3749,5 @@ const conversationPaneBindings = computed(() => ({
   -webkit-app-region: no-drag;
 }
 </style>
+
+<style src="./securities/yanxu-theme.css"></style>

@@ -2,11 +2,10 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { Icon, IconButton } from '@moonshot-ai/app-ui';
-import { useCanaryChannel } from '@moonshot-ai/app-client/composables';
 import { useSessionMentions } from '@moonshot-ai/app-core/composables';
 import { shortcutTooltip } from '../../composables/useShortcuts';
 import { focusLeavesMenu, StandaloneAltTracker } from '../../lib/menuAccess';
-import BrandLogo from '../onboarding/BrandLogo.vue';
+import YanxuBrandMark from '../securities/YanxuBrandMark.vue';
 import DebugMenu from '../DebugMenu.vue';
 import UpdateIndicator from '../UpdateIndicator.vue';
 import HistoryNavButtons from './HistoryNavButtons.vue';
@@ -17,7 +16,6 @@ const props = defineProps<{ sidebarCollapsed: boolean; fullscreen: boolean }>();
 const emit = defineEmits<{ toggleSidebar: []; navigate: [direction: 'back' | 'forward'] }>();
 
 const { t } = useI18n();
-const canary = useCanaryChannel();
 const { sessionMentions } = useSessionMentions();
 const sidebarToggleTooltip = computed(() =>
   shortcutTooltip(
@@ -159,11 +157,11 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <header class="custom-titlebar" :class="{ 'is-fullscreen': fullscreen }" aria-label="Kimi Code">
+  <header class="custom-titlebar yanxu-theme" :class="{ 'is-fullscreen': fullscreen }" aria-label="华泰研序">
     <div class="custom-titlebar-safe">
       <div class="custom-titlebar-brand">
-        <BrandLogo :size="24" variant="theme" :canary="canary.isCanaryBuild.value" />
-        <span>Kimi Code</span>
+        <YanxuBrandMark :size="24" />
+        <span>华泰研序</span>
       </div>
       <IconButton
         class="custom-sidebar-toggle"
@@ -205,7 +203,7 @@ onBeforeUnmount(() => {
   inset: 0 0 auto;
   z-index: var(--z-sticky);
   height: var(--titlebar-height);
-  background: var(--color-sidebar-bg);
+  background: var(--color-surface);
   border-bottom: var(--p-hairline) solid var(--color-line);
   -webkit-app-region: drag;
   user-select: none;
@@ -235,7 +233,7 @@ onBeforeUnmount(() => {
   font-weight: var(--weight-medium);
   -webkit-app-region: no-drag;
 }
-.custom-titlebar-brand :deep(.brand-logo) {
+.custom-titlebar-brand :deep(.yanxu-brand-mark) {
   cursor: default;
 }
 .custom-sidebar-toggle {
