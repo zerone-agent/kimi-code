@@ -8,7 +8,7 @@ const cards = ['morningBrief', 'announcement', 'industryTracking', 'clientCommun
 </script>
 
 <template>
-  <section class="hosted-inspiration">
+  <section class="hosted-inspiration yanxu-theme">
     <header class="hosted-inspiration-head">
       <h1>{{ t('hostedChat.sections.inspiration') }}</h1>
       <button type="button" @click="emit('back')">
@@ -51,13 +51,13 @@ const cards = ['morningBrief', 'announcement', 'industryTracking', 'clientCommun
 .hosted-inspiration-head button:focus-visible, .hosted-inspiration-card:focus-visible { outline: none; box-shadow: inset var(--p-focus-ring); }
 .hosted-inspiration-scroll { flex: 1; min-height: 0; overflow: auto; }
 .hosted-inspiration-content { width: 100%; padding: var(--space-4) var(--space-5) var(--space-5); }
-.hosted-inspiration-content h2 { font-size: clamp(28px, 2.4vw, 36px); font-weight: var(--weight-semibold); letter-spacing: -.025em; }
+.hosted-inspiration-content h2 { font-size: clamp(26px, 2.4vw, 30px); font-weight: var(--weight-semibold); letter-spacing: -.025em; }
 .hosted-inspiration-intro { margin-top: var(--space-2); color: var(--color-text-muted); font-size: var(--text-base); }
 .hosted-inspiration-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-3); margin-top: var(--space-4); }
-.hosted-inspiration-card { display: flex; flex-direction: column; align-items: flex-start; min-width: 0; min-height: 170px; padding: var(--space-4); border: 1px solid var(--color-line); border-radius: var(--radius-lg); background: var(--color-surface-raised); color: var(--color-text); text-align: left; font: inherit; cursor: pointer; transition: border-color .15s, background .15s; }
-.hosted-inspiration-card:hover { border-color: var(--color-accent); background: var(--color-hover); }
-.hosted-inspiration-category { color: var(--color-text-muted); font-size: var(--text-xs); }
-.hosted-inspiration-card strong { margin-top: var(--space-2); font-size: var(--text-lg); font-weight: var(--weight-semibold); }
+.hosted-inspiration-card { display: flex; flex-direction: column; align-items: flex-start; min-width: 0; min-height: 170px; padding: var(--space-4); border: 1px solid var(--color-line); border-radius: 8px; background: var(--color-surface-raised); color: var(--color-text); text-align: left; font: inherit; cursor: pointer; transition: border-color .15s, background .15s; }
+.hosted-inspiration-card:hover { border-color: var(--color-accent-bd); background: var(--color-surface); }
+.hosted-inspiration-category { color: var(--color-accent); background: var(--color-accent-soft); border-radius: 4px; padding: 3px 7px; font-size: var(--text-xs); }
+.hosted-inspiration-card strong { margin-top: var(--space-2); font-size: 16px; font-weight: var(--weight-semibold); }
 .hosted-inspiration-description { margin-top: var(--space-2); color: var(--color-text-muted); font-size: var(--text-sm); line-height: 1.5; }
 .hosted-inspiration-action { display: inline-flex; align-items: center; gap: var(--space-1); margin-top: auto; padding-top: var(--space-3); color: var(--color-accent); font-size: var(--text-sm); }
 @media (max-width: 720px) { .hosted-inspiration-grid { grid-template-columns: 1fr; } .hosted-inspiration-card { min-height: 170px; } }

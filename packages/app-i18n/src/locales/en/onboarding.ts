@@ -3,14 +3,14 @@ export default {
   back: 'Back',
   skip: 'Skip',
   welcome: {
-    title: 'Welcome to Kimi Code',
-    subtitle: 'The AI coding workbench for professional developers',
+    title: 'Welcome to 华泰研序',
+    subtitle: 'Securities research and productivity assistant',
     languageLabel: 'Language',
     themeLabel: 'Appearance',
   },
   login: {
     title: 'Configure Model',
-    subtitle: 'Choose the model service that powers Kimi Code. You can change it later in Settings',
+    subtitle: 'Choose the model service that powers 华泰研序. You can change it later in Settings',
     kimiTitle: 'Sign in with Kimi',
     kimiHint: 'Ready out of the box with Kimi membership benefits',
     kimiCnTitle: 'Kimi Code',

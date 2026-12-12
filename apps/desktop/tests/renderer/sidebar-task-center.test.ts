@@ -127,7 +127,7 @@ it('offers the task center without a project or conversation and marks the globa
   }
 });
 
-it.each([undefined, false, true])('offers plugins with retired flag %s while retaining the original sidebar identity and actions', async (enabled) => {
+it.each([undefined, false, true])('offers plugins with retired flag %s with the Yanxu identity and existing actions', async (enabled) => {
   const host = document.createElement('div');
   const app = createApp({ render: () => h(Sidebar) }).use(createKimiI18n({ locale: 'en' }));
   document.body.append(host);
@@ -135,7 +135,7 @@ it.each([undefined, false, true])('offers plugins with retired flag %s while ret
   app.mount(host);
   try {
     const actions = host.querySelector('.sidebar-actions')!;
-    expect(host.querySelector('.ch-name')?.textContent).toBe('Kimi Code');
+    expect(host.querySelector('.ch-name')?.textContent).toBe('华泰研序');
     expect(host.querySelector('.securities-brand-name')).toBeNull();
     expect(host.querySelector('.securities-side')).toBeNull();
     expect(actions.textContent).toContain('New Session');

@@ -28,7 +28,7 @@ import { securitiesRoles } from '../securities/catalog';
 import { WorkspaceRecentSessions } from '@moonshot-ai/app-components';
 import { ConversationToc, type ConversationTocItem } from '@moonshot-ai/app-components';
 import TranscriptSearch from './TranscriptSearch.vue';
-import { KimiCodeWordmark, KimiMascotPeek } from '@moonshot-ai/app-components';
+import YanxuBrandMark from '../securities/YanxuBrandMark.vue';
 import { CreateEnvironmentPicker, CreateSourceBranchPicker } from '@moonshot-ai/app-components';
 import { Dialog, Icon, Menu, MenuItem, MenuSearch, menuNavigationIndex, Spinner, Tooltip, UiDocumentKey, useImeComposition } from '@moonshot-ai/app-ui';
 import { filterWorkspaces } from '@moonshot-ai/app-core/lib';
@@ -337,10 +337,6 @@ safeRemove(STORAGE_KEYS.contentAlign);
 
 const chatPaneRef = ref<InstanceType<typeof ChatPane> | null>(null);
 const emptyComposerRef = ref<ComposerHandle | null>(null);
-const mascotRef = ref<InstanceType<typeof KimiMascotPeek> | null>(null);
-watch(client.draftEntryNonce, () => {
-  void nextTick(() => mascotRef.value?.playEntrance());
-});
 const dockedComposerRef = ref<ComposerHandle | null>(null);
 function loadComposerForEdit(
   value: string,
@@ -1057,7 +1053,7 @@ defineExpose({ loadComposerForEdit, prependComposerTaskPrompt, insertSecuritiesP
             <div v-if="!previewChatActive && !securitiesHome" class="empty-spacer" />
             <div v-if="securitiesHome" class="securities-brand"><h1>华泰证券 · 研序</h1><p>让专业有据，让工作有序。</p></div>
             <div v-if="!previewChatActive && !securitiesHome" class="empty-hint">
-              <KimiCodeWordmark v-if="!starting" class="empty-logo" />
+              <h1 v-if="!starting" class="empty-logo"><YanxuBrandMark :size="34" />华泰研序</h1>
               <span v-else class="empty-hint-title is-starting">
                 <Spinner size="sm" />
                 <span>{{ t('conversation.starting') }}</span>
@@ -1068,7 +1064,6 @@ defineExpose({ loadComposerForEdit, prependComposerTaskPrompt, insertSecuritiesP
                 <CreateEnvironmentPicker :workspace-id="activeWorkspaceId" />
                 <CreateSourceBranchPicker :workspace-id="activeWorkspaceId" />
               </template>
-              <KimiMascotPeek v-if="!securitiesHome" ref="mascotRef" class="ws-mascot" />
             </div>
             <HostNotice v-if="!starting && !previewChatActive" class="empty-host-notice" :host-id="activeHostId" />
             <Composer
@@ -1532,9 +1527,7 @@ defineExpose({ loadComposerForEdit, prependComposerTaskPrompt, insertSecuritiesP
     min-width: 0;
     max-width: 100%;
   }
-  .con.mobile .ws-mascot {
-    display: none;
-  }
+
   .con.mobile .empty-host-notice {
     flex: 1 1 100%;
     order: 1;
@@ -1658,7 +1651,11 @@ defineExpose({ loadComposerForEdit, prependComposerTaskPrompt, insertSecuritiesP
   font-weight: 400;
 }
 .empty-logo {
-  width: min(304px, 62vw);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: clamp(26px, 4vw, 30px);
+  font-weight: 600;
 }
 .empty-composer { padding-top: 0; }
 .empty-host-notice {
@@ -1680,13 +1677,7 @@ defineExpose({ loadComposerForEdit, prependComposerTaskPrompt, insertSecuritiesP
   padding: 0 var(--dock-inline-right, 16px) 0 calc(var(--dock-inline-left, 16px) + var(--space-4));
   font-family: var(--font-ui);
 }
-.ws-mascot {
-  flex: none;
-  width: 65px;
-  height: 36px;
-  margin-left: auto;
-  margin-right: var(--space-8);
-}
+
 .ws-anchor {
   position: relative;
   display: flex;

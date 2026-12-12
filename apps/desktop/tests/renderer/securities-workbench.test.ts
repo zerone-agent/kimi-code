@@ -1141,13 +1141,13 @@ describe('证券工作台前端演示', () => {
     navApp.mount(navHost);
     await nextTick();
     const toggles = [...navHost.querySelectorAll<HTMLButtonElement>('.customer-toggle')];
-    expect(toggles.map((button) => button.textContent?.trim().charAt(0))).toEqual(['›', '⌄']);
+    expect(toggles.map((button) => button.getAttribute('aria-expanded'))).toEqual(['false', 'true']);
     openSession(first, firstCustomer);
     await nextTick();
-    expect(toggles.map((button) => button.textContent?.trim().charAt(0))).toEqual(['⌄', '›']);
+    expect(toggles.map((button) => button.getAttribute('aria-expanded'))).toEqual(['true', 'false']);
     openSession(second, secondCustomer);
     await nextTick();
-    expect(toggles.map((button) => button.textContent?.trim().charAt(0))).toEqual(['›', '⌄']);
+    expect(toggles.map((button) => button.getAttribute('aria-expanded'))).toEqual(['false', 'true']);
     navApp.unmount();
   });
 
@@ -1174,7 +1174,7 @@ describe('证券工作台前端演示', () => {
     expect(general.name).toBe('通用会话');
     expect(other.name).toBe('新对话');
     const generalRows = [
-      ...navHost.querySelectorAll<HTMLElement>('.desk > .session-line .session'),
+      ...navHost.querySelectorAll<HTMLElement>('.desk > .desk-sessions > .session-line .session'),
     ];
     expect(generalRows.map((row) => row.textContent?.trim())).toEqual(['通用会话', '新对话']);
     const groups = [...navHost.querySelectorAll<HTMLElement>('.customer')];

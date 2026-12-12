@@ -220,7 +220,7 @@ async function retryCard(workspaceId: string, cardId: string) {
 </script>
 
 <template>
-  <component :is="projectMode ? 'section' : 'main'" v-show="active" class="dashboard-main conversation-layout" :class="{ 'dashboard-panel': projectMode, 'dashboard-macos': isMacosDesktop && !props.mobile && !projectMode }">
+  <component :is="projectMode ? 'section' : 'main'" v-show="active" class="dashboard-main conversation-layout" :class="{ 'dashboard-panel': projectMode, 'yanxu-theme': !projectMode, 'dashboard-macos': isMacosDesktop && !props.mobile && !projectMode }">
     <div v-if="isMacosDesktop && !props.mobile && !projectMode" class="conversation-top-drag macos-desktop" aria-hidden="true" />
     <div v-if="customizable && overview && !showLegacy && customApi" class="dashboard-scroll conversation-scroll">
       <p v-if="customError" class="custom-error" role="alert">{{ customError }}</p>
@@ -261,6 +261,27 @@ async function retryCard(workspaceId: string, cardId: string) {
 .dashboard-panel { --market-board-padding: var(--space-4); --market-board-title-size: 20px; }
 .dashboard-macos { padding-top: var(--panel-head-h, 48px); }
 .dashboard-scroll { overflow: auto; }
+.yanxu-theme :deep(.board-tab.current),
+.yanxu-theme :deep(.board-tabs button.current) { background: var(--color-accent-soft); }
+.yanxu-theme :deep(.board-tab.current button),
+.yanxu-theme :deep(.board-tabs button.current) { color: var(--color-accent); }
+.yanxu-theme :deep(.dashboard-card),
+.yanxu-theme :deep(.board article) { border-radius: 8px; background-color: var(--color-surface); }
+.yanxu-theme :deep(.card-indicator) { background: var(--color-accent); }
+.yanxu-theme :deep(.board-message.error) { color: var(--color-danger); }
+.yanxu-theme :deep(.facts),
+.yanxu-theme :deep(.index-quote),
+.yanxu-theme :deep(.watchlist-row) { font-variant-numeric: tabular-nums; }
+.yanxu-theme :deep(.quote-change.positive),
+.yanxu-theme :deep(.watchlist-row .positive) { color: var(--yanxu-market-up); }
+.yanxu-theme :deep(.quote-change.negative),
+.yanxu-theme :deep(.watchlist-row .negative) { color: var(--yanxu-market-down); }
+.yanxu-theme :deep(.candle-chart .up) { fill: var(--yanxu-market-up); stroke: var(--yanxu-market-up); }
+.yanxu-theme :deep(.candle-chart .down) { fill: var(--yanxu-market-down); stroke: var(--yanxu-market-down); }
+.yanxu-theme :deep(.candle-chart .ma5) { stroke: var(--color-warning); }
+.yanxu-theme :deep(.candle-chart .ma20) { stroke: var(--yanxu-chart-secondary); }
+.yanxu-theme :deep(.candle-chart .legend-ma5) { color: var(--color-warning); }
+.yanxu-theme :deep(.candle-chart .legend-ma20) { color: var(--yanxu-chart-secondary); }
 .detail-fallback { padding: clamp(18px, 4vw, 56px); }
 .custom-error { padding: 12px 24px; color: var(--color-danger, #b42318); }
 .custom-return { margin: 12px 24px 0; padding: 6px 12px; }

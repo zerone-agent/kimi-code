@@ -1,0 +1,38 @@
+.yanxu-theme {
+  --color-bg: light-dark(#fff, #181d29);
+  --color-surface: light-dark(#f5f7fa, #1e2534);
+  --color-surface-raised: light-dark(#fff, #242c3c);
+  --color-surface-sunken: var(--color-surface);
+  --color-text: light-dark(#202938, #e9edf7);
+  --color-text-strong: var(--color-text);
+  --color-text-muted: light-dark(#5f6b7c, #b2bdd1);
+  --color-text-faint: light-dark(#657287, #9daac2);
+  --color-line: light-dark(#e0e5ee, #354158);
+  --color-line-strong: light-dark(#ccd4e1, #4b5974);
+  --color-accent: light-dark(#2b3f94, #acbbff);
+  --color-accent-hover: light-dark(#23347c, #c3ceff);
+  --color-accent-soft: light-dark(#eef1fb, #29365a);
+  --color-accent-bd: light-dark(#cad3f0, #4b5c93);
+  --color-send-bg: var(--color-accent);
+  --color-send-bg-hover: var(--color-accent-hover);
+  --color-send-icon: var(--color-text-on-accent);
+  --color-text-on-accent: light-dark(#fff, #171f38);
+  --color-hover: light-dark(#f0f3f8, #283245);
+  --color-fill-1: var(--color-surface);
+  --color-fill-2: var(--color-hover);
+  --color-success: light-dark(#087e63, #69d6b0);
+  --color-success-soft: light-dark(#eaf6f1, #183931);
+  --color-warning: light-dark(#996215, #f2c16f);
+  --color-warning-soft: light-dark(#fff6e5, #3a3021);
+  --color-danger: light-dark(#b53242, #ff9da7);
+  --color-danger-soft: light-dark(#fceef0, #462933);
+  --yanxu-market-up: light-dark(#c13d49, #ff9ca7);
+  --yanxu-market-down: var(--color-success);
+  --yanxu-chart-secondary: light-dark(#247c8c, #78cddd);
+  --p-focus-ring: 0 0 0 3px color-mix(in srgb, var(--color-accent) 20%, transparent);
+  --p-focus-ring-strong: var(--p-focus-ring), 0 0 0 1px var(--color-accent);
+}
+
+.yanxu-theme :where(button, input, select, textarea):focus-visible {
+  outline-color: var(--color-accent);
+}

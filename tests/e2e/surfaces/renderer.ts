@@ -355,7 +355,7 @@ const CANCEL = 'Cancel';
 
 export type MenuPage = () => Promise<Page>;
 
-export const WELCOME_DIALOG = 'Welcome to Kimi Code';
+export const WELCOME_DIALOG = 'Welcome to 华泰研序';
 const MODEL_UNAVAILABLE_DIALOG = 'Session model unavailable';
 const CHANGE_MODEL = 'Change model';
 const WIZARD_CONTINUE = 'Continue';
