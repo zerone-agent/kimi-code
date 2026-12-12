@@ -8,6 +8,7 @@ import type { SessionRatingHost } from '@moonshot-ai/kimi-code-product/session-r
 import { ulid } from 'ulid';
 
 import { okEnvelope } from '../envelope';
+import { KnowledgeStore } from '../services/knowledge/knowledgeStore';
 import type { MetaFeature } from '../protocol/rest-meta';
 import type { ConversationService } from '../services/conversation/conversationService';
 import type { FeedbackProxyResolver } from '../services/feedback/feedbackService';
@@ -25,6 +26,8 @@ import { registerInteractionsRoutes } from './interactions';
 import { registerDebugRoutes } from '../transport/registerDebugRoutes';
 import { registerWorkspaceTaskRoutes } from './workspaceTasks';
 import { registerMarketCardRoutes } from './marketCards';
+import { registerMeetingServiceRoutes } from './meetingService';
+import { registerKnowledgeStoreRoutes } from './knowledgeStore';
 import { registerMetaRoute } from './meta';
 import { registerMcpRoutes } from './mcp';
 import { registerModelCatalogRoutes } from './modelCatalog';
@@ -238,6 +241,11 @@ export async function registerApiV1Routes(
       );
       registerWorkspaceTaskRoutes(apiV1 as unknown as Parameters<typeof registerWorkspaceTaskRoutes>[0], core);
       registerMarketCardRoutes(apiV1 as unknown as Parameters<typeof registerMarketCardRoutes>[0], core);
+      registerMeetingServiceRoutes(apiV1 as unknown as Parameters<typeof registerMeetingServiceRoutes>[0]);
+      registerKnowledgeStoreRoutes(
+        apiV1 as unknown as Parameters<typeof registerKnowledgeStoreRoutes>[0],
+        new KnowledgeStore(resolve(core.accessor.get(IBootstrapService).homeDir)),
+      );
       registerWorkspacesRoutes(
         apiV1 as unknown as Parameters<typeof registerWorkspacesRoutes>[0],
         core,

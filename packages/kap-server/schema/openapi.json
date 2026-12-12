@@ -3080,6 +3080,49 @@
         ],
         "type": "object"
       },
+      "GetMeetingServiceMeetingsResponseOkMeetingRevision": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "number"
+          }
+        ]
+      },
+      "GetMeetingServiceMeetingsResponseOkMeetingSegments": {
+        "items": {
+          "additionalProperties": false,
+          "properties": {
+            "endSeconds": {
+              "type": "number"
+            },
+            "id": {
+              "type": "string"
+            },
+            "speaker": {
+              "type": "string"
+            },
+            "startSeconds": {
+              "type": "number"
+            },
+            "text": {
+              "type": "string"
+            },
+            "time": {
+              "type": "string"
+            },
+            "timeSource": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "text"
+          ],
+          "type": "object"
+        },
+        "type": "array"
+      },
       "GetMetaResponseOpenInApp": {
         "enum": [
           "finder",
@@ -5973,6 +6016,19 @@
           }
         ]
       },
+      "PostMeetingServiceMeetingsReviewResponse": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/PostShutdownResponse"
+          },
+          {
+            "$ref": "#/components/schemas/ErrorValidationFailed"
+          },
+          {
+            "$ref": "#/components/schemas/ErrorInternalError"
+          }
+        ]
+      },
       "PostProvidersActionResponseOk": {
         "additionalProperties": false,
         "properties": {
@@ -7039,6 +7095,43 @@
             "$ref": "#/components/schemas/ErrorWorktreeStateInvalid"
           }
         ]
+      },
+      "PostShutdownResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "enum": [
+              0
+            ],
+            "type": "number"
+          },
+          "data": {
+            "additionalProperties": false,
+            "properties": {
+              "ok": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "ok"
+            ],
+            "type": "object"
+          },
+          "details": {},
+          "msg": {
+            "type": "string"
+          },
+          "request_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "msg",
+          "data",
+          "request_id"
+        ],
+        "type": "object"
       },
       "PostSsoAgentrunsLoginResponseOk": {
         "additionalProperties": false,
@@ -10551,6 +10644,131 @@
         ]
       }
     },
+    "/api/v1/knowledge-store/{kind}": {
+      "get": {
+        "description": "Read a locally persisted meeting or knowledge dataset from the Kimi home directory",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "kind",
+            "required": true,
+            "schema": {
+              "enum": [
+                "meetings",
+                "library",
+                "references"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "code": {
+                          "enum": [
+                            0
+                          ],
+                          "type": "number"
+                        },
+                        "data": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "data": {
+                              "nullable": true
+                            }
+                          },
+                          "required": [
+                            "data"
+                          ],
+                          "type": "object"
+                        },
+                        "details": {},
+                        "msg": {
+                          "type": "string"
+                        },
+                        "request_id": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "msg",
+                        "data",
+                        "request_id"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorInternalError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Default Response"
+          }
+        },
+        "tags": [
+          "knowledge-store"
+        ]
+      },
+      "put": {
+        "description": "Persist a meeting or knowledge dataset to the Kimi home directory",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "kind",
+            "required": true,
+            "schema": {
+              "enum": [
+                "meetings",
+                "library",
+                "references"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "value": {}
+                },
+                "required": [
+                  "value"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PatchRemoteControlDevicesResponse"
+                }
+              }
+            },
+            "description": "Default Response"
+          }
+        },
+        "tags": [
+          "knowledge-store"
+        ]
+      }
+    },
     "/api/v1/mcp/auth-statuses": {
       "get": {
         "description": "Per-server OAuth state over the registry catalog. Omitted `verify` preserves implicit OAuth detection; `verify=false` is fully offline; `verify=true` verifies every candidate. Probes may refresh or invalidate credentials.",
@@ -11602,6 +11820,874 @@
         },
         "tags": [
           "mcp"
+        ]
+      }
+    },
+    "/api/v1/meeting-service/connect": {
+      "post": {
+        "description": "Connect to the external meeting recorder service with an admin bearer token",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "base_url": {
+                    "format": "uri",
+                    "type": "string"
+                  },
+                  "token": {
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "base_url",
+                  "token"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "code": {
+                          "enum": [
+                            0
+                          ],
+                          "type": "number"
+                        },
+                        "data": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "baseUrl": {
+                              "type": "string"
+                            },
+                            "connected": {
+                              "type": "boolean"
+                            }
+                          },
+                          "required": [
+                            "connected",
+                            "baseUrl"
+                          ],
+                          "type": "object"
+                        },
+                        "details": {},
+                        "msg": {
+                          "type": "string"
+                        },
+                        "request_id": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "msg",
+                        "data",
+                        "request_id"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorValidationFailed"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorInternalError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Default Response"
+          }
+        },
+        "tags": [
+          "meeting-service"
+        ]
+      }
+    },
+    "/api/v1/meeting-service/disconnect": {
+      "post": {
+        "description": "Disconnect from the meeting recorder service and clear the in-memory token",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "code": {
+                          "enum": [
+                            0
+                          ],
+                          "type": "number"
+                        },
+                        "data": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "disconnected": {
+                              "type": "boolean"
+                            }
+                          },
+                          "required": [
+                            "disconnected"
+                          ],
+                          "type": "object"
+                        },
+                        "details": {},
+                        "msg": {
+                          "type": "string"
+                        },
+                        "request_id": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "msg",
+                        "data",
+                        "request_id"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorInternalError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Default Response"
+          }
+        },
+        "tags": [
+          "meeting-service"
+        ]
+      }
+    },
+    "/api/v1/meeting-service/meetings": {
+      "get": {
+        "description": "List meeting collections from the external meeting recorder service with page pagination",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "maximum": 9007199254740991,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "pageSize",
+            "required": false,
+            "schema": {
+              "maximum": 100,
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "code": {
+                          "enum": [
+                            0
+                          ],
+                          "type": "number"
+                        },
+                        "data": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "meetings": {
+                              "items": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "coveredCount": {
+                                    "type": "number"
+                                  },
+                                  "durationSeconds": {
+                                    "type": "number"
+                                  },
+                                  "ended_at": {
+                                    "type": "number"
+                                  },
+                                  "id": {
+                                    "type": "string"
+                                  },
+                                  "memberCount": {
+                                    "type": "number"
+                                  },
+                                  "membershipEpoch": {
+                                    "type": "number"
+                                  },
+                                  "minutes": {
+                                    "type": "string"
+                                  },
+                                  "owner": {
+                                    "type": "string"
+                                  },
+                                  "reason": {
+                                    "type": "string"
+                                  },
+                                  "recorded_at": {
+                                    "type": "number"
+                                  },
+                                  "revision": {
+                                    "$ref": "#/components/schemas/GetMeetingServiceMeetingsResponseOkMeetingRevision"
+                                  },
+                                  "segments": {
+                                    "$ref": "#/components/schemas/GetMeetingServiceMeetingsResponseOkMeetingSegments"
+                                  },
+                                  "state": {
+                                    "type": "string"
+                                  },
+                                  "time_trust": {
+                                    "type": "string"
+                                  },
+                                  "title": {
+                                    "nullable": true,
+                                    "type": "string"
+                                  },
+                                  "transcript": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "id"
+                                ],
+                                "type": "object"
+                              },
+                              "type": "array"
+                            },
+                            "nextCursor": {
+                              "nullable": true,
+                              "type": "string"
+                            },
+                            "page": {
+                              "type": "number"
+                            },
+                            "pageSize": {
+                              "type": "number"
+                            },
+                            "total": {
+                              "type": "number"
+                            },
+                            "totalPages": {
+                              "type": "number"
+                            }
+                          },
+                          "required": [
+                            "meetings"
+                          ],
+                          "type": "object"
+                        },
+                        "details": {},
+                        "msg": {
+                          "type": "string"
+                        },
+                        "request_id": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "msg",
+                        "data",
+                        "request_id"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorValidationFailed"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorInternalError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Default Response"
+          }
+        },
+        "tags": [
+          "meeting-service"
+        ]
+      }
+    },
+    "/api/v1/meeting-service/meetings/{id}": {
+      "delete": {
+        "description": "Delete a remote meeting with its recording, transcript and minutes",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PostMeetingServiceMeetingsReviewResponse"
+                }
+              }
+            },
+            "description": "Default Response"
+          }
+        },
+        "tags": [
+          "meeting-service"
+        ]
+      }
+    },
+    "/api/v1/meeting-service/meetings/{id}/download/{kind}": {
+      "get": {
+        "description": "Download a meeting audio recording or minutes markdown as base64",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "kind",
+            "required": true,
+            "schema": {
+              "enum": [
+                "audio",
+                "minutes"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "code": {
+                          "enum": [
+                            0
+                          ],
+                          "type": "number"
+                        },
+                        "data": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "base64": {
+                              "type": "string"
+                            },
+                            "media_type": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "base64",
+                            "media_type"
+                          ],
+                          "type": "object"
+                        },
+                        "details": {},
+                        "msg": {
+                          "type": "string"
+                        },
+                        "request_id": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "msg",
+                        "data",
+                        "request_id"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorValidationFailed"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorInternalError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Default Response"
+          }
+        },
+        "tags": [
+          "meeting-service"
+        ]
+      }
+    },
+    "/api/v1/meeting-service/meetings/{id}/minutes": {
+      "put": {
+        "description": "Edit the minutes markdown of a meeting with optimistic locking",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "markdown": {
+                    "type": "string"
+                  },
+                  "revision": {
+                    "maximum": 9007199254740991,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "source_hash": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "markdown",
+                  "revision"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "code": {
+                          "enum": [
+                            0
+                          ],
+                          "type": "number"
+                        },
+                        "data": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "ok": {
+                              "type": "boolean"
+                            },
+                            "revision": {
+                              "type": "number"
+                            }
+                          },
+                          "required": [
+                            "ok",
+                            "revision"
+                          ],
+                          "type": "object"
+                        },
+                        "details": {},
+                        "msg": {
+                          "type": "string"
+                        },
+                        "request_id": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "msg",
+                        "data",
+                        "request_id"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorValidationFailed"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorInternalError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Default Response"
+          }
+        },
+        "tags": [
+          "meeting-service"
+        ]
+      }
+    },
+    "/api/v1/meeting-service/meetings/{id}/result": {
+      "get": {
+        "description": "Read the transcript and minutes of one meeting collection",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "code": {
+                          "enum": [
+                            0
+                          ],
+                          "type": "number"
+                        },
+                        "data": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "audioIntegrity": {
+                              "type": "string"
+                            },
+                            "captureStatus": {
+                              "type": "string"
+                            },
+                            "edited": {
+                              "type": "boolean"
+                            },
+                            "id": {
+                              "type": "string"
+                            },
+                            "members": {
+                              "items": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "id": {
+                                    "type": "string"
+                                  }
+                                },
+                                "type": "object"
+                              },
+                              "type": "array"
+                            },
+                            "minutesEdited": {
+                              "type": "boolean"
+                            },
+                            "minutesEditedStale": {
+                              "type": "boolean"
+                            },
+                            "minutesHtml": {
+                              "nullable": true,
+                              "type": "string"
+                            },
+                            "minutesMarkdown": {
+                              "nullable": true,
+                              "type": "string"
+                            },
+                            "minutesRevision": {
+                              "type": "number"
+                            },
+                            "minutesSourceHash": {
+                              "nullable": true,
+                              "type": "string"
+                            },
+                            "processing": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "asrProgress": {
+                                  "nullable": true,
+                                  "type": "number"
+                                },
+                                "attempts": {
+                                  "type": "number"
+                                },
+                                "failedStage": {
+                                  "nullable": true,
+                                  "type": "string"
+                                },
+                                "lastError": {
+                                  "nullable": true,
+                                  "type": "string"
+                                },
+                                "retryAt": {
+                                  "nullable": true,
+                                  "type": "number"
+                                }
+                              },
+                              "type": "object"
+                            },
+                            "reason": {
+                              "type": "string"
+                            },
+                            "recordingId": {
+                              "type": "string"
+                            },
+                            "recordingTime": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "endedAt": {
+                                  "type": "number"
+                                },
+                                "interval": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "end": {
+                                      "type": "number"
+                                    },
+                                    "start": {
+                                      "type": "number"
+                                    }
+                                  },
+                                  "required": [
+                                    "start",
+                                    "end"
+                                  ],
+                                  "type": "object"
+                                },
+                                "recordedAt": {
+                                  "type": "number"
+                                },
+                                "timeTrust": {
+                                  "type": "string"
+                                }
+                              },
+                              "type": "object"
+                            },
+                            "reviewKey": {
+                              "nullable": true,
+                              "type": "string"
+                            },
+                            "reviewed": {
+                              "type": "boolean"
+                            },
+                            "revision": {
+                              "$ref": "#/components/schemas/GetMeetingServiceMeetingsResponseOkMeetingRevision"
+                            },
+                            "state": {
+                              "type": "string"
+                            },
+                            "title": {
+                              "nullable": true,
+                              "type": "string"
+                            },
+                            "transcript": {
+                              "additionalProperties": false,
+                              "nullable": true,
+                              "properties": {
+                                "durationSeconds": {
+                                  "type": "number"
+                                },
+                                "recordedAt": {
+                                  "type": "number"
+                                },
+                                "segments": {
+                                  "$ref": "#/components/schemas/GetMeetingServiceMeetingsResponseOkMeetingSegments"
+                                },
+                                "sha256": {
+                                  "type": "string"
+                                },
+                                "timeTrust": {
+                                  "type": "string"
+                                },
+                                "versionId": {
+                                  "type": "string"
+                                }
+                              },
+                              "type": "object"
+                            },
+                            "transcriptParts": {
+                              "items": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "recordingId": {
+                                    "type": "string"
+                                  },
+                                  "text": {
+                                    "type": "string"
+                                  }
+                                },
+                                "type": "object"
+                              },
+                              "type": "array"
+                            },
+                            "transcriptText": {
+                              "type": "string"
+                            },
+                            "warning": {
+                              "type": "string"
+                            }
+                          },
+                          "type": "object"
+                        },
+                        "details": {},
+                        "msg": {
+                          "type": "string"
+                        },
+                        "request_id": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "msg",
+                        "data",
+                        "request_id"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorValidationFailed"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorInternalError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Default Response"
+          }
+        },
+        "tags": [
+          "meeting-service"
+        ]
+      }
+    },
+    "/api/v1/meeting-service/meetings/{id}/retry": {
+      "post": {
+        "description": "Retry processing a failed meeting",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PostMeetingServiceMeetingsReviewResponse"
+                }
+              }
+            },
+            "description": "Default Response"
+          }
+        },
+        "tags": [
+          "meeting-service"
+        ]
+      }
+    },
+    "/api/v1/meeting-service/meetings/{id}/review": {
+      "post": {
+        "description": "Mark a meeting minutes as reviewed",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "review_key": {
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "review_key"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PostMeetingServiceMeetingsReviewResponse"
+                }
+              }
+            },
+            "description": "Default Response"
+          }
+        },
+        "tags": [
+          "meeting-service"
         ]
       }
     },
@@ -22307,41 +23393,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": false,
-                  "properties": {
-                    "code": {
-                      "enum": [
-                        0
-                      ],
-                      "type": "number"
-                    },
-                    "data": {
-                      "additionalProperties": false,
-                      "properties": {
-                        "ok": {
-                          "type": "boolean"
-                        }
-                      },
-                      "required": [
-                        "ok"
-                      ],
-                      "type": "object"
-                    },
-                    "details": {},
-                    "msg": {
-                      "type": "string"
-                    },
-                    "request_id": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "code",
-                    "msg",
-                    "data",
-                    "request_id"
-                  ],
-                  "type": "object"
+                  "$ref": "#/components/schemas/PostShutdownResponse"
                 }
               }
             },

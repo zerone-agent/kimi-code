@@ -27,6 +27,12 @@ DELETE /api/v1/mcp/servers/{name} response 200<code=0>: shape 1a42e90c
 DELETE /api/v1/mcp/servers/{name} response 200<code=40001>: shape d4845858
 DELETE /api/v1/mcp/servers/{name} response 200<code=40408>: shape 6c14572c
 DELETE /api/v1/mcp/servers/{name}: operation
+DELETE /api/v1/meeting-service/meetings/{id} param path:id: string minLength=1
+DELETE /api/v1/meeting-service/meetings/{id} response 200: oneOf
+DELETE /api/v1/meeting-service/meetings/{id} response 200<code=0>: shape 4a479e82
+DELETE /api/v1/meeting-service/meetings/{id} response 200<code=40001>: shape a642160a
+DELETE /api/v1/meeting-service/meetings/{id} response 200<code=50001>: shape c8fef53e
+DELETE /api/v1/meeting-service/meetings/{id}: operation
 DELETE /api/v1/oauth/login param query:provider: string minLength=1 optional
 DELETE /api/v1/oauth/login response 200.code: enum 0
 DELETE /api/v1/oauth/login response 200.data.cancelled: boolean
@@ -301,6 +307,17 @@ GET /api/v1/hosts:ssh-hosts response 200: object closed
 GET /api/v1/hosts:ssh-hosts: operation
 GET /api/v1/kap.md response 200: string
 GET /api/v1/kap.md: operation
+GET /api/v1/knowledge-store/{kind} param path:kind: enum "library"|"meetings"|"references"
+GET /api/v1/knowledge-store/{kind} response 200: oneOf
+GET /api/v1/knowledge-store/{kind} response 200<code=0>.code: enum 0
+GET /api/v1/knowledge-store/{kind} response 200<code=0>.data.data: any nullable
+GET /api/v1/knowledge-store/{kind} response 200<code=0>.data: object closed
+GET /api/v1/knowledge-store/{kind} response 200<code=0>.details: any optional
+GET /api/v1/knowledge-store/{kind} response 200<code=0>.msg: string
+GET /api/v1/knowledge-store/{kind} response 200<code=0>.request_id: string
+GET /api/v1/knowledge-store/{kind} response 200<code=0>: object closed
+GET /api/v1/knowledge-store/{kind} response 200<code=50001>: shape c8fef53e
+GET /api/v1/knowledge-store/{kind}: operation
 GET /api/v1/mcp/auth-statuses param query:cwd: string minLength=1 optional
 GET /api/v1/mcp/auth-statuses param query:verify: enum "false"|"true" optional
 GET /api/v1/mcp/auth-statuses response 200: oneOf
@@ -332,6 +349,132 @@ GET /api/v1/mcp/servers/{name} response 200<code=40001>: shape d4845858
 GET /api/v1/mcp/servers/{name} response 200<code=40408>: shape 6c14572c
 GET /api/v1/mcp/servers/{name}: operation
 GET /api/v1/mcp/servers: operation
+GET /api/v1/meeting-service/meetings param query:page: integer minimum=1 maximum=9007199254740991 optional
+GET /api/v1/meeting-service/meetings param query:pageSize: integer minimum=1 maximum=100 optional
+GET /api/v1/meeting-service/meetings response 200: oneOf
+GET /api/v1/meeting-service/meetings response 200<code=0>.code: enum 0
+GET /api/v1/meeting-service/meetings response 200<code=0>.data.meetings: array
+GET /api/v1/meeting-service/meetings response 200<code=0>.data.meetings[].coveredCount: number optional
+GET /api/v1/meeting-service/meetings response 200<code=0>.data.meetings[].durationSeconds: number optional
+GET /api/v1/meeting-service/meetings response 200<code=0>.data.meetings[].ended_at: number optional
+GET /api/v1/meeting-service/meetings response 200<code=0>.data.meetings[].id: string
+GET /api/v1/meeting-service/meetings response 200<code=0>.data.meetings[].memberCount: number optional
+GET /api/v1/meeting-service/meetings response 200<code=0>.data.meetings[].membershipEpoch: number optional
+GET /api/v1/meeting-service/meetings response 200<code=0>.data.meetings[].minutes: string optional
+GET /api/v1/meeting-service/meetings response 200<code=0>.data.meetings[].owner: string optional
+GET /api/v1/meeting-service/meetings response 200<code=0>.data.meetings[].reason: string optional
+GET /api/v1/meeting-service/meetings response 200<code=0>.data.meetings[].recorded_at: number optional
+GET /api/v1/meeting-service/meetings response 200<code=0>.data.meetings[].revision: anyOf optional
+GET /api/v1/meeting-service/meetings response 200<code=0>.data.meetings[].revision<#0>: string
+GET /api/v1/meeting-service/meetings response 200<code=0>.data.meetings[].revision<#1>: number
+GET /api/v1/meeting-service/meetings response 200<code=0>.data.meetings[].segments: array optional
+GET /api/v1/meeting-service/meetings response 200<code=0>.data.meetings[].segments[].endSeconds: number optional
+GET /api/v1/meeting-service/meetings response 200<code=0>.data.meetings[].segments[].id: string optional
+GET /api/v1/meeting-service/meetings response 200<code=0>.data.meetings[].segments[].speaker: string optional
+GET /api/v1/meeting-service/meetings response 200<code=0>.data.meetings[].segments[].startSeconds: number optional
+GET /api/v1/meeting-service/meetings response 200<code=0>.data.meetings[].segments[].text: string
+GET /api/v1/meeting-service/meetings response 200<code=0>.data.meetings[].segments[].time: string optional
+GET /api/v1/meeting-service/meetings response 200<code=0>.data.meetings[].segments[].timeSource: string optional
+GET /api/v1/meeting-service/meetings response 200<code=0>.data.meetings[].segments[]: object closed
+GET /api/v1/meeting-service/meetings response 200<code=0>.data.meetings[].state: string optional
+GET /api/v1/meeting-service/meetings response 200<code=0>.data.meetings[].time_trust: string optional
+GET /api/v1/meeting-service/meetings response 200<code=0>.data.meetings[].title: string nullable optional
+GET /api/v1/meeting-service/meetings response 200<code=0>.data.meetings[].transcript: string optional
+GET /api/v1/meeting-service/meetings response 200<code=0>.data.meetings[]: object closed
+GET /api/v1/meeting-service/meetings response 200<code=0>.data.nextCursor: string nullable optional
+GET /api/v1/meeting-service/meetings response 200<code=0>.data.page: number optional
+GET /api/v1/meeting-service/meetings response 200<code=0>.data.pageSize: number optional
+GET /api/v1/meeting-service/meetings response 200<code=0>.data.total: number optional
+GET /api/v1/meeting-service/meetings response 200<code=0>.data.totalPages: number optional
+GET /api/v1/meeting-service/meetings response 200<code=0>.data: object closed
+GET /api/v1/meeting-service/meetings response 200<code=0>.details: any optional
+GET /api/v1/meeting-service/meetings response 200<code=0>.msg: string
+GET /api/v1/meeting-service/meetings response 200<code=0>.request_id: string
+GET /api/v1/meeting-service/meetings response 200<code=0>: object closed
+GET /api/v1/meeting-service/meetings response 200<code=40001>: shape a642160a
+GET /api/v1/meeting-service/meetings response 200<code=50001>: shape c8fef53e
+GET /api/v1/meeting-service/meetings/{id}/download/{kind} param path:id: string minLength=1
+GET /api/v1/meeting-service/meetings/{id}/download/{kind} param path:kind: enum "audio"|"minutes"
+GET /api/v1/meeting-service/meetings/{id}/download/{kind} response 200: oneOf
+GET /api/v1/meeting-service/meetings/{id}/download/{kind} response 200<code=0>.code: enum 0
+GET /api/v1/meeting-service/meetings/{id}/download/{kind} response 200<code=0>.data.base64: string
+GET /api/v1/meeting-service/meetings/{id}/download/{kind} response 200<code=0>.data.media_type: string
+GET /api/v1/meeting-service/meetings/{id}/download/{kind} response 200<code=0>.data: object closed
+GET /api/v1/meeting-service/meetings/{id}/download/{kind} response 200<code=0>.details: any optional
+GET /api/v1/meeting-service/meetings/{id}/download/{kind} response 200<code=0>.msg: string
+GET /api/v1/meeting-service/meetings/{id}/download/{kind} response 200<code=0>.request_id: string
+GET /api/v1/meeting-service/meetings/{id}/download/{kind} response 200<code=0>: object closed
+GET /api/v1/meeting-service/meetings/{id}/download/{kind} response 200<code=40001>: shape a642160a
+GET /api/v1/meeting-service/meetings/{id}/download/{kind} response 200<code=50001>: shape c8fef53e
+GET /api/v1/meeting-service/meetings/{id}/download/{kind}: operation
+GET /api/v1/meeting-service/meetings/{id}/result param path:id: string minLength=1
+GET /api/v1/meeting-service/meetings/{id}/result response 200: oneOf
+GET /api/v1/meeting-service/meetings/{id}/result response 200<code=0>.code: enum 0
+GET /api/v1/meeting-service/meetings/{id}/result response 200<code=0>.data.audioIntegrity: string optional
+GET /api/v1/meeting-service/meetings/{id}/result response 200<code=0>.data.captureStatus: string optional
+GET /api/v1/meeting-service/meetings/{id}/result response 200<code=0>.data.edited: boolean optional
+GET /api/v1/meeting-service/meetings/{id}/result response 200<code=0>.data.id: string optional
+GET /api/v1/meeting-service/meetings/{id}/result response 200<code=0>.data.members: array optional
+GET /api/v1/meeting-service/meetings/{id}/result response 200<code=0>.data.members[].id: string optional
+GET /api/v1/meeting-service/meetings/{id}/result response 200<code=0>.data.members[]: object closed
+GET /api/v1/meeting-service/meetings/{id}/result response 200<code=0>.data.minutesEdited: boolean optional
+GET /api/v1/meeting-service/meetings/{id}/result response 200<code=0>.data.minutesEditedStale: boolean optional
+GET /api/v1/meeting-service/meetings/{id}/result response 200<code=0>.data.minutesHtml: string nullable optional
+GET /api/v1/meeting-service/meetings/{id}/result response 200<code=0>.data.minutesMarkdown: string nullable optional
+GET /api/v1/meeting-service/meetings/{id}/result response 200<code=0>.data.minutesRevision: number optional
+GET /api/v1/meeting-service/meetings/{id}/result response 200<code=0>.data.minutesSourceHash: string nullable optional
+GET /api/v1/meeting-service/meetings/{id}/result response 200<code=0>.data.processing.asrProgress: number nullable optional
+GET /api/v1/meeting-service/meetings/{id}/result response 200<code=0>.data.processing.attempts: number optional
+GET /api/v1/meeting-service/meetings/{id}/result response 200<code=0>.data.processing.failedStage: string nullable optional
+GET /api/v1/meeting-service/meetings/{id}/result response 200<code=0>.data.processing.lastError: string nullable optional
+GET /api/v1/meeting-service/meetings/{id}/result response 200<code=0>.data.processing.retryAt: number nullable optional
+GET /api/v1/meeting-service/meetings/{id}/result response 200<code=0>.data.processing: object closed optional
+GET /api/v1/meeting-service/meetings/{id}/result response 200<code=0>.data.reason: string optional
+GET /api/v1/meeting-service/meetings/{id}/result response 200<code=0>.data.recordingId: string optional
+GET /api/v1/meeting-service/meetings/{id}/result response 200<code=0>.data.recordingTime.endedAt: number optional
+GET /api/v1/meeting-service/meetings/{id}/result response 200<code=0>.data.recordingTime.interval.end: number
+GET /api/v1/meeting-service/meetings/{id}/result response 200<code=0>.data.recordingTime.interval.start: number
+GET /api/v1/meeting-service/meetings/{id}/result response 200<code=0>.data.recordingTime.interval: object closed optional
+GET /api/v1/meeting-service/meetings/{id}/result response 200<code=0>.data.recordingTime.recordedAt: number optional
+GET /api/v1/meeting-service/meetings/{id}/result response 200<code=0>.data.recordingTime.timeTrust: string optional
+GET /api/v1/meeting-service/meetings/{id}/result response 200<code=0>.data.recordingTime: object closed optional
+GET /api/v1/meeting-service/meetings/{id}/result response 200<code=0>.data.reviewKey: string nullable optional
+GET /api/v1/meeting-service/meetings/{id}/result response 200<code=0>.data.reviewed: boolean optional
+GET /api/v1/meeting-service/meetings/{id}/result response 200<code=0>.data.revision: anyOf optional
+GET /api/v1/meeting-service/meetings/{id}/result response 200<code=0>.data.revision<#0>: string
+GET /api/v1/meeting-service/meetings/{id}/result response 200<code=0>.data.revision<#1>: number
+GET /api/v1/meeting-service/meetings/{id}/result response 200<code=0>.data.state: string optional
+GET /api/v1/meeting-service/meetings/{id}/result response 200<code=0>.data.title: string nullable optional
+GET /api/v1/meeting-service/meetings/{id}/result response 200<code=0>.data.transcript.durationSeconds: number optional
+GET /api/v1/meeting-service/meetings/{id}/result response 200<code=0>.data.transcript.recordedAt: number optional
+GET /api/v1/meeting-service/meetings/{id}/result response 200<code=0>.data.transcript.segments: array optional
+GET /api/v1/meeting-service/meetings/{id}/result response 200<code=0>.data.transcript.segments[].endSeconds: number optional
+GET /api/v1/meeting-service/meetings/{id}/result response 200<code=0>.data.transcript.segments[].id: string optional
+GET /api/v1/meeting-service/meetings/{id}/result response 200<code=0>.data.transcript.segments[].speaker: string optional
+GET /api/v1/meeting-service/meetings/{id}/result response 200<code=0>.data.transcript.segments[].startSeconds: number optional
+GET /api/v1/meeting-service/meetings/{id}/result response 200<code=0>.data.transcript.segments[].text: string
+GET /api/v1/meeting-service/meetings/{id}/result response 200<code=0>.data.transcript.segments[].time: string optional
+GET /api/v1/meeting-service/meetings/{id}/result response 200<code=0>.data.transcript.segments[].timeSource: string optional
+GET /api/v1/meeting-service/meetings/{id}/result response 200<code=0>.data.transcript.segments[]: object closed
+GET /api/v1/meeting-service/meetings/{id}/result response 200<code=0>.data.transcript.sha256: string optional
+GET /api/v1/meeting-service/meetings/{id}/result response 200<code=0>.data.transcript.timeTrust: string optional
+GET /api/v1/meeting-service/meetings/{id}/result response 200<code=0>.data.transcript.versionId: string optional
+GET /api/v1/meeting-service/meetings/{id}/result response 200<code=0>.data.transcript: object nullable closed optional
+GET /api/v1/meeting-service/meetings/{id}/result response 200<code=0>.data.transcriptParts: array optional
+GET /api/v1/meeting-service/meetings/{id}/result response 200<code=0>.data.transcriptParts[].recordingId: string optional
+GET /api/v1/meeting-service/meetings/{id}/result response 200<code=0>.data.transcriptParts[].text: string optional
+GET /api/v1/meeting-service/meetings/{id}/result response 200<code=0>.data.transcriptParts[]: object closed
+GET /api/v1/meeting-service/meetings/{id}/result response 200<code=0>.data.transcriptText: string optional
+GET /api/v1/meeting-service/meetings/{id}/result response 200<code=0>.data.warning: string optional
+GET /api/v1/meeting-service/meetings/{id}/result response 200<code=0>.data: object closed
+GET /api/v1/meeting-service/meetings/{id}/result response 200<code=0>.details: any optional
+GET /api/v1/meeting-service/meetings/{id}/result response 200<code=0>.msg: string
+GET /api/v1/meeting-service/meetings/{id}/result response 200<code=0>.request_id: string
+GET /api/v1/meeting-service/meetings/{id}/result response 200<code=0>: object closed
+GET /api/v1/meeting-service/meetings/{id}/result response 200<code=40001>: shape a642160a
+GET /api/v1/meeting-service/meetings/{id}/result response 200<code=50001>: shape c8fef53e
+GET /api/v1/meeting-service/meetings/{id}/result: operation
+GET /api/v1/meeting-service/meetings: operation
 GET /api/v1/meta response 200.code: enum 0
 GET /api/v1/meta response 200.data.capabilities.agent_close: enum true
 GET /api/v1/meta response 200.data.capabilities.feedback: enum true optional
@@ -2543,6 +2686,45 @@ POST /api/v1/mcp/servers:test response 200<code=0>: object closed
 POST /api/v1/mcp/servers:test response 200<code=40001>: shape d4845858
 POST /api/v1/mcp/servers:test response 200<code=40408>: shape 6c14572c
 POST /api/v1/mcp/servers:test: operation
+POST /api/v1/meeting-service/connect request.base_url: string format uri
+POST /api/v1/meeting-service/connect request.token: string minLength=1
+POST /api/v1/meeting-service/connect request: object
+POST /api/v1/meeting-service/connect response 200: oneOf
+POST /api/v1/meeting-service/connect response 200<code=0>.code: enum 0
+POST /api/v1/meeting-service/connect response 200<code=0>.data.baseUrl: string
+POST /api/v1/meeting-service/connect response 200<code=0>.data.connected: boolean
+POST /api/v1/meeting-service/connect response 200<code=0>.data: object closed
+POST /api/v1/meeting-service/connect response 200<code=0>.details: any optional
+POST /api/v1/meeting-service/connect response 200<code=0>.msg: string
+POST /api/v1/meeting-service/connect response 200<code=0>.request_id: string
+POST /api/v1/meeting-service/connect response 200<code=0>: object closed
+POST /api/v1/meeting-service/connect response 200<code=40001>: shape a642160a
+POST /api/v1/meeting-service/connect response 200<code=50001>: shape c8fef53e
+POST /api/v1/meeting-service/connect: operation
+POST /api/v1/meeting-service/disconnect response 200: oneOf
+POST /api/v1/meeting-service/disconnect response 200<code=0>.code: enum 0
+POST /api/v1/meeting-service/disconnect response 200<code=0>.data.disconnected: boolean
+POST /api/v1/meeting-service/disconnect response 200<code=0>.data: object closed
+POST /api/v1/meeting-service/disconnect response 200<code=0>.details: any optional
+POST /api/v1/meeting-service/disconnect response 200<code=0>.msg: string
+POST /api/v1/meeting-service/disconnect response 200<code=0>.request_id: string
+POST /api/v1/meeting-service/disconnect response 200<code=0>: object closed
+POST /api/v1/meeting-service/disconnect response 200<code=50001>: shape c8fef53e
+POST /api/v1/meeting-service/disconnect: operation
+POST /api/v1/meeting-service/meetings/{id}/retry param path:id: string minLength=1
+POST /api/v1/meeting-service/meetings/{id}/retry response 200: oneOf
+POST /api/v1/meeting-service/meetings/{id}/retry response 200<code=0>: shape 4a479e82
+POST /api/v1/meeting-service/meetings/{id}/retry response 200<code=40001>: shape a642160a
+POST /api/v1/meeting-service/meetings/{id}/retry response 200<code=50001>: shape c8fef53e
+POST /api/v1/meeting-service/meetings/{id}/retry: operation
+POST /api/v1/meeting-service/meetings/{id}/review param path:id: string minLength=1
+POST /api/v1/meeting-service/meetings/{id}/review request.review_key: string minLength=1
+POST /api/v1/meeting-service/meetings/{id}/review request: object
+POST /api/v1/meeting-service/meetings/{id}/review response 200: oneOf
+POST /api/v1/meeting-service/meetings/{id}/review response 200<code=0>: shape 4a479e82
+POST /api/v1/meeting-service/meetings/{id}/review response 200<code=40001>: shape a642160a
+POST /api/v1/meeting-service/meetings/{id}/review response 200<code=50001>: shape c8fef53e
+POST /api/v1/meeting-service/meetings/{id}/review: operation
 POST /api/v1/models/{tail} param path:tail: string minLength=1
 POST /api/v1/models/{tail} response 200: oneOf
 POST /api/v1/models/{tail} response 200<code=0>.code: enum 0
@@ -4060,13 +4242,7 @@ POST /api/v1/sessions:restore response 200<code=0>: shape bcfbd557
 POST /api/v1/sessions:restore response 200<code=40001>: shape d4845858
 POST /api/v1/sessions:restore: operation
 POST /api/v1/shutdown param query:if_idle: enum "false"|"true" optional
-POST /api/v1/shutdown response 200.code: enum 0
-POST /api/v1/shutdown response 200.data.ok: boolean
-POST /api/v1/shutdown response 200.data: object closed
-POST /api/v1/shutdown response 200.details: any optional
-POST /api/v1/shutdown response 200.msg: string
-POST /api/v1/shutdown response 200.request_id: string
-POST /api/v1/shutdown response 200: object closed
+POST /api/v1/shutdown response 200: shape 4a479e82
 POST /api/v1/shutdown: operation
 POST /api/v1/skills:set-enabled request.enabled: boolean
 POST /api/v1/skills:set-enabled request.path: string minLength=1
@@ -4531,6 +4707,14 @@ PUT /api/v1/hosts/{id}/proxy/{*} response 200: any
 PUT /api/v1/hosts/{id}/proxy/{*}: operation
 PUT /api/v1/hosts/{id}/proxy: operation
 PUT /api/v1/hosts/{id}: operation
+PUT /api/v1/knowledge-store/{kind} param path:kind: enum "library"|"meetings"|"references"
+PUT /api/v1/knowledge-store/{kind} request.value: any
+PUT /api/v1/knowledge-store/{kind} request: object
+PUT /api/v1/knowledge-store/{kind} response 200: oneOf
+PUT /api/v1/knowledge-store/{kind} response 200<code=0>: shape 9526339b
+PUT /api/v1/knowledge-store/{kind} response 200<code=40001>: shape a642160a
+PUT /api/v1/knowledge-store/{kind} response 200<code=50001>: shape c8fef53e
+PUT /api/v1/knowledge-store/{kind}: operation
 PUT /api/v1/mcp/servers/{name} param path:name: string minLength=1
 PUT /api/v1/mcp/servers/{name} param query:cwd: string minLength=1 optional
 PUT /api/v1/mcp/servers/{name} request: oneOf
@@ -4587,6 +4771,25 @@ PUT /api/v1/mcp/servers/{name} response 200<code=0>: shape 1a42e90c
 PUT /api/v1/mcp/servers/{name} response 200<code=40001>: shape d4845858
 PUT /api/v1/mcp/servers/{name} response 200<code=40408>: shape 6c14572c
 PUT /api/v1/mcp/servers/{name}: operation
+PUT /api/v1/meeting-service/meetings/{id}/minutes param path:id: string minLength=1
+PUT /api/v1/meeting-service/meetings/{id}/minutes request.markdown: string
+PUT /api/v1/meeting-service/meetings/{id}/minutes request.revision: integer minimum=0 maximum=9007199254740991
+PUT /api/v1/meeting-service/meetings/{id}/minutes request.source_hash: anyOf optional
+PUT /api/v1/meeting-service/meetings/{id}/minutes request.source_hash<#0>: string
+PUT /api/v1/meeting-service/meetings/{id}/minutes request.source_hash<#1>: null
+PUT /api/v1/meeting-service/meetings/{id}/minutes request: object
+PUT /api/v1/meeting-service/meetings/{id}/minutes response 200: oneOf
+PUT /api/v1/meeting-service/meetings/{id}/minutes response 200<code=0>.code: enum 0
+PUT /api/v1/meeting-service/meetings/{id}/minutes response 200<code=0>.data.ok: boolean
+PUT /api/v1/meeting-service/meetings/{id}/minutes response 200<code=0>.data.revision: number
+PUT /api/v1/meeting-service/meetings/{id}/minutes response 200<code=0>.data: object closed
+PUT /api/v1/meeting-service/meetings/{id}/minutes response 200<code=0>.details: any optional
+PUT /api/v1/meeting-service/meetings/{id}/minutes response 200<code=0>.msg: string
+PUT /api/v1/meeting-service/meetings/{id}/minutes response 200<code=0>.request_id: string
+PUT /api/v1/meeting-service/meetings/{id}/minutes response 200<code=0>: object closed
+PUT /api/v1/meeting-service/meetings/{id}/minutes response 200<code=40001>: shape a642160a
+PUT /api/v1/meeting-service/meetings/{id}/minutes response 200<code=50001>: shape c8fef53e
+PUT /api/v1/meeting-service/meetings/{id}/minutes: operation
 PUT /api/v1/providers/{provider_id} param path:provider_id: string minLength=1
 PUT /api/v1/providers/{provider_id} request.api_key: string optional
 PUT /api/v1/providers/{provider_id} request.api_key_env: string optional
@@ -5766,6 +5969,12 @@ shape 4569305c.data: object closed
 shape 4569305c.details: any optional
 shape 4569305c.msg: string
 shape 4569305c.request_id: string
+shape 4a479e82.code: enum 0
+shape 4a479e82.data.ok: boolean
+shape 4a479e82.data: object closed
+shape 4a479e82.details: any optional
+shape 4a479e82.msg: string
+shape 4a479e82.request_id: string
 shape 4c612eee.include_local_changes: boolean optional
 shape 4c612eee.source_branch: string minLength=1
 shape 4c612eee.use_remote: boolean optional

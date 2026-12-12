@@ -22,6 +22,8 @@ import { OpenMarketCardKey, OpenScheduledTaskKey } from '@moonshot-ai/app-client
 import WorkspaceTaskCenterView from './components/WorkspaceTaskCenterView.vue';
 import WorkspaceTaskProject from './components/WorkspaceTaskProject.vue';
 import WorkspaceDashboardView from './components/WorkspaceDashboardView.vue';
+import MeetingView from './components/MeetingView.vue';
+import LibraryView from './components/LibraryView.vue';
 import SecuritiesCapabilities from './components/securities/SecuritiesCapabilities.vue';
 import { useSecurities } from './components/securities/useSecurities';
 import type { SecuritiesSkill } from './components/securities/catalog';
@@ -60,7 +62,7 @@ import OnboardingWizard from './components/onboarding/OnboardingWizard.vue';
 import { GlobalLoading } from '@moonshot-ai/app-components';
 import type { TaskSessionSource } from '@moonshot-ai/app-core/api';
 import { getDeviceApi, useKimiWebClient, promptAttachmentToTurnAttachment, turnFileContentFetcher } from '@moonshot-ai/app-client/client';
-import { sessionViewsStore, workspacesStore, modelsStore, notificationsStore, authStore, agentRunsSsoStore, sessionsStore, warningsStore, filesStore, permissionsStore, enableSessionRating, modelSwitchConfirmStore, effortSwitchStore, hostsStore, uiPreferencesStore } from '@moonshot-ai/app-client/stores';
+import { sessionViewsStore, workspacesStore, modelsStore, notificationsStore, authStore, agentRunsSsoStore, sessionsStore, warningsStore, filesStore, permissionsStore, enableSessionRating, modelSwitchConfirmStore, effortSwitchStore, hostsStore, uiPreferencesStore, libraryStore, meetingsStore } from '@moonshot-ai/app-client/stores';
 import { FetchTurnFileContentKey, InsertPathMentionKey, ModelDisplayKey, OpenWithDefaultAppKey, ResolveSwarmMembersKey, RevealInFolderKey, SelectionContextMenuKey, SessionRatingKey, SubagentEffortKey } from '@moonshot-ai/app-client/contracts';
 import { OpenFileLinkKey, OpenHtmlFileInPanelKey, OpenLocalHtmlFileKey, OpenMarkdownImageKey, OpenSessionLinkKey, OpenSidebarBrowserUrlKey, ResolveImageKey } from '@moonshot-ai/app-core/contracts';
 import { getKimiWebApi } from './api';
@@ -255,7 +257,8 @@ async function openTaskConversation(source: TaskSessionSource, anchor?: { turnNu
     client.notify({ severity: 'warning', title: t('workspace.taskCenter.notFound') });
   }
 }
-const showChatPanels = computed(() => !workbenchState.active && !['dashboard', 'taskCenter', 'capabilities'].includes(client.mainView.value));
+const nonChatViews = new Set(['dashboard', 'taskCenter', 'capabilities', 'meetings', 'library']);
+const showChatPanels = computed(() => !workbenchState.active && !nonChatViews.has(client.mainView.value));
 const showNativeWorkbench = computed(() => workbenchState.active && !workbenchState.selecting && Boolean(activeSecuritiesSession()));
 const securitiesDraftScope = computed(() => {
   const session = activeSecuritiesSession();
@@ -2710,6 +2713,44 @@ function openSettingsFromButton(): void {
   if (!showSettings.value) runShortcutAction('openSettings', 'button');
 }
 
+function notifyKnowledge(message: string): void {
+  warningsStore().pushWarning(message);
+}
+
+function wireKnowledgeStores(): void {
+  const library = libraryStore();
+  const meetings = meetingsStore();
+  library.setToast(notifyKnowledge);
+  meetings.setToast(notifyKnowledge);
+  meetings.setLibraryBridge({ create: (spec) => library.create(spec), select: (id) => library.select(id) });
+  library.setContainers([]);
+  void library.hydrate();
+  void meetings.hydrate();
+}
+
+function openMeetingsView(): void {
+  wireKnowledgeStores();
+  meetingsStore().pause();
+  client.openMeetings();
+}
+
+function openLibraryView(): void {
+  wireKnowledgeStores();
+  client.openLibrary();
+}
+
+function openKnowledgeAsset(assetId?: string): void {
+  wireKnowledgeStores();
+  if (assetId) libraryStore().select(assetId);
+  client.openLibrary();
+}
+
+function startMeetingConversation(): void {
+  wireKnowledgeStores();
+  handleCreateSession();
+  notifyKnowledge(t('meeting.discussReady'));
+}
+
 function setColorSchemeFromSettings(
   scheme: ColorScheme,
   sourcePanel: 'settings' | 'mobile_settings' = 'settings',
@@ -2849,6 +2890,8 @@ const conversationPaneBindings = computed(() => ({
         @create="workbenchState.active = false; runShortcutAction('newSession', 'button')"
         @open-task-center="workbenchState.active = false; client.openTaskCenter()"
         @open-dashboard="workbenchState.active = false; client.openDashboard()"
+        @open-meetings="workbenchState.active = false; openMeetingsView()"
+        @open-library="workbenchState.active = false; openLibraryView()"
         @create-in-workspace="workbenchState.active = false; handleCreateSessionInWorkspace($event)"
         @add-workspace="requestWorkspaceDialog()"
         @edit-workspace="openWorkspaceEditor($event)"
@@ -2915,6 +2958,17 @@ const conversationPaneBindings = computed(() => ({
       :batch-running="sessionAdminBatchRunning"
       @archive-sessions="(ids) => void runSessionAdminBatch('archive', ids)"
       @restore-sessions="(ids) => void runSessionAdminBatch('restore', ids)"
+    />
+    <MeetingView
+      v-if="!workbenchState.active && mainView === 'meetings'"
+      :mobile="isMobile"
+      @navigate-workspace="openKnowledgeAsset"
+      @start-conversation="startMeetingConversation"
+    />
+    <LibraryView
+      v-if="!workbenchState.active && mainView === 'library'"
+      :mobile="isMobile"
+      @navigate-workspace="openKnowledgeAsset"
     />
 
     <PanelTabs

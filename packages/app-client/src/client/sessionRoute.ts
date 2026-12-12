@@ -331,6 +331,16 @@ export function createSessionRoute(rawState: ExtendedState, deps: SessionRouteDe
     writeUrl(SESSION_ADMIN_PATH, 'push');
   }
 
+  function openMeetings(): void {
+    rawState.dashboardTarget = null;
+    rawState.mainView = 'meetings';
+  }
+
+  function openLibrary(): void {
+    rawState.dashboardTarget = null;
+    rawState.mainView = 'library';
+  }
+
   function openCapabilities(): void {
     if (rawState.experimentalFlags['securities_workspace'] !== true) return;
     rawState.mainView = 'capabilities';
@@ -365,6 +375,8 @@ export function createSessionRoute(rawState: ExtendedState, deps: SessionRouteDe
     watchDraftEntry,
     openSessionAdmin,
     closeSessionAdmin,
+    openMeetings,
+    openLibrary,
     bindSessionRoute,
     sessionRouter,
   };
