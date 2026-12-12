@@ -26,6 +26,9 @@ import SecuritiesCapabilities from './components/securities/SecuritiesCapabiliti
 import { useSecurities } from './components/securities/useSecurities';
 import type { SecuritiesSkill } from './components/securities/catalog';
 import Sidebar from './components/Sidebar.vue';
+import SecuritiesWorkbench from './securities/Workbench.vue';
+import { activeSession as activeSecuritiesSession, bindKimiSession, securities as workbenchState, type Material as SecuritiesMaterial, type Session as SecuritiesSession } from './securities/state';
+import { activateRealSession, formatMaterialQuote, workbenchDraftScope } from './securities/real-session';
 import { ResizeHandle } from '@moonshot-ai/app-components';
 import ConversationPane from './components/chat/ConversationPane.vue';
 import PanelTabs from './components/panel/PanelTabs.vue';
@@ -252,7 +255,38 @@ async function openTaskConversation(source: TaskSessionSource, anchor?: { turnNu
     client.notify({ severity: 'warning', title: t('workspace.taskCenter.notFound') });
   }
 }
-const showChatPanels = computed(() => !['dashboard', 'taskCenter', 'capabilities'].includes(client.mainView.value));
+const showChatPanels = computed(() => !workbenchState.active && !['dashboard', 'taskCenter', 'capabilities'].includes(client.mainView.value));
+const showNativeWorkbench = computed(() => workbenchState.active && !workbenchState.selecting && Boolean(activeSecuritiesSession()));
+const securitiesDraftScope = computed(() => {
+  const session = activeSecuritiesSession();
+  return session ? workbenchDraftScope(session) : undefined;
+});
+const workbenchChatReady = ref(false);
+let workbenchActivation = 0;
+let pendingWorkbenchSession: SecuritiesSession | undefined;
+watch(
+  () => [showNativeWorkbench.value, workbenchState.deskId, workbenchState.sessionId] as const,
+  async ([visible, deskId, sessionId]) => {
+    const activation = ++workbenchActivation;
+    workbenchChatReady.value = false;
+    const session = activeSecuritiesSession();
+    if (!visible || !session) return;
+    const current = () => activation === workbenchActivation && showNativeWorkbench.value && workbenchState.deskId === deskId && workbenchState.sessionId === sessionId;
+    try {
+      const ready = await activateRealSession(session, {
+        select: async (id) => { await client.selectSession(id, { source: 'sidebar' }); },
+        openDraft: () => workspaces.openNewSessionDraft(),
+        activeId: () => client.activeSessionId.value,
+        current,
+      });
+      if (current()) workbenchChatReady.value = ready;
+    } catch {
+      if (current()) client.notify({ severity: 'warning', title: '工作台会话打开失败，请重新选择会话。' });
+    }
+  },
+  { immediate: true },
+);
+
 provide(OpenMarketCardKey, (workspaceId, cardId) => {
   if (!workspaces.visibleWorkspaceIds.has(workspaceId) || client.activeWorkspaceId.value !== workspaceId) {
     client.notify({ severity: 'warning', title: t('workspace.market.unavailable') });
@@ -2470,7 +2504,12 @@ async function handleSubmit(payload: SubmitPayload): Promise<void> {
 }
 
 async function handleSubmitDispatch(payload: SubmitPayload, owner: number): Promise<void> {
+  const originWorkbenchSession = showNativeWorkbench.value ? activeSecuritiesSession() : undefined;
   const gateSid = client.activeSessionId.value;
+  if (originWorkbenchSession && (!workbenchChatReady.value || (originWorkbenchSession.kimiSessionId ?? null) !== (gateSid || null))) {
+    client.notify({ severity: 'warning', title: '工作台会话尚未就绪，请重新选择会话。' });
+    return;
+  }
   const gateWsId = client.activeWorkspaceId.value;
   if (!(await passAuthGate(payload.text, payload.attachments, payload.restoreText, payload.restoreEntries, payload.snapshot))) return;
   if (client.activeSessionId.value !== gateSid || client.activeWorkspaceId.value !== gateWsId) {
@@ -2492,12 +2531,16 @@ async function handleSubmitDispatch(payload: SubmitPayload, owner: number): Prom
     releasePromptDispatch(owner);
     conversationPaneRef.value?.clearComposerAfterDispatch(payload.snapshot);
     const started = await client.startSessionAndSendPrompt(wsId, prompt);
+    if (originWorkbenchSession && started.sessionId && !bindKimiSession(originWorkbenchSession, started.sessionId)) {
+      client.notify({ severity: 'warning', title: '工作台会话关联失败，请从普通会话查看结果。' });
+    }
     if (started.promptRejected || (started.sessionId === null && started.concurrent !== true)) {
       restoreDraftAfterFailedSend(generation, started.sessionId ?? undefined, payload.text, payload.attachments, payload.restoreText, payload.restoreEntries, payload.snapshot);
     }
     return;
   }
   if (!client.activeSessionId.value && !wsId) {
+    pendingWorkbenchSession = originWorkbenchSession;
     pendingWorkspaceSubmit.value = {
       prompt,
       restoreText: payload.restoreText,
@@ -2513,6 +2556,7 @@ async function handleSubmitDispatch(payload: SubmitPayload, owner: number): Prom
     if (pick) {
       requestWorkspaceDialog();
     } else {
+      pendingWorkbenchSession = undefined;
       dropPendingWorkspaceSubmit();
     }
     return;
@@ -2571,6 +2615,7 @@ async function pickMoreWorkspaceDirs(): Promise<string[]> {
 }
 
 function closeWorkspaceDialog(): void {
+  pendingWorkbenchSession = undefined;
   const dialog = workspaceDialog.value;
   workspaceDialog.value = null;
   if (dialog?.mode === 'create') {
@@ -2588,7 +2633,12 @@ async function onWorkspaceDialogSubmit(payload: { name: string; dirs: string[]; 
     if (dialog.mode === 'create') {
       const created = await createWorkspace({ paths: payload.dirs, name: payload.name, hostId: payload.hostId });
       if (created === undefined) return;
+      const originWorkbenchSession = pendingWorkbenchSession;
+      pendingWorkbenchSession = undefined;
       await completeWorkspaceCreation();
+      if (originWorkbenchSession && showNativeWorkbench.value && activeSecuritiesSession()?.id === originWorkbenchSession.id && client.activeSessionId.value) {
+        if (!bindKimiSession(originWorkbenchSession, client.activeSessionId.value)) client.notify({ severity: 'warning', title: '工作台会话关联失败，请从普通会话查看结果。' });
+      }
       const pending = pendingSecuritiesTask;
       pendingSecuritiesTask = undefined;
       if (pending) await openSecuritiesTask(pending.skill, pending.text, pending.title);
@@ -2676,6 +2726,18 @@ function setFontScaleFromSettings(
   track('settings_changed', { key: 'font-size', value: scale, source_panel: sourcePanel });
 }
 
+function handleWorkbenchTaskPrompt(prompt: string): void {
+  if (!workbenchChatReady.value || conversationPaneRef.value?.prependComposerTaskPrompt(prompt) !== true) {
+    client.notify({ severity: 'warning', title: '聊天输入框尚未就绪，请稍后重试。' });
+  }
+}
+function handleWorkbenchMaterial(material: SecuritiesMaterial): void {
+  const quote = formatMaterialQuote(material);
+  if (!workbenchChatReady.value || !material.content || conversationPaneRef.value?.insertComposerQuote(quote.text, quote.comment, quote.source) !== true) {
+    client.notify({ severity: 'warning', title: '无法带入资料，请检查内容并重试。' });
+  }
+}
+
 function handleCreateSession(): void {
   if (workspaces.openNewSessionDraft()) focusComposerAfterDraft();
 }
@@ -2705,6 +2767,47 @@ function openPr(url: string): void {
   if (!url) return;
   window.open(url, '_blank', 'noopener');
 }
+
+const conversationPaneBindings = computed(() => ({
+  mobile: isMobile.value,
+  rightPanelOpen: panel.panelVisible.value,
+  conversationWidth: panel.conversationWidth.value,
+  layoutMoving: layoutMotion.layoutMoving.value,
+  mainView: mainView.value,
+  sessionId: activeSessionId.value,
+  supportsReplyFeedback: supportsReplyFeedback.value,
+  status: status.value,
+  planMode: planMode.value,
+  pendingQuestionActions,
+  pendingApprovalActions,
+  queued: queued.value,
+  working: working.value,
+  loadingMoreError: loadMoreMessagesError.value,
+  panelTabs: panel.panelTabs.value,
+  availableTabs: sessionInfoAvailableTabs.value,
+  onSelectWorkspace: handleDraftWorkspaceSelect,
+  onAddWorkspace: () => requestWorkspaceDialog(),
+  onOpenWorkspaceFiles: () => panel.openFilesPanel(),
+  onOpenWorkspaceFile: (path) => openFileTarget({ path }),
+  onOpenPr: openPr,
+  onOpenDiff: panel.openDiffDetail,
+  onActivateTab: panel.activateTab,
+  onOpenTab: openSessionInfoTab,
+  onShowTabs: panel.showPanel,
+  onSubmit: handleSubmit,
+  onSteer: handleSteer,
+  onLogin: () => openLogin(),
+  onCommand: handleCommand,
+  onInterrupt: handleInterrupt,
+  onContinue: handleContinue,
+  onSteerQueued: handleSteerQueued,
+  onTogglePin: togglePinFromHeader,
+  onConfigureModel: () => openProviderSettings(),
+  onOpenMedia,
+  onEditMessage: handleEditMessage,
+  onQuoteAction: handleQuoteAction,
+  onScreenshot: handleScreenshot,
+} satisfies InstanceType<typeof ConversationPane>['$props']));
 </script>
 
 <template>
@@ -2742,11 +2845,11 @@ function openPr(url: string): void {
         :dragging="sidebarDragging"
         :moving="layoutMotion.layoutMoving.value"
         :col-width="sideWidth"
-        @select="handleSelectSession($event)"
-        @create="runShortcutAction('newSession', 'button')"
-        @open-task-center="client.openTaskCenter()"
-        @open-dashboard="client.openDashboard"
-        @create-in-workspace="handleCreateSessionInWorkspace($event)"
+        @select="workbenchState.active = false; handleSelectSession($event)"
+        @create="workbenchState.active = false; runShortcutAction('newSession', 'button')"
+        @open-task-center="workbenchState.active = false; client.openTaskCenter()"
+        @open-dashboard="workbenchState.active = false; client.openDashboard()"
+        @create-in-workspace="workbenchState.active = false; handleCreateSessionInWorkspace($event)"
         @add-workspace="requestWorkspaceDialog()"
         @edit-workspace="openWorkspaceEditor($event)"
         @add-workspace-paths="void handleDropWorkspacePaths($event)"
@@ -2781,56 +2884,34 @@ function openPr(url: string): void {
       @open-settings="runShortcutAction('openSettings', 'button')"
     />
 
+    <SecuritiesWorkbench v-if="workbenchState.active" @task-prompt="handleWorkbenchTaskPrompt" @select-material="handleWorkbenchMaterial">
+      <template #conversation>
+        <div v-if="workbenchChatReady" id="securities-native-chat" class="securities-native-chat" />
+        <div v-else>正在打开真实会话…</div>
+      </template>
+    </SecuritiesWorkbench>
+
+    <Teleport v-if="showNativeWorkbench && workbenchChatReady" defer to="#securities-native-chat">
     <ConversationPane
+      :draft-scope-key="securitiesDraftScope"
       ref="conversationPaneRef"
       v-show="mainView === 'chat'"
-      :mobile="isMobile"
-      :right-panel-open="panel.panelVisible.value"
-      :conversation-width="panel.conversationWidth.value"
-      :layout-moving="layoutMotion.layoutMoving.value"
-      :main-view="mainView"
-      :session-id="activeSessionId"
-      :supports-reply-feedback="supportsReplyFeedback"
-      :status="status"
-      :plan-mode="planMode"
-      :pending-question-actions="pendingQuestionActions"
-      :pending-approval-actions="pendingApprovalActions"
-      :queued="queued"
-      :working="working"
-      :loading-more-error="loadMoreMessagesError"
-      :panel-tabs="panel.panelTabs.value"
-      :available-tabs="sessionInfoAvailableTabs"
-      @select-workspace="handleDraftWorkspaceSelect($event)"
-      @add-workspace="requestWorkspaceDialog()"
-      @open-workspace-files="panel.openFilesPanel()"
-      @open-workspace-file="openFileTarget({ path: $event })"
-      @open-pr="openPr"
-      @open-diff="panel.openDiffDetail"
-      @activate-tab="panel.activateTab"
-      @open-tab="openSessionInfoTab"
-      @show-tabs="panel.showPanel"
-      @submit="handleSubmit($event)"
-      @steer="handleSteer($event)"
-      @login="openLogin()"
-      @command="handleCommand"
-      @interrupt="handleInterrupt"
-      @continue="handleContinue"
-      @steer-queued="handleSteerQueued"
-      @toggle-pin="togglePinFromHeader"
-      @configure-model="openProviderSettings()"
-      @open-media="onOpenMedia"
-      @edit-message="handleEditMessage"
-      @quote-action="handleQuoteAction"
-      @screenshot="handleScreenshot"
+      v-bind="conversationPaneBindings"
+    />
+    </Teleport>
+    <ConversationPane v-else
+      ref="conversationPaneRef"
+      v-show="!workbenchState.active && mainView === 'chat'"
+      v-bind="conversationPaneBindings"
     />
 
     <!-- Session admin page (/admin/sessions): a full-pane main view switched
          with ConversationPane via v-show so the chat keeps its state. -->
-    <WorkspaceTaskCenterView v-if="mainView === 'taskCenter'" :mobile="isMobile" @conversation="openTaskConversation" @add-workspace="requestWorkspaceDialog()" />
-    <SecuritiesCapabilities v-if="mainView === 'capabilities' && client.experimentalFlags.value['securities_workspace']" @prompt="openSecuritiesTask" @plugin="(title, text) => openSecuritiesTask(undefined, text, title)" @back="returnFromCapabilities" />
-    <WorkspaceDashboardView v-if="mainView === 'dashboard' || client.dashboardTarget.value" :mobile="isMobile" />
+    <WorkspaceTaskCenterView v-if="!workbenchState.active && mainView === 'taskCenter'" :mobile="isMobile" @conversation="openTaskConversation" @add-workspace="requestWorkspaceDialog()" />
+    <WorkspaceDashboardView v-if="!workbenchState.active && (mainView === 'dashboard' || client.dashboardTarget.value)" :mobile="isMobile" />
+    <SecuritiesCapabilities v-if="!workbenchState.active && mainView === 'capabilities' && client.experimentalFlags.value['securities_workspace']" @prompt="openSecuritiesTask" @plugin="(title, text) => openSecuritiesTask(undefined, text, title)" @back="returnFromCapabilities" />
     <SessionAdminView
-      v-show="mainView === 'sessionAdmin'"
+      v-show="!workbenchState.active && mainView === 'sessionAdmin'"
       :batch-running="sessionAdminBatchRunning"
       @archive-sessions="(ids) => void runSessionAdminBatch('archive', ids)"
       @restore-sessions="(ids) => void runSessionAdminBatch('restore', ids)"

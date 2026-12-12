@@ -1,0 +1,257 @@
+import { reactive, ref, watch } from 'vue';
+import { v4 as randomUUID } from 'uuid';
+import { safeRemove } from '@moonshot-ai/app-core/lib';
+
+export type Role = 'research' | 'advisor';
+export type Tab = 'industry' | 'market' | 'customers' | 'shared' | 'evidence' | 'artifacts';
+export type DemoMode = 'normal' | 'failure' | 'partial' | 'question';
+export interface Material {
+  id: string;
+  name: string;
+  version: string;
+  kind: '公告' | '行情' | '纪要' | '文件' | '稿件';
+  content: string;
+  customer?: string;
+  security?: string;
+  artifactId?: string;
+  quotedDraftId?: string;
+  localDraft?: boolean;
+  revision?: number;
+  paragraph?: number;
+  paragraphText?: string;
+  selectionStart?: number;
+  selectionEnd?: number;
+  originSessionId?: string;
+  originMessageId?: string;
+  sources?: Material[];
+}
+export interface Suggestion {
+  draftId?: string;
+  original: string;
+  replacement: string;
+  paragraph: number;
+}
+export interface Message {
+  id: string;
+  role: 'user' | 'assistant';
+  text: string;
+  materials: Material[];
+  attachments?: string[];
+  skills?: string[];
+  artifact?: string;
+  draftId?: string;
+  artifacts?: { name: string; draftId: string }[];
+  suggestion?: Suggestion;
+  continuation?: Material[];
+  question?: string;
+  retry?: QueuedPrompt;
+  demoProgress?: 'completed' | 'failed' | 'waiting' | 'stopped';
+}
+export interface Draft {
+  id: string;
+  name: string;
+  content: string;
+  created: number;
+  originMessageId?: string;
+  originSessionId?: string;
+  draftOrigin?: string;
+  draftBase?: number;
+  sources?: Material[];
+}
+export interface QueuedPrompt {
+  id: string;
+  text: string;
+  materials: Material[];
+  attachments: string[];
+  skills: string[];
+  mode: DemoMode;
+}
+export interface WorkbenchView {
+  source: Material | null;
+  returnTab: Tab;
+  announcement: string;
+  announcementSource?: Material | null;
+  panelHidden: boolean;
+  stock: string;
+  date: string;
+  period: string;
+  compare: boolean;
+  compareFirst: string;
+  compareSecond: string;
+  compareStart: string;
+  compareEnd: string;
+  position: number;
+  announcementScroll: number;
+  artifactSearch: string;
+}
+export interface Session {
+  id: string;
+  kimiSessionId?: string;
+  name: string;
+  customer: string;
+  isGeneralHome?: boolean;
+  input: string;
+  materials: Material[];
+  attachments: string[];
+  skills: string[];
+  messages: Message[];
+  draft: string;
+  drafts: Draft[];
+  activeDraftId?: string;
+  tab: Tab;
+  archived: boolean;
+  updated: number;
+  status: 'idle' | 'loading' | 'failed' | 'waiting';
+  demoMode: DemoMode;
+  activeSkills?: string[];
+  error?: string;
+  draftOrigin?: string;
+  draftBase?: number;
+  undoDraft?: string;
+  undoDraftId?: string;
+  queue: QueuedPrompt[];
+  queuePaused: boolean;
+  view?: WorkbenchView;
+}
+export interface Desk {
+  id: string;
+  role: Role;
+  name: string;
+  sessions: Session[];
+  shared: Material[];
+  heatmap: boolean;
+}
+interface WorkbenchState {
+  active: boolean;
+  selecting: boolean;
+  deskId: string;
+  sessionId: string;
+  desks: Desk[];
+  expanded: string[];
+}
+
+const storageKey = 'kimi-securities-workbench-demo-v1';
+export const storageError = ref('');
+function load(): WorkbenchState {
+  try {
+    const stored = localStorage.getItem(storageKey);
+    if (stored) {
+      const restored = JSON.parse(stored) as WorkbenchState;
+      for (const desk of restored.desks) {
+        if (desk.role === 'advisor' && !desk.sessions.some((session) => session.isGeneralHome)) {
+          const original = desk.sessions
+            .filter((session) => !session.customer && session.name === '通用会话')
+            .at(-1);
+          if (original) original.isGeneralHome = true;
+        }
+        for (const session of desk.sessions) {
+          if (session.status === 'loading') {
+            session.status = 'idle';
+            session.queuePaused = true;
+          }
+          session.queue ??= [];
+          session.queuePaused ??= false;
+          session.drafts ??= [];
+          session.demoMode ??= 'normal';
+        }
+      }
+      return { ...restored, active: false, selecting: false };
+    }
+  } catch {
+    safeRemove(storageKey);
+    storageError.value = '无法读取已保存的工作台，请检查浏览器存储设置。';
+  }
+  return {
+    active: false,
+    selecting: false,
+    deskId: '',
+    sessionId: '',
+    desks: [],
+    expanded: [],
+  };
+}
+export const securities = reactive(load());
+watch(securities, (value) => {
+  try {
+    localStorage.setItem(storageKey, JSON.stringify(value));
+    storageError.value = '';
+  } catch {
+    storageError.value = '工作台改动尚未保存，仅保留在当前页面，刷新后会丢失。请检查浏览器存储空间或设置。';
+  }
+}, {
+  deep: true,
+});
+export function makeId(): string {
+  return randomUUID();
+}
+export function activeDesk(): Desk | undefined {
+  return securities.desks.find((desk) => desk.id === securities.deskId);
+}
+export function activeSession(): Session | undefined {
+  return activeDesk()?.sessions.find((session) => session.id === securities.sessionId);
+}
+export function findWorkbenchSession(kimiSessionId: string): Session | undefined {
+  return securities.desks.flatMap((desk) => desk.sessions).find((session) => session.kimiSessionId === kimiSessionId);
+}
+export function bindKimiSession(session: Session, kimiSessionId: string): boolean {
+  const target = securities.desks.flatMap((desk) => desk.sessions).find((item) => item.id === session.id);
+  if (!target || !kimiSessionId || (target.kimiSessionId && target.kimiSessionId !== kimiSessionId)) return false;
+  const existing = findWorkbenchSession(kimiSessionId);
+  if (existing && existing.id !== target.id) return false;
+  target.kimiSessionId = kimiSessionId;
+  return true;
+}
+export function newSession(desk: Desk, customer = ''): Session {
+  const isGeneralHome =
+    desk.role === 'advisor' && !customer && !desk.sessions.some((item) => item.isGeneralHome);
+  const session: Session = {
+    id: makeId(),
+    name: customer ? `${customer}的会话` : isGeneralHome ? '通用会话' : '新对话',
+    customer,
+    ...(isGeneralHome ? { isGeneralHome: true } : {}),
+    input: '',
+    materials: [],
+    attachments: [],
+    skills: [],
+    messages: [],
+    draft: '',
+    drafts: [],
+    tab: desk.role === 'research' ? 'industry' : 'customers',
+    archived: false,
+    updated: Date.now(),
+    status: 'idle',
+    demoMode: 'normal',
+    queue: [],
+    queuePaused: false,
+  };
+  desk.sessions.unshift(session);
+  openSession(desk, session);
+  return session;
+}
+export function openSession(desk: Desk, session: Session): void {
+  securities.active = true;
+  securities.selecting = false;
+  securities.deskId = desk.id;
+  securities.sessionId = session.id;
+  session.updated = Date.now();
+  if (!securities.expanded.includes(desk.id)) securities.expanded.push(desk.id);
+}
+export function createDesk(role: Role, name: string): void {
+  const desk: Desk = {
+    id: makeId(),
+    role,
+    name: name.trim() || (role === 'research' ? '证券分析师工作台' : '投资顾问工作台'),
+    sessions: [],
+    shared: [],
+    heatmap: true,
+  };
+  securities.desks.push(desk);
+  newSession(desk);
+}
+export function selectCustomer(desk: Desk, customer: string): void {
+  const session = desk.sessions
+    .filter((item) => item.customer === customer && !item.archived)
+    .toSorted((a, b) => b.updated - a.updated)[0];
+  if (session) openSession(desk, session);
+  else newSession(desk, customer);
+}

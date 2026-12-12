@@ -57,7 +57,7 @@ import { createKimiI18n } from '@moonshot-ai/app-i18n';
 import { initClientApi, resetClientApi } from '@moonshot-ai/app-client/client';
 import { createFakeKimiWebApi } from '@moonshot-ai/app-client/testing';
 import { composerSchema, createComposerSnapshot, textToDoc, type ComposerDocumentSnapshot } from '@moonshot-ai/app-composer/model';
-import { createComposerEditor } from '@moonshot-ai/app-composer/runtime';
+import { createComposerEditor, discardStashedEditorState } from '@moonshot-ai/app-composer/runtime';
 import Composer from '../src/composer/Composer.vue';
 
 const LONG_TEXT = '撤回后必须保留的大段输入\n'.repeat(200);
@@ -66,12 +66,17 @@ let host: HTMLDivElement;
 let composer: InstanceType<typeof Composer>;
 const onSubmit = vi.fn();
 
-function mountComposer(deferSubmitReset = false, beforeSubmit?: () => boolean): void {
+function mountComposer(options: {
+  deferSubmitReset?: boolean;
+  draftScopeKey?: { value: string };
+  beforeSubmit?: () => boolean;
+} = {}): void {
   app = createApp({
     render: () => h(Composer, {
       ref: (value) => { composer = value as InstanceType<typeof Composer>; },
-      deferSubmitReset,
-      beforeSubmit,
+      deferSubmitReset: options.deferSubmitReset,
+      draftScopeKey: options.draftScopeKey?.value,
+      beforeSubmit: options.beforeSubmit,
       onSubmit,
     }),
   });
@@ -84,6 +89,7 @@ function inputText(): string {
 }
 
 beforeEach(() => {
+  discardStashedEditorState('__new__');
   onSubmit.mockClear();
   Object.defineProperty(Range.prototype, 'getClientRects', { configurable: true, value: () => [new DOMRect(0, 0, 10, 20)] });
   Object.defineProperty(Range.prototype, 'getBoundingClientRect', { configurable: true, value: () => new DOMRect(0, 0, 10, 20) });
@@ -124,13 +130,41 @@ afterEach(() => {
   app = undefined;
   host.remove();
   resetClientApi();
+  vi.restoreAllMocks();
 });
 
 describe('undo draft across session switches', () => {
+  it('keeps unsent drafts separate for two workbench scopes', async () => {
+    app?.unmount();
+    const scope = ref('securities:first');
+    mountComposer({ draftScopeKey: scope });
+    composer.loadForEdit('会话 A 未发送');
+    await nextTick();
+    scope.value = 'securities:second';
+    await nextTick();
+    expect(inputText()).not.toContain('会话 A 未发送');
+    composer.loadForEdit('会话 B 未发送');
+    await nextTick();
+    scope.value = 'securities:first';
+    await nextTick();
+    expect(inputText()).toContain('会话 A 未发送');
+    expect(inputText()).not.toContain('会话 B 未发送');
+  });
+
+  it('prepends a task prompt while preserving existing input', async () => {
+    composer.loadForEdit('已有要求');
+    await nextTick();
+    composer.prependTaskPrompt('准备晨会简报');
+    await nextTick();
+    expect(inputText()).toContain('准备晨会简报');
+    expect(inputText()).toContain('已有要求');
+    expect(inputText().indexOf('准备晨会简报')).toBeLessThan(inputText().indexOf('已有要求'));
+  });
+
   it.each([true, false])('sends a task through the normal composer gate when allowed is %s', async (allowed) => {
     app?.unmount();
     const beforeSubmit = vi.fn(() => allowed);
-    mountComposer(true, beforeSubmit);
+    mountComposer({ deferSubmitReset: true, beforeSubmit });
     composer.insertPrompt('请整理一份晨会简报。');
     await nextTick();
     composer.submit();
@@ -157,7 +191,7 @@ describe('undo draft across session switches', () => {
 
   it('clears a deferred composer only when dispatch is confirmed', async () => {
     app?.unmount();
-    mountComposer(true);
+    mountComposer({ deferSubmitReset: true });
     const submitted = createComposerSnapshot(textToDoc('保留到真正发送'), [], []);
     composer.loadForEdit('保留到真正发送', submitted);
     await nextTick();
@@ -174,7 +208,7 @@ describe('undo draft across session switches', () => {
 
   it('keeps newer input when a deferred dispatch finishes', async () => {
     app?.unmount();
-    mountComposer(true);
+    mountComposer({ deferSubmitReset: true });
     const submitted = createComposerSnapshot(textToDoc('第一条'), [], []);
     composer.loadForEdit('第一条', submitted);
     await nextTick();
@@ -191,7 +225,7 @@ describe('undo draft across session switches', () => {
 
   it('keeps browser reference edits made while a deferred dispatch finishes', async () => {
     app?.unmount();
-    mountComposer(true);
+    mountComposer({ deferSubmitReset: true });
     const doc = composerSchema.nodes.doc.create(null, composerSchema.nodes.paragraph.create(null, composerSchema.nodes.browser_reference.create({ refId: 'ref-1', label: 'Page' })));
     const current = createComposerSnapshot(doc, [], [], { references: [{ id: 'ref-1', captureId: 'cap-1', comment: 'new comment', includeScreenshot: false }], captures: [] });
     const submitted = { ...current, browserReferences: [{ id: 'ref-1', captureId: 'cap-1', comment: 'old comment', includeScreenshot: true }] };

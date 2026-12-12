@@ -32,6 +32,7 @@ vi.mock('../../src/renderer/composables/useShortcuts', () => ({
 }));
 
 import Sidebar from '../../src/renderer/components/Sidebar.vue';
+import { securities as workbenchState } from '../../src/renderer/securities/state';
 
 it('offers the task center without a project or conversation and marks the global page active', async () => {
   const host = document.createElement('div');
@@ -73,12 +74,16 @@ it('adds only the gated plugins entry while retaining the original sidebar ident
       item => item.textContent?.trim() === '插件',
     );
     expect(plugins).toBeDefined();
+    workbenchState.active = true;
+    await nextTick();
     plugins!.click();
     expect(openCapabilities).toHaveBeenCalledOnce();
+    expect(workbenchState.active).toBe(false);
   } finally {
     app.unmount();
     host.remove();
     experimentalFlags.value = {};
+    workbenchState.active = false;
     openCapabilities.mockReset();
   }
 });
