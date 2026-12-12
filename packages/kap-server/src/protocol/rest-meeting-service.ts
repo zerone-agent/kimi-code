@@ -94,7 +94,7 @@ export const meetingServiceResultSchema = z.object({
 });
 
 export const meetingServiceConnectRequestSchema = z.object({
-  base_url: z.string().url(),
+  base_url: z.url(),
   token: z.string().min(1),
 });
 

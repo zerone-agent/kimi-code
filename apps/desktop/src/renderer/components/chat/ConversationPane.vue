@@ -66,6 +66,7 @@ const { t } = useI18n();
 
 const props = defineProps<{
   sessionId?: string;
+  draftScopeKey?: string;
   supportsReplyFeedback: boolean;
   status: ConversationStatus;
   planMode?: boolean;
@@ -358,6 +359,13 @@ function loadComposerForEdit(
   return true;
 }
 
+function prependComposerTaskPrompt(prompt: string): boolean {
+  const composer = dockedComposerRef.value ?? emptyComposerRef.value;
+  if (!composer?.prependTaskPrompt) return false;
+  previewChatRef.value?.reveal();
+  return composer.prependTaskPrompt(prompt) !== false;
+}
+
 async function loadSecuritiesTask(skill: SecuritiesSkill, text: string): Promise<void> {
   if (!insertSecuritiesPrompt(skill.title, text)) return;
   await nextTick();
@@ -627,6 +635,7 @@ const {
 useTranscriptStabilityProbe(panesRef);
 type ComposerHandle = {
   loadForEdit: (value: string, snapshot?: ComposerDocumentSnapshot) => boolean | void;
+  prependTaskPrompt?: (prompt: string) => boolean | void;
   insertPrompt?: (value: string) => boolean;
   submit?: () => void;
   insertQuote?: (quote: string, comment?: string, source?: string) => boolean | void;
@@ -656,6 +665,10 @@ function bindChatDock(el: RefArg): void {
   ) {
     dockedComposerRef.value = {
       loadForEdit: el.loadForEdit.bind(el),
+      prependTaskPrompt:
+        'prependTaskPrompt' in el && typeof el.prependTaskPrompt === 'function'
+          ? el.prependTaskPrompt.bind(el)
+          : undefined,
       insertQuote:
         'insertQuote' in el && typeof el.insertQuote === 'function'
           ? el.insertQuote.bind(el)
@@ -927,7 +940,7 @@ const showEmptyToggles = computed(
   () => !props.mobile && turns.value.length === 0 && !sessionLoading.value,
 );
 
-defineExpose({ loadComposerForEdit, insertSecuritiesPrompt, insertComposerQuote, insertComposerPathMention, insertScreenshotAnnotation, addComposerFiles, hasInsertableComposer, isComposerEmpty, clearComposerAfterDispatch, focusComposer, locateTaskRecord, openModelMenu: (targetSid?: string) => (dockedComposerRef.value ?? emptyComposerRef.value)?.openModelMenu?.(targetSid), notifyUndone, selectAllRegion, focusGoal, closeDockPanel, composerPopupOpen });
+defineExpose({ loadComposerForEdit, prependComposerTaskPrompt, insertSecuritiesPrompt, insertComposerQuote, insertComposerPathMention, insertScreenshotAnnotation, addComposerFiles, hasInsertableComposer, isComposerEmpty, clearComposerAfterDispatch, focusComposer, locateTaskRecord, openModelMenu: (targetSid?: string) => (dockedComposerRef.value ?? emptyComposerRef.value)?.openModelMenu?.(targetSid), notifyUndone, selectAllRegion, focusGoal, closeDockPanel, composerPopupOpen });
 </script>
 
 <template>
@@ -1083,6 +1096,7 @@ defineExpose({ loadComposerForEdit, insertSecuritiesPrompt, insertComposerQuote,
               <KimiMascotPeek v-if="!securitiesHome" ref="mascotRef" class="ws-mascot" />
             </div>
             <Composer
+              :draft-scope-key="draftScopeKey"
               ref="emptyComposerRef"
               :interrupt-armed="escInterruptArmed"
               class="empty-composer"
@@ -1196,6 +1210,7 @@ defineExpose({ loadComposerForEdit, insertSecuritiesPrompt, insertComposerQuote,
         </div>
       </div>
       <ChatDock
+        :draft-scope-key="draftScopeKey"
         v-if="!(turns.length === 0 && !sessionLoading)"
         :ref="bindChatDock"
         :inactive="!chatActive"

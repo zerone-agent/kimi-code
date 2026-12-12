@@ -167,7 +167,8 @@ function startChat(): void {
 
 function download(kind: 'audio' | 'minutes'): void {
   const item = active.value;
-  const id = item?.recordingId ?? item?.remoteId;
+  if (!item) return;
+  const id = item.recordingId ?? item.remoteId;
   if (!id) return;
   const suffix = kind === 'audio' ? `${item.title}.ogg` : `会议纪要_${item.title}.md`;
   void meetings.download(kind, id, suffix);

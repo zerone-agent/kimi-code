@@ -176,7 +176,7 @@ export const useLibraryStore = defineStore('kimi.library', () => {
   function getSnapshotVersions(id: string): ReturnType<typeof createSnapshot>[] {
     const asset = ensureAsset(id);
     if (!asset) return [];
-    return [...asset.versions].sort((a, b) => b.version - a.version);
+    return asset.versions.toSorted((a, b) => b.version - a.version);
   }
 
   function attachToWorkspace(assetId: string, containerId: string): boolean {

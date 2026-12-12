@@ -20,13 +20,13 @@ import type {
   MeetingItem,
   MeetingsState,
   MeetingServicePhase,
+  KnowledgeAsset,
 } from '../lib/knowledgeTypes';
 import type {
   MeetingServiceMeeting,
   MeetingServiceResult,
 } from '@moonshot-ai/app-core/api';
 import type { AddAssetSpec } from '../lib/knowledgeAsset';
-import type { KnowledgeAsset } from '../lib/knowledgeTypes';
 import { clientPinia } from './pinia';
 
 const TOKEN_KEY = 'kimi.meetings.token.v1';

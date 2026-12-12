@@ -6,7 +6,6 @@ import type {
   AssetType,
   ContainerRef,
   KnowledgeAsset,
-  LibraryFilter,
   LibraryState,
 } from './knowledgeTypes';
 
@@ -97,8 +96,8 @@ export function makeAsset(spec: {
   const type: AssetType = spec.type && typeLabels[spec.type] ? typeLabels[spec.type] as AssetType : 'note';
   const asset: KnowledgeAsset = {
     id: spec.id || newId('kb'),
-    title: String(spec.title || '未命名资料'),
-    body: String(spec.body || ''),
+    title: spec.title || '未命名资料',
+    body: spec.body || '',
     scope,
     type,
     source: spec.source ? JSON.parse(JSON.stringify(spec.source)) as AssetSource : null,
@@ -120,8 +119,8 @@ export function commitAsset(
   change?: string,
 ): boolean {
   if (!asset || asset.access === 'read' || asset.local) return false;
-  const nextTitle = String(title || '').trim() || '未命名资料';
-  const nextBody = String(body || '');
+  const nextTitle = (title || '').trim() || '未命名资料';
+  const nextBody = body || '';
   if (asset.title === nextTitle && asset.body === nextBody && !change) return false;
   asset.title = nextTitle;
   asset.body = nextBody;
@@ -152,8 +151,8 @@ export function addAsset(state: LibraryState, spec: AddAssetSpec, onReadOnly?: (
       onReadOnly?.();
       return sourceKey;
     }
-    const title = String(spec.title || sourceKey.title).trim() || '未命名资料';
-    const body = spec.body == null ? sourceKey.body : String(spec.body);
+    const title = (spec.title || sourceKey.title).trim() || '未命名资料';
+    const body = spec.body ?? sourceKey.body;
     const scope: AssetScope = spec.scope === 'team' || spec.scope === 'mine'
       ? spec.scope
       : sourceKey.scope === 'team' ? 'team' : 'mine';
@@ -187,7 +186,7 @@ export function localAssets(containers: ContainerRef[]): KnowledgeAsset[] {
       .map((artifact) => makeAsset({
         id: `local:${container.id}:${artifact.id}`,
         title: artifact.title || '未命名产物',
-        body: String(artifact.text ?? artifact.body ?? ''),
+        body: artifact.text ?? artifact.body ?? '',
         scope: 'local',
         type: 'report',
         tags: [container.name || '工作台'],
@@ -202,14 +201,14 @@ export function localAssets(containers: ContainerRef[]): KnowledgeAsset[] {
           artifactId: artifact.id,
         },
       })),
-  ).reverse();
+  ).toReversed();
 }
 
 export function filteredAssets(state: LibraryState, containers: ContainerRef[]): KnowledgeAsset[] {
   let list: KnowledgeAsset[];
   if (state.filter === 'local') list = localAssets(containers);
   else list = [...state.assets];
-  if (state.filter === 'recent') list.sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)));
+  if (state.filter === 'recent') list = list.toSorted((a, b) => b.updatedAt.localeCompare(a.updatedAt));
   const query = state.query.trim().toLowerCase();
   if (!query) return list;
   return list.filter((asset) =>

@@ -46,7 +46,7 @@ const flatList = computed(() => library.visibleAssets);
 const versionList = computed(() => {
   const asset = selected.value;
   if (!asset) return [];
-  return [...asset.versions].sort((a, b) => b.version - a.version);
+  return asset.versions.toSorted((a, b) => b.version - a.version);
 });
 
 const versionCurrent = computed(() => selected.value?.version ?? 0);
