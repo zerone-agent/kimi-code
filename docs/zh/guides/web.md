@@ -1,6 +1,6 @@
 # 在网页中使用
 
-Kimi Code Web 是 Kimi Code CLI 内置的浏览器图形界面：在终端运行 `kimi web`，就能在浏览器里新建会话、对话、处理审批、查看文件改动——界面更易读，常规会话和数据仍保存在你的本机。实验性的 Hosted Chat 会话在 Kimi Hosted Agents 中运行。
+Kimi Code Web 是 Kimi Code CLI 内置的浏览器图形界面：在终端运行 `kimi web`，就能在浏览器里新建会话、对话、处理审批、查看文件改动——界面更易读，常规会话和数据仍保存在你的本机。Hosted Chat 会话在 Kimi Hosted Agents 中运行。
 
 ![Kimi Code Web 界面](../../media/kimi-web-ui.jpg)
 
@@ -63,9 +63,11 @@ Web 界面和 CLI 共享同一份登录态、配置（`config.toml`）和会话�
 
 Web 支持的斜杠命令见上文 [常用斜杠命令](#常用斜杠命令)，与 CLI 不完全一致；部分 CLI 指令在 Web 里有对应的图形入口（设置页、模型选择器、账户菜单、任务面板）。
 
-### Hosted Chat（实验功能） {#hosted-chat}
+### Hosted Chat {#hosted-chat}
 
-在 Kimi Code 服务端进程的环境中设置 `KIMI_CODE_EXPERIMENTAL_HOSTED_CHAT=1`，然后重启。首次打开 Chat 时，如果缺少密钥，界面会打开「设置 → 模型供应商」。在「Kimi Hosted Agents」中保存有托管 Agent 使用权限的 KHA API 密钥。密钥保存在服务端的本地配置目录中，保存后即可返回会话。仍可使用 `KIMI_HOSTED_AGENTS_API_KEY=YOUR_API_KEY` 提供密钥，已保存的密钥优先。侧边栏顶部会出现 **Work** 和 **Chat** 两个标签。项目和常规会话在 Work 中，托管会话和会话历史在 Chat 中。Chat 里的「灵感库」提供证券工作提示词卡片。
+Chat 在桌面端与网页端默认可用，不再出现在实验性功能列表中。旧的 `hosted_chat = false` 配置或 `KIMI_CODE_EXPERIMENTAL_HOSTED_CHAT=0` 环境变量不会关闭 Chat。侧边栏顶部的 **Work** 用于项目和常规会话，**Chat** 用于托管会话和会话历史。Chat 里的「灵感库」提供证券工作提示词卡片。
+
+使用 Chat 仍需设置 KHA API 密钥。首次打开 Chat 时，如果缺少密钥，界面会打开「设置 → 模型供应商」。在「Kimi Hosted Agents」中保存有托管 Agent 使用权限的 KHA API 密钥。密钥保存在服务端的本地配置目录中，保存后即可返回会话。仍可使用 `KIMI_HOSTED_AGENTS_API_KEY=YOUR_API_KEY` 提供密钥，已保存的密钥优先。
 
 在「灵感库」点击卡片，会跳转到新建会话并填入提示词，同时选择 Default Agent；确认或修改提示词后再发送。在 Chat 标签下点「新建会话」，输入消息并发送，即可创建托管会话并提交首个任务。会话标题根据首条消息生成。Chat 优先选用「金融投研建模助手」，有同名项目版时优先选项目版。若该 Agent 不可用，Chat 会尝试选择默认 Agent。通过输入框右下角可切换这次会话使用的 Agent。在 Chat 的「插件」页可以选择下一次会话的执行环境。
 
@@ -129,6 +131,8 @@ CSV 可在表格和源码之间切换；带行号的文件链接会打开源码�
 ## 证券办公 {#securities-workspace}
 
 研序新建聊天页和侧栏的 **插件** 在桌面端与网页端默认可用，界面文案为中文。此功能已转正，不再出现在实验性功能列表中；旧的 `securities_workspace` 配置和 `KIMI_CODE_EXPERIMENTAL_SECURITIES_WORKSPACE` 环境变量不再控制其显示。
+
+桌面端还可从 **Work → 我的工作台** 打开证券工作台。首次进入时，选择 **证券分析师** 或 **投资顾问** 预设，并确认工作台名称。已有工作台和会话会列在该入口下，点击会话即可继续对话。
 
 1. 在新建聊天页选择 **证券分析师** 或 **投资顾问**，再通过输入框下方的工作上下文入口选择工作台。切换岗位时，会恢复之前为该岗位选择的工作台。
 2. 点击晨会简报、每日行业情报、研究报告检查、智能客户回访或客户账户解释，即可直接发送对应任务并开始对话。现有草稿与已添加材料会一同发送，公司或客户、时间和资料不足时会在对话中询问补充。

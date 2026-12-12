@@ -279,7 +279,6 @@ async function openTaskConversation(source: TaskSessionSource, anchor?: { turnNu
 }
 const nonChatViews = new Set(['dashboard', 'taskCenter', 'capabilities', 'meetings', 'library', 'hostedChat']);
 const showChatPanels = computed(() => !workbenchState.active && !nonChatViews.has(client.mainView.value));
-const hostedChatEnabled = computed(() => client.experimentalFlags.value['hosted_chat'] === true);
 const hostedChatSection = client.hostedChatSection;
 const hostedChatSetup = createHostedChatSetup(t);
 const hostedChatSettingsRequested = ref(false);
@@ -296,7 +295,7 @@ const mobileViewLabel = computed(() => {
   }
   return t('workspace.market.dashboard');
 });
-watch(hostedChatEnabled, (enabled) => { if (enabled) void refreshHostedSessions().catch(() => undefined); }, { immediate: true });
+watch(client.initialized, (ready) => { if (ready) void refreshHostedSessions().catch(() => undefined); }, { immediate: true });
 const showNativeWorkbench = computed(() => workbenchState.active && !workbenchState.selecting && Boolean(activeSecuritiesSession()));
 const securitiesDraftScope = computed(() => {
   const session = activeSecuritiesSession();
@@ -1707,7 +1706,7 @@ watch([showSettings, showMobileSettings], ([desktopOpen, mobileOpen]) => {
 
 let promptedForHostedChatCredentials = false;
 watchEffect(() => {
-  if (!hostedChatEnabled.value || mainView.value !== 'hostedChat' || hostedChatSection.value === 'inspiration' || hostedChatSetup.config.value?.configured) {
+  if (mainView.value !== 'hostedChat' || hostedChatSection.value === 'inspiration' || hostedChatSetup.config.value?.configured) {
     promptedForHostedChatCredentials = false;
     return;
   }
@@ -3058,7 +3057,7 @@ const conversationPaneBindings = computed(() => ({
     />
 
     <HostedChatPluginsView
-      v-if="mainView === 'hostedChat' && hostedChatEnabled && hostedChatSection === 'plugins'"
+      v-if="mainView === 'hostedChat' && hostedChatSection === 'plugins'"
       class="hosted-chat"
       :setup="hostedChatSetup"
       :key="hostedChatSetup.credentialsRevision.value"
@@ -3066,7 +3065,7 @@ const conversationPaneBindings = computed(() => ({
       @configure-credentials="openHostedChatCredentials"
     />
     <HostedChatInspirationView
-      v-else-if="mainView === 'hostedChat' && hostedChatEnabled && hostedChatSection === 'inspiration'"
+      v-else-if="mainView === 'hostedChat' && hostedChatSection === 'inspiration'"
       class="hosted-chat"
       @choose="useHostedInspiration"
       @back="client.openHostedChat()"
@@ -3074,7 +3073,7 @@ const conversationPaneBindings = computed(() => ({
     <HostedChatView
       v-else-if="mainView === 'hostedChat'"
       :id="client.hostedChatId.value"
-      :research="hostedChatEnabled && hostedChatSection === 'research'"
+      :research="hostedChatSection === 'research'"
       :setup="hostedChatSetup"
       @open="client.openHostedChat($event)"
       @configure-credentials="openHostedChatCredentials"
@@ -3271,7 +3270,7 @@ const conversationPaneBindings = computed(() => ({
       @logout="confirmLogout"
       @close="showSettings = false; settingsInitialTab = undefined; settingsBrowserSection = 'settings'"
     >
-      <template v-if="hostedChatEnabled" #provider-credentials>
+      <template #provider-credentials>
         <HostedChatCredentialsSettings :on-saved="onHostedChatCredentialsSaved" :focus-on-open="hostedChatSettingsRequested" />
       </template>
     </SettingsDialog>
@@ -3371,8 +3370,7 @@ const conversationPaneBindings = computed(() => ({
       :groups="mobileWorkspaceGroups"
       :flat-sessions="flatSessions"
       :pinned-sessions="pinnedSessions"
-      :hosted-chat-enabled="hostedChatEnabled"
-      :area="hostedChatEnabled && mainView === 'hostedChat' ? 'chat' : 'work'"
+      :area="mainView === 'hostedChat' ? 'chat' : 'work'"
       :hosted-chat-id="client.hostedChatId.value"
       :hosted-chat-section="hostedChatSection"
       :flat-has-more="flatSessionsHasMore"
@@ -3432,7 +3430,7 @@ const conversationPaneBindings = computed(() => ({
       @login="() => { showMobileSettings = false; openLogin(); }"
       @logout="confirmLogout"
     >
-      <template v-if="hostedChatEnabled" #provider-credentials>
+      <template #provider-credentials>
         <HostedChatCredentialsSettings :on-saved="onHostedChatCredentialsSaved" />
       </template>
     </MobileSettingsSheet>

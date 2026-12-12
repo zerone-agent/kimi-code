@@ -31,7 +31,7 @@ describe('Hosted Chat', () => {
   const upstream: Array<{ path: string; method: string; headers: Headers; body?: unknown }> = [];
 
   beforeAll(async () => {
-    vi.stubEnv('KIMI_CODE_EXPERIMENTAL_HOSTED_CHAT', '1');
+    vi.stubEnv('KIMI_CODE_EXPERIMENTAL_HOSTED_CHAT', undefined);
     vi.stubEnv('KIMI_HOSTED_AGENTS_API_KEY', 'example-key');
     vi.stubEnv('KIMI_CODE_MODEL_CATALOG_REFRESH_ON_START', '0');
     home = await mkdtemp(join(tmpdir(), 'kimi-hosted-chat-'));
@@ -41,7 +41,7 @@ describe('Hosted Chat', () => {
   });
 
   beforeEach(() => {
-    vi.stubEnv('KIMI_CODE_EXPERIMENTAL_HOSTED_CHAT', '1');
+    vi.stubEnv('KIMI_CODE_EXPERIMENTAL_HOSTED_CHAT', undefined);
     vi.stubEnv('KIMI_HOSTED_AGENTS_API_KEY', 'example-key');
     upstream.length = 0;
     let agent = { ...initialAgent };
@@ -111,6 +111,35 @@ describe('Hosted Chat', () => {
     const envelope = await response.json() as { data: T };
     return envelope.data;
   }
+
+  it('provides Chat by default without an experimental flag', async () => {
+    const config = await call('/config');
+    expect(config.status).toBe(200);
+    expect(await data(config)).toMatchObject({ configured: true, agents: [{ id: 'agent_example' }] });
+
+    const meta = await realFetch(`${origin}/api/v1/meta`, { headers: authHeaders(server) });
+    expect(meta.status).toBe(200);
+    const metadata = await data<{ experimental_flags: Record<string, boolean>; experimental_features: Array<{ id: string }> }>(meta);
+    expect(metadata.experimental_flags).not.toHaveProperty('hosted_chat');
+    expect(metadata.experimental_features.some((feature) => feature.id === 'hosted_chat')).toBe(false);
+  });
+
+  it.each([undefined, '0'])('keeps Chat available with legacy config disabled and environment override %s', async (override) => {
+    vi.stubEnv('KIMI_CODE_EXPERIMENTAL_HOSTED_CHAT', override);
+    const updated = await realFetch(`${origin}/api/v1/config`, {
+      method: 'POST',
+      headers: authHeaders(server, { 'content-type': 'application/json' }),
+      body: JSON.stringify({ experimental: { cli: { hosted_chat: false }, desktop: { hosted_chat: false } } }),
+    });
+    expect(updated.status).toBe(200);
+
+    const config = await call('/config');
+    expect(config.status).toBe(200);
+    expect(await data(config)).toMatchObject({ configured: true, agents: [{ id: 'agent_example' }] });
+    const sessions = await call('/sessions');
+    expect(sessions.status).toBe(200);
+    expect(await data(sessions)).toMatchObject({ items: [{ id: session.id }] });
+  });
 
   it('creates a separate remote session, continues it, and restores real events', async () => {
     const config = await call('/config');
@@ -209,6 +238,7 @@ describe('Hosted Chat', () => {
     vi.stubEnv('KIMI_HOSTED_AGENTS_API_KEY', undefined);
     expect(await data(await call('/credentials'))).toEqual({ source: null });
     expect(await data(await call('/config'))).toMatchObject({ configured: false });
+    expect((await call('/sessions')).status).toBe(503);
 
     const unauthenticated = await realFetch(`${origin}/api/v1/hosted-chat/credentials`, {
       method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ api_key: 'example-saved' }),

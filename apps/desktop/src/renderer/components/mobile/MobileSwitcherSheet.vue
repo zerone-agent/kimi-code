@@ -26,7 +26,6 @@ const props = withDefaults(
     groups: WorkspaceGroup[];
     flatSessions: Session[];
     pinnedSessions: Session[];
-    hostedChatEnabled?: boolean;
     area?: SidebarArea;
     hostedChatId?: string;
     hostedChatSection?: HostedChatSection;
@@ -40,7 +39,6 @@ const props = withDefaults(
   {
     flatHasMore: false,
     flatLoadingMore: false,
-    hostedChatEnabled: false,
     area: 'work',
     activeWorkspaceId: null,
     attentionBySession: () => ({}),
@@ -244,9 +242,9 @@ function onDeleteWorkspace(ws: WorkspaceView): void {
   >
     <RcDeviceSwitcher />
 
-    <HostedChatSidebarTabs v-if="hostedChatEnabled" :area="area" @change="emit('switchArea', $event)" />
+    <HostedChatSidebarTabs :area="area" @change="emit('switchArea', $event)" />
     <HostedChatNavigation
-      v-if="hostedChatEnabled && area === 'chat'"
+      v-if="area === 'chat'"
       mobile
       :session-id="hostedChatId"
       :section="hostedChatSection"
