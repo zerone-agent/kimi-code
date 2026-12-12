@@ -446,6 +446,34 @@ describe.each([['desktop', DesktopConversationPane]])('%s ConversationPane proje
     expect(onSelectWorkspace).not.toHaveBeenCalled();
   });
 
+  it.each<{ state: string; host: Partial<AppHost>; message: string; reconnect: boolean }>([
+    { state: 'disconnected', host: { status: 'disconnected', connectError: 'Connection refused' }, message: 'Connection refused', reconnect: true },
+    { state: 'disabled', host: { enabled: false }, message: '主机「GPU 开发机」未连接', reconnect: false },
+  ])('shows host recovery beside the empty composer and blocks submission when the active host becomes $state', async ({ host: update, message, reconnect }) => {
+    hostsStore().byId = { 'host-gpu': sshHost('host-gpu', { name: 'GPU 开发机' }) };
+    showProjects();
+    mockActiveWorkspaceId.value = remoteWs.id;
+    mockVisibleWorkspace.value = remoteWs;
+    const { el, onSubmit } = mountPane(Pane);
+    await nextTick();
+    expect(el.querySelector('.host-notice')).toBeNull();
+
+    const input = el.querySelector<HTMLTextAreaElement>('[aria-label="Test prompt"]')!;
+    input.value = '检查项目';
+    input.dispatchEvent(new Event('input'));
+    hostsStore().byId['host-gpu'] = sshHost('host-gpu', { name: 'GPU 开发机', ...update });
+    await nextTick();
+    el.querySelector<HTMLButtonElement>('[aria-label="Send test prompt"]')!.click();
+    await nextTick();
+    expect(onSubmit).not.toHaveBeenCalled();
+    expect(mockTrustGate).not.toHaveBeenCalled();
+    expect(input.value).toBe('检查项目');
+    expect(el.querySelector('.host-notice')?.textContent).toContain(message);
+    expect(el.querySelector('.host-notice-settings')).not.toBeNull();
+    expect(el.querySelector('.host-notice-reconnect') !== null).toBe(reconnect);
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+  });
+
   it('offers only add project when no project exists, even with an SSH host configured', async () => {
     hostsStore().byId = {
       'host-dev': sshHost('host-dev', { name: 'devbox', host: 'devbox', status: 'ready' }),

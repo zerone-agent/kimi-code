@@ -1040,14 +1040,7 @@ defineExpose({ loadComposerForEdit, prependComposerTaskPrompt, insertSecuritiesP
           <template v-if="turns.length === 0 && !sessionLoading">
             <div v-if="!previewChatActive && !securitiesHome" class="empty-spacer" />
             <div v-if="securitiesHome" class="securities-brand"><h1>华泰证券 · 研序</h1><p>让专业有据，让工作有序。</p></div>
-            <WorkspaceHome
-              v-if="showWorkspaceHome && !previewChatActive && !securitiesHome"
-              :workspace-name="activeWorkspaceLabel"
-              :workspace-root="panelRoots.root"
-              :workspace-dirs="panelRoots.roots"
-              :workspace-host-id="activeHostId"
-            />
-            <div v-else-if="!previewChatActive && !securitiesHome" class="empty-hint">
+            <div v-if="!previewChatActive && !securitiesHome" class="empty-hint">
               <KimiCodeWordmark v-if="!starting" class="empty-logo" />
               <span v-else class="empty-hint-title is-starting">
                 <Spinner size="sm" />
@@ -1059,9 +1052,9 @@ defineExpose({ loadComposerForEdit, prependComposerTaskPrompt, insertSecuritiesP
                 <CreateEnvironmentPicker :workspace-id="activeWorkspaceId" />
                 <CreateSourceBranchPicker :workspace-id="activeWorkspaceId" />
               </template>
-              <HostNotice class="empty-host-notice" :host-id="activeHostId" />
               <KimiMascotPeek v-if="!securitiesHome" ref="mascotRef" class="ws-mascot" />
             </div>
+            <HostNotice v-if="!starting && !previewChatActive" class="empty-host-notice" :host-id="activeHostId" />
             <Composer
               :draft-scope-key="draftScopeKey"
               ref="emptyComposerRef"
@@ -1185,6 +1178,13 @@ defineExpose({ loadComposerForEdit, prependComposerTaskPrompt, insertSecuritiesP
                 </div>
               </template>
               <Dialog :open="securitiesContextOpen" title="工作上下文" @close="securitiesContextOpen = false">
+                <WorkspaceHome
+                  v-if="showWorkspaceHome"
+                  :workspace-name="activeWorkspaceLabel"
+                  :workspace-root="panelRoots.root"
+                  :workspace-dirs="panelRoots.roots"
+                  :workspace-host-id="activeHostId"
+                />
                 <div class="securities-context-details">
                   <label>当前岗位<span>{{ securitiesRoleLabel }}</span></label>
                   <label>工作台<select :value="activeWorkspaceId ?? ''" aria-label="当前工作台" @change="selectSecuritiesWorkspace">

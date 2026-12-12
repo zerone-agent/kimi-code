@@ -116,7 +116,7 @@ The Yanxu new-chat page and the **插件** (Plugins) sidebar entry are available
 1. Select **证券分析师** (Securities analyst) or **投资顾问** (Investment advisor) on the new-chat page. Use the work-context control below the composer to choose a workspace. Switching roles restores the workspace previously selected for that role.
 2. Select a morning brief, daily industry intelligence, research-report review, client follow-up or account explanation to send the task and start a conversation. The current draft and attached materials are included. The conversation requests any missing company or client scope, dates and materials.
 
-Below the composer, **新建项目** (New project), **插件** (Plugins) and **资料库** (Materials) open their corresponding tools. Select the role summary on the right to inspect the work context, switch workspaces and execution environments, and review material scope and selected capabilities.
+Select the role summary below the composer to inspect the work context, switch workspaces and execution environments, and review material scope and selected capabilities. The work context includes **新建项目** (New project), **插件** (Plugins) and **资料库** (Materials). In workspace view, it also shows the current session directory and additional directories. On desktop, you can open a terminal here or use **Open In** to open the local session directory.
 
 In **插件**, find capabilities by category or keyword. **数据与工具** (Data and tools) shares its catalog and installation status with **Plugins** in Settings. Open a plugin's details to install, enable, or authorize it. Once enabled, select **在对话中使用** (Use in conversation). Coverage depends on each service and account permissions.
 
