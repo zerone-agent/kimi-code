@@ -803,6 +803,7 @@ describe('wire projection (pure)', () => {
       base_url: 'https://x.test/v1',
       default_model: 'a',
       has_api_key: true,
+      is_zerone_router: false,
       status: 'connected',
       models: ['a'],
     });
@@ -1097,6 +1098,7 @@ describe('ProviderCatalogService enumeration', () => {
           base_url: 'https://api.example.test/v1',
           default_model: 'k2',
           has_api_key: true,
+          is_zerone_router: false,
           status: 'connected',
           models: ['k2', 'turbo'],
         },
@@ -1104,6 +1106,7 @@ describe('ProviderCatalogService enumeration', () => {
           id: 'openai',
           type: 'openai',
           has_api_key: false,
+          is_zerone_router: false,
           status: 'unconfigured',
           models: ['gpt4o'],
         },

@@ -3301,6 +3301,10 @@ export class RendererSurface implements DriverActionsOn<'desktop' | 'web'> {
     const settings = await this.openSettings(verb, PROVIDERS_SETTINGS);
     const custom = settings.getByRole('heading', { name: CUSTOM_PROVIDERS, exact: true });
     await this.wait(`the ${JSON.stringify(CUSTOM_PROVIDERS)} list to load`, async () => (await custom.isVisible()) || undefined);
+    const router = settings.getByRole('button', { name: /^Zerone Router Built-in(?: |$)/ });
+    await this.wait('the built-in Zerone Router entry to be available without experimental settings', async () =>
+      (await router.isVisible()) && (await router.isEnabled()) ? true : undefined,
+    );
     return settings;
   }
 

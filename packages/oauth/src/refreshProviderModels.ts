@@ -35,11 +35,21 @@ import {
   nonEmptyString,
 } from './provider-credential';
 import { isRecord } from './utils';
+import {
+  applyZeroneRouterConfig,
+  fetchZeroneRouterModels,
+  isZeroneRouterProvider,
+  ZERONE_ROUTER_NAME,
+  ZERONE_ROUTER_PROVIDER_ID,
+} from './zerone-router';
 
 export interface RefreshProviderHost {
   getConfig(): Promise<ManagedKimiConfigShape>;
   removeProvider(providerId: string): Promise<ManagedKimiConfigShape>;
-  setConfig(patch: ManagedKimiConfigShape): Promise<ManagedKimiConfigShape>;
+  setConfig(
+    patch: ManagedKimiConfigShape,
+    expectedConfig?: ManagedKimiConfigShape,
+  ): Promise<ManagedKimiConfigShape>;
   resolveOAuthToken(providerName: string, oauthRef?: ManagedKimiOAuthRef): Promise<string>;
   readonly userAgent?: string;
 }
@@ -465,6 +475,66 @@ export async function refreshProviderModels(
 
   if (scope === 'oauth') {
     return { changed, unchanged, failed };
+  }
+
+  const routerProvider = readProvider(config, ZERONE_ROUTER_PROVIDER_ID);
+  if (
+    (targetId === undefined || targetId === ZERONE_ROUTER_PROVIDER_ID) &&
+    routerProvider !== undefined &&
+    isZeroneRouterProvider(ZERONE_ROUTER_PROVIDER_ID, routerProvider)
+  ) {
+    let routerWriteStarted = false;
+    try {
+      const apiKey = resolveProviderApiKey(routerProvider, ZERONE_ROUTER_PROVIDER_ID);
+      if (apiKey === undefined) throw new Error('A valid Zerone Router API key is required.');
+      const providerSnapshot = providerConfigSnapshot(config, ZERONE_ROUTER_PROVIDER_ID);
+      const models = await fetchZeroneRouterModels(apiKey);
+      config = await host.getConfig();
+      const currentProvider = readProvider(config, ZERONE_ROUTER_PROVIDER_ID);
+      if (
+        currentProvider !== undefined &&
+        providerConfigSnapshot(config, ZERONE_ROUTER_PROVIDER_ID) === providerSnapshot &&
+        resolveProviderApiKey(currentProvider, ZERONE_ROUTER_PROVIDER_ID) === apiKey
+      ) {
+        const next = structuredClone(config);
+        applyZeroneRouterConfig(next, { apiKey, models });
+        next.providers[ZERONE_ROUTER_PROVIDER_ID] = { ...currentProvider };
+        const aliases = new Set([
+          ...providerAliasKeys(config, ZERONE_ROUTER_PROVIDER_ID),
+          ...providerAliasKeys(next, ZERONE_ROUTER_PROVIDER_ID),
+        ]);
+        if (providerModelsEqual(config, next, ZERONE_ROUTER_PROVIDER_ID, aliases)) {
+          unchanged.push(ZERONE_ROUTER_PROVIDER_ID);
+        } else {
+          const { added, removed } = computeChanges(
+            collectModelIdsForAliases(config, aliases),
+            collectModelIdsForAliases(next, aliases),
+          );
+          routerWriteStarted = true;
+          config = await host.setConfig(
+            {
+              providers: next.providers,
+              models: next.models,
+              defaultModel: next.defaultModel,
+              thinking: next.thinking,
+            },
+            config,
+          );
+          changed.push({
+            providerId: ZERONE_ROUTER_PROVIDER_ID,
+            providerName: ZERONE_ROUTER_NAME,
+            added,
+            removed,
+          });
+        }
+      }
+    } catch (error) {
+      failed.push({
+        provider: ZERONE_ROUTER_PROVIDER_ID,
+        reason: error instanceof Error ? error.message : 'Unable to refresh Zerone Router models.',
+      });
+      if (routerWriteStarted) return { changed, unchanged, failed };
+    }
   }
 
   const openPlatformIds = Object.keys(config.providers).filter((id) => {

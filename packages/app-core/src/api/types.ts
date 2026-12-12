@@ -1017,6 +1017,7 @@ export interface AppProvider {
   baseUrl?: string;
   defaultModel?: string;
   hasApiKey: boolean;
+  isZeroneRouter?: boolean;
   status: 'connected' | 'error' | 'unconfigured';
   models?: string[];
 }
@@ -1810,6 +1811,7 @@ export interface KimiWebApi {
   listCatalogProviders(): Promise<AppCatalogProvider[]>;
   getCatalogProvider(catalogId: string): Promise<AppCatalogProvider>;
   importCatalogProvider(input: ImportCatalogProviderInput): Promise<ImportCatalogProviderResult>;
+  connectZeroneRouter(apiKey: string): Promise<ImportCatalogProviderResult>;
   importCustomRegistry(input: ImportCustomRegistryInput): Promise<ImportCustomRegistryResult>;
 
   uploadFile(input: { file: Blob; name?: string; hostId?: string; expiresInSec?: number; onProgress?: (loaded: number, total: number) => void; signal?: AbortSignal }): Promise<{ id: string; name: string; mediaType: string; size: number }>;
