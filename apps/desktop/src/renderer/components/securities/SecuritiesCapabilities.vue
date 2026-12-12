@@ -393,16 +393,12 @@ function selectSkillAction(skill: SecuritiesSkill): void {
     notice.value = `已安装「${skill.title}」，可在对话中使用。`;
 }
 
-async function installZeroneSkill(skill: SecuritiesSkill): Promise<void> {
-  if (!skill.zeroneName || skillInstalling.value) return;
+async function installSkillWithFeedback(skill: SecuritiesSkill, action: () => Promise<void>): Promise<void> {
+  if (skillInstalling.value) return;
   skillInstalling.value = true;
   skillInstallError.value = '';
   try {
-    const plugin = await installSource(`zerone:${skill.zeroneName}`);
-    if (!plugin) throw new Error(state.rowErrors[CUSTOM_INSTALL_ROW_ID] ?? '安装失败，请重试。');
-    if (!plugin.enabled || plugin.hasErrors || plugin.skillCount === 0) {
-      throw new Error('技能尚未就绪，请在插件详情中查看原因。');
-    }
+    await action();
     scope.value = 'mine';
     query.value = '';
     category.value = 'all';
@@ -414,12 +410,21 @@ async function installZeroneSkill(skill: SecuritiesSkill): Promise<void> {
   }
 }
 
+async function installZeroneSkill(skill: SecuritiesSkill): Promise<void> {
+  if (!skill.zeroneName) return;
+  await installSkillWithFeedback(skill, async () => {
+    const plugin = await installSource(`zerone:${skill.zeroneName}`);
+    if (!plugin) throw new Error(state.rowErrors[CUSTOM_INSTALL_ROW_ID] ?? '安装失败，请重试。');
+    if (!plugin.enabled || plugin.hasErrors || plugin.skillCount === 0) {
+      throw new Error('技能尚未就绪，请在插件详情中查看原因。');
+    }
+  });
+}
+
 async function installNativeSkill(): Promise<void> {
   const skill = selectedOpenSkill.value;
-  if (!skill || skillInstalling.value || skillDocumentStatus.value !== 'ready') return;
-  skillInstalling.value = true;
-  skillInstallError.value = '';
-  try {
+  if (!skill || skillDocumentStatus.value !== 'ready') return;
+  await installSkillWithFeedback(skill, async () => {
     const name = skill.nativeSkill.split(':')[1];
     const { frontmatter } = splitFrontmatter(skillDocument.value);
     if (!name || !frontmatter || frontmatterMetadata(frontmatter)?.find(({ key }) => key === 'name')?.value.trim() !== name) {
@@ -435,15 +440,7 @@ async function installNativeSkill(): Promise<void> {
     const plugin = await installSource(source);
     if (!plugin) throw new Error(state.rowErrors[CUSTOM_INSTALL_ROW_ID] ?? '安装失败，请重试。');
     if (plugin.skillCount === 0 || plugin.hasErrors) throw new Error('技能加载失败，可在插件详情中查看原因。');
-    scope.value = 'mine';
-    query.value = '';
-    category.value = 'all';
-    notice.value = `已安装「${skill.title}」，可在对话中使用。`;
-  } catch (failure) {
-    skillInstallError.value = failure instanceof Error ? failure.message : String(failure);
-  } finally {
-    skillInstalling.value = false;
-  }
+  });
 }
 
 function openPluginImport(preset?: OpenFinancePlugin): void {

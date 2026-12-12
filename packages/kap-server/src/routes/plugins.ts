@@ -31,7 +31,7 @@ import { McpServerConfigSchema } from '@moonshot-ai/agent-core-v2/mcpCore/config
 import { z } from 'zod';
 
 import { errEnvelope, okEnvelope } from '../envelope';
-import { defineRoute } from '../middleware/defineRoute';
+import { defineRoute, type GetRouteHost, type PostRouteHost } from '../middleware/defineRoute';
 import { ErrorCode } from '../protocol/error-codes';
 import {
   installPluginRequestSchema,
@@ -53,25 +53,6 @@ import {
 } from '../protocol/rest-plugin';
 import { type ActionTable, dispatchAction } from './action-dispatch';
 import { installZeroneSkillPackage } from './zerone-skill-package';
-
-interface PluginsRouteHost {
-  get(
-    path: string,
-    options: { preHandler: unknown[]; schema?: Record<string, unknown> },
-    handler: (
-      req: { id: string; params: unknown },
-      reply: { send(payload: unknown): unknown },
-    ) => Promise<void> | void,
-  ): unknown;
-  post(
-    path: string,
-    options: { preHandler: unknown[]; schema?: Record<string, unknown> },
-    handler: (
-      req: { id: string; body: unknown; params: unknown },
-      reply: { send(payload: unknown): unknown },
-    ) => Promise<void> | void,
-  ): unknown;
-}
 
 const uploadedManifestSchema = z.strictObject({
   name: z.string().regex(/^[a-z][a-z0-9_-]{0,49}$/),
@@ -238,7 +219,7 @@ function toMarketplaceDistributionWire(
 }
 
 export function registerPluginsRoutes(
-  app: PluginsRouteHost,
+  app: GetRouteHost & PostRouteHost,
   core: Scope,
 ): void {
   const marketplaceRoute = defineRoute(
@@ -337,7 +318,7 @@ export function registerPluginsRoutes(
   app.get(
     marketplaceRoute.path,
     marketplaceRoute.options,
-    marketplaceRoute.handler as Parameters<PluginsRouteHost['get']>[2],
+    marketplaceRoute.handler as Parameters<GetRouteHost['get']>[2],
   );
 
   const listRoute = defineRoute(
@@ -358,7 +339,7 @@ export function registerPluginsRoutes(
   app.get(
     listRoute.path,
     listRoute.options,
-    listRoute.handler as Parameters<PluginsRouteHost['get']>[2],
+    listRoute.handler as Parameters<GetRouteHost['get']>[2],
   );
 
   const infoRoute = defineRoute(
@@ -388,7 +369,7 @@ export function registerPluginsRoutes(
   app.get(
     infoRoute.path,
     infoRoute.options,
-    infoRoute.handler as Parameters<PluginsRouteHost['get']>[2],
+    infoRoute.handler as Parameters<GetRouteHost['get']>[2],
   );
 
   const previewRoute = defineRoute(
@@ -423,7 +404,7 @@ export function registerPluginsRoutes(
   app.post(
     previewRoute.path,
     previewRoute.options,
-    previewRoute.handler as Parameters<PluginsRouteHost['post']>[2],
+    previewRoute.handler as Parameters<PostRouteHost['post']>[2],
   );
 
   const installRoute = defineRoute(
@@ -469,7 +450,7 @@ export function registerPluginsRoutes(
   app.post(
     installRoute.path,
     installRoute.options,
-    installRoute.handler as Parameters<PluginsRouteHost['post']>[2],
+    installRoute.handler as Parameters<PostRouteHost['post']>[2],
   );
 
   const actionRoute = defineRoute(
@@ -509,7 +490,7 @@ export function registerPluginsRoutes(
   app.post(
     actionRoute.path,
     actionRoute.options,
-    actionRoute.handler as Parameters<PluginsRouteHost['post']>[2],
+    actionRoute.handler as Parameters<PostRouteHost['post']>[2],
   );
 }
 
