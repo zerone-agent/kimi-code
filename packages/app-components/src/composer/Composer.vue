@@ -1632,6 +1632,12 @@ function focus(): void {
   editor?.focus({ preventScroll: true });
 }
 
+function prependTaskPrompt(prompt: string): void {
+  if (!editor || !prompt.trim()) return;
+  editor.insertTextAt(0, prompt + (editor.getText().trim() ? '\n\n' : ''), { reviveMentions: false });
+  editor.focus();
+}
+
 function insertQuote(quote: string, comment?: string, source?: string): void {
   editor?.insertQuote({ text: quote, ...(source !== undefined && source.length > 0 ? { source } : {}) }, comment);
 }
@@ -2426,7 +2432,7 @@ watch(uiDocument, async (_next, previous, onCleanup) => {
 
 const isEmpty = () => text.value.trim().length === 0 && activeAttachmentEntries.value.length === 0;
 
-defineExpose({ loadForEdit, insertPrompt, submit: handleSubmit, insertQuote, insertScreenshotAnnotation, insertPathMention, addFiles, loadAttachmentsForEdit, restoreDraftEntries, focus, openModelMenu: (targetSid?: string) => { if (!dropdownOpen.value) toggleDropdown(targetSid); }, closeOverlays, anyPopupOpen, isEmpty, clearAfterDispatch });
+defineExpose({ loadForEdit, prependTaskPrompt, insertPrompt, submit: handleSubmit, insertQuote, insertScreenshotAnnotation, insertPathMention, addFiles, loadAttachmentsForEdit, restoreDraftEntries, focus, openModelMenu: (targetSid?: string) => { if (!dropdownOpen.value) toggleDropdown(targetSid); }, closeOverlays, anyPopupOpen, isEmpty, clearAfterDispatch });
 
 function hasAnyToolbarMenuOpen(): boolean {
   return dropdownOpen.value || permDropdownOpen.value || ctxCardOpen.value || addMenuOpen.value;

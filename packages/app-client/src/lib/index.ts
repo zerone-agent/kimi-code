@@ -25,3 +25,8 @@ export * from './dockMetrics';
 export * from './dockPills';
 export * from './appViewportVars';
 export * from './worktreeManage';
+
+export * from './knowledgeTypes';
+export * from './knowledgeAsset';
+export * from './meetingImport';
+export * from './meetingLogic';

@@ -19,6 +19,8 @@ import {
 } from '@moonshot-ai/app-core/lib';
 import { SearchSessionsDialog } from '@moonshot-ai/app-components';
 import UpdateIndicator from './UpdateIndicator.vue';
+import WorkbenchNav from '../securities/WorkbenchNav.vue';
+import { securities as workbenchState } from '../securities/state';
 import DebugMenu from './DebugMenu.vue';
 import UserMenu from './UserMenu.vue';
 import HistoryNavButtons from './window/HistoryNavButtons.vue';
@@ -83,6 +85,8 @@ const emit = defineEmits<{
   create: [];
   openDashboard: [];
   openTaskCenter: [];
+  openMeetings: [];
+  openLibrary: [];
   createInWorkspace: [workspaceId: string];
   addWorkspace: [];
   editWorkspace: [workspace: WorkspaceView];
@@ -429,7 +433,15 @@ function onLogoClick(): void {
           <Icon name="folder-tree" />
           <span>{{ t('workspace.market.dashboard') }}</span>
         </button>
-        <button v-if="client.experimentalFlags.value['securities_workspace']" class="dashboard-entry" type="button" :aria-current="client.mainView.value === 'capabilities' ? 'page' : undefined" @click="client.openCapabilities()">
+        <button class="dashboard-entry" type="button" :aria-current="client.mainView.value === 'meetings' ? 'page' : undefined" @click="emit('openMeetings')">
+          <Icon name="microphone" />
+          <span>{{ t('meeting.title') }}</span>
+        </button>
+        <button class="dashboard-entry" type="button" :aria-current="client.mainView.value === 'library' ? 'page' : undefined" @click="emit('openLibrary')">
+          <Icon name="ft-database" />
+          <span>{{ t('library.title') }}</span>
+        </button>
+        <button v-if="client.experimentalFlags.value['securities_workspace']" class="dashboard-entry" type="button" :aria-current="client.mainView.value === 'capabilities' ? 'page' : undefined" @click="workbenchState.active = false; client.openCapabilities()">
           <Icon name="plugin" /><span>插件</span>
         </button>
       </div>
@@ -448,6 +460,8 @@ function onLogoClick(): void {
           @update:model-value="setStatusTab"
         />
       </div>
+
+      <WorkbenchNav v-if="!desktopBridge" />
 
       <SessionListPanel
         ref="panelRef"

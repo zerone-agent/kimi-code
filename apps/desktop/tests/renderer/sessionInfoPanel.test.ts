@@ -609,13 +609,18 @@ describe('SessionInfoPanel', () => {
   it('wires the overflow action to the right panel', () => {
     expect(conversationPaneSource).toContain('@show-tabs="emit(\'showTabs\')"');
     expect(conversationPaneSource).toContain('preserveDraft: true');
-    expect(appSource).toContain('@show-tabs="panel.showPanel"');
+    expect(appSource).toContain('onShowTabs: panel.showPanel');
+    const conversationPanes = appSource.match(/<ConversationPane\b[^>]*\/>/g) ?? [];
+    expect(conversationPanes).toHaveLength(2);
+    for (const pane of conversationPanes) {
+      expect(pane).toContain('v-bind="conversationPaneBindings"');
+    }
     expect(appSource).not.toContain('commands.compactQueue.queued');
   });
 
   it('opens pull requests from the session info panel in the system browser', () => {
     expect(conversationPaneSource).toContain('@open-pr="(url) => emit(\'openPr\', url)"');
-    expect(appSource).toContain('@open-pr="openPr"');
+    expect(appSource).toContain('onOpenPr: openPr');
     const openPr = appSource.match(/function openPr\(url: string\): void \{([^}]*)\}/)?.[1] ?? '';
     expect(openPr).toContain("window.open(url, '_blank', 'noopener')");
     expect(openPr).not.toContain('openBrowserUrl');
