@@ -54,7 +54,7 @@ base.for([
     { model, cwd: home.workspace },
     configServices(() => ({
       providers: { [provider]: {
-        ...(ownership === 'implicit-type' ? {} : { type: 'openai' }),
+        type: ownership === 'implicit-type' ? undefined : 'openai',
         ...(ownership === 'oauth' ? { oauth } : { apiKey: 'YOUR_API_KEY' }),
         ...(ownership === 'registry' ? { source: { kind: 'apiJson', url: 'https://example.test/api.json' } } : {}),
         baseUrl,
