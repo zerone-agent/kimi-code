@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import SecuritiesIcon from './SecuritiesIcon.vue';
 import { computed, nextTick, onMounted, ref, watch } from 'vue';
 import { unzipSync, strFromU8 } from 'fflate';
 import { v4 as randomUUID } from 'uuid';
@@ -79,6 +80,7 @@ const manageOpen = ref(false);
 const importOpen = ref(false);
 const importPreset = ref<OpenFinancePlugin>();
 const zeroneLanguage = computed(() => locale.value.toLowerCase().startsWith('zh') ? 'zh' : 'en');
+const catalogSyncDate = ref('');
 const zeroneEntries = ref<ZeroneSkill[]>([]);
 const zeroneLoadedLanguage = ref('');
 const zeroneStatus = ref<'loading' | 'error' | 'ready'>('loading');
@@ -86,7 +88,14 @@ const zeroneRetry = ref(0);
 const skillDocument = ref('');
 const skillDocumentStatus = ref<'loading' | 'error' | 'ready'>('loading');
 const skillInstallError = ref('');
-const skillInstalling = ref(false);
+const installingSkill = ref<SecuritiesSkill>();
+const installFailures = ref(new Map<string, string>());
+const selectedMember = ref('');
+const bundleMembers = computed(() => {
+  const row = selectedSkillPlugin.value;
+  if (!row || !selectedSkill.value?.zeroneName) return [];
+  return pluginCapabilities.value[row.id]?.skills ?? [];
+});
 const uploadOpen = ref(false);
 const uploadTitle = ref('');
 const uploadDescription = ref('');
@@ -111,9 +120,10 @@ const pluginCards = computed(() => rows.value.map((row) => {
   return {
     row,
     key: row.catalogEntry || !row.installedPlugin ? `catalog:${row.id}` : `installed:${row.installedPlugin.id}`,
+    status: pluginStatus(row),
     title: row.displayName,
     category: metadata?.category ?? openPlugin?.category ?? '通用工具',
-    symbol: metadata?.symbol ?? openPlugin?.symbol ?? Array.from(row.displayName)[0] ?? '工',
+    icon: metadata?.id ?? openPlugin?.id ?? row.catalogEntry?.id ?? row.installedPlugin?.id ?? row.id,
     description: metadata?.description ?? openPlugin?.description ?? row.shortDescription,
     detail: metadata?.detail ?? row.longDescription,
     input: metadata?.input ?? '任务目标、资料范围与插件所需参数',
@@ -171,6 +181,7 @@ watch([tab, zeroneLanguage, zeroneRetry], async ([currentTab, language], _, clea
   try {
     const entries = await listZeroneSkills(language, controller.signal);
     if (controller.signal.aborted) return;
+    catalogSyncDate.value = new Intl.DateTimeFormat('zh-CN', { month: '2-digit', day: '2-digit' }).format(new Date());
     zeroneEntries.value = entries;
     zeroneLoadedLanguage.value = language;
     zeroneStatus.value = 'ready';
@@ -180,6 +191,7 @@ watch([tab, zeroneLanguage, zeroneRetry], async ([currentTab, language], _, clea
 });
 
 watch([selectedSkill, zeroneLanguage], async ([skill, language], _, cleanup) => {
+  selectedMember.value = '';
   skillDocument.value = '';
   skillInstallError.value = '';
   const openSkill = selectedOpenSkill.value;
@@ -240,9 +252,13 @@ const visibleSkills = computed(() =>
         .includes(query.value.trim().toLocaleLowerCase()),
   ),
 );
-const featured = computed(() =>
-  visibleSkills.value.filter((skill) => skill.featured),
-);
+const featured = computed(() => {
+  if (scope.value !== 'mine') return visibleSkills.value.filter(skill => skill.featured);
+  return visibleSkills.value
+    .filter(skill => skill.source !== 'mine')
+    .toSorted((a, b) => Number(skillReady(b)) - Number(skillReady(a)) || Number(!!b.featured) - Number(!!a.featured))
+    .slice(0, 3);
+});
 function matchesPluginFilters(plugin: { title: string; description: string | undefined; category: string }): boolean {
   return (category.value === 'all' || plugin.category === category.value) &&
     [plugin.title, plugin.description, plugin.category]
@@ -373,6 +389,15 @@ function nativeSkillRow(skill: SecuritiesSkill) {
   return rows.value.find((row) => row.installedPlugin?.id === id);
 }
 
+function skillTime(skill: SecuritiesSkill): string {
+  if (skill.source === 'mine') return `${skill.date} 上传`;
+  if (skill.date) return `${skill.date} 更新`;
+  const installedAt = nativeSkillRow(skill)?.installedPlugin?.installedAt;
+  if (installedAt) return `${installedAt.slice(0, 10)} 安装`;
+  if (skill.zeroneName && catalogSyncDate.value) return `${catalogSyncDate.value} 同步`;
+  return '暂无更新时间';
+}
+
 function skillReady(skill: SecuritiesSkill): boolean {
   if (!skill.nativeSkill && installed.value.includes(skill.id)) return true;
   const plugin = nativeSkillRow(skill)?.installedPlugin;
@@ -389,24 +414,25 @@ function selectSkillAction(skill: SecuritiesSkill): void {
     selectedSkill.value = skill;
     return;
   }
-  if (install(skill.id))
-    notice.value = `已安装「${skill.title}」，可在对话中使用。`;
+  install(skill.id);
 }
 
 async function installSkillWithFeedback(skill: SecuritiesSkill, action: () => Promise<void>): Promise<void> {
-  if (skillInstalling.value) return;
-  skillInstalling.value = true;
+  if (installingSkill.value) return;
+  installingSkill.value = skill;
+  installFailures.value.delete(skill.id);
   skillInstallError.value = '';
   try {
     await action();
-    scope.value = 'mine';
-    query.value = '';
-    category.value = 'all';
-    notice.value = `已安装「${skill.title}」，可在对话中使用。`;
+    if (selectedSkill.value?.id === skill.id && tab.value === 'skills') {
+      scope.value = 'mine';
+      query.value = '';
+      category.value = 'all';
+    }
   } catch (failure) {
-    skillInstallError.value = failure instanceof Error ? failure.message : String(failure);
+    installFailures.value.set(skill.id, failure instanceof Error ? failure.message : String(failure));
   } finally {
-    skillInstalling.value = false;
+    installingSkill.value = undefined;
   }
 }
 
@@ -424,9 +450,10 @@ async function installZeroneSkill(skill: SecuritiesSkill): Promise<void> {
 async function installNativeSkill(): Promise<void> {
   const skill = selectedOpenSkill.value;
   if (!skill || skillDocumentStatus.value !== 'ready') return;
+  const markdown = skillDocument.value;
   await installSkillWithFeedback(skill, async () => {
     const name = skill.nativeSkill.split(':')[1];
-    const { frontmatter } = splitFrontmatter(skillDocument.value);
+    const { frontmatter } = splitFrontmatter(markdown);
     if (!name || !frontmatter || frontmatterMetadata(frontmatter)?.find(({ key }) => key === 'name')?.value.trim() !== name) {
       throw new Error('技能文件的名称和目录记录不一致。');
     }
@@ -435,7 +462,7 @@ async function installNativeSkill(): Promise<void> {
       name: skill.id,
       description: skill.description,
       interface: { displayName: skill.title },
-      skill: { name, markdown: skillDocument.value, license },
+      skill: { name, markdown, license },
     });
     const plugin = await installSource(source);
     if (!plugin) throw new Error(state.rowErrors[CUSTOM_INSTALL_ROW_ID] ?? '安装失败，请重试。');
@@ -452,12 +479,19 @@ async function useSkill(skill: SecuritiesSkill): Promise<void> {
   const row = skill.zeroneName ? nativeSkillRow(skill) : undefined;
   if (row?.installedPlugin?.enabled && !row.installedPlugin.hasErrors) {
     try {
-      const { skills: available } = pluginCapabilities.value[row.id] ?? await loadPluginCapabilities(row, 'installed');
+      const capabilities = pluginCapabilities.value[row.id] ?? await loadPluginCapabilities(row, 'installed');
+      const available = capabilities.skills;
       const prefix = `${row.installedPlugin.id}:`;
-      const entry = available.find(({ name }) => name === skill.zeroneName || name === `${prefix}${skill.zeroneName}`) ?? available[0];
+      if (available.length > 1 && !selectedMember.value) {
+        pluginCapabilities.value[row.id] = capabilities;
+        selectedSkill.value = skill;
+        return;
+      }
+      const entry = available.length > 1 ? available.find(item => item.name === selectedMember.value) : available[0];
       if (!entry) throw new Error('找不到已注册的技能，请在插件详情中查看。');
       const nativeSkill = entry.name.startsWith(prefix) ? entry.name : `${prefix}${entry.name}`;
-      emit('prompt', { ...skill, nativeSkill }, `请使用 ${skill.title} 技能。`);
+      const title = available.length > 1 ? nativeSkill.slice(prefix.length) : skill.title;
+      emit('prompt', { ...skill, title, nativeSkill }, `请使用 ${title} 技能。`);
       selectedSkill.value = undefined;
     } catch (failure) {
       selectedSkill.value = skill;
@@ -596,7 +630,6 @@ function saveUpload(): void {
   scope.value = 'mine';
   category.value = 'all';
   query.value = '';
-  notice.value = `已上传并安装「${skill.title}」。`;
 }
 </script>
 
@@ -617,18 +650,16 @@ function saveUpload(): void {
           type="button"
           @click="openUpload()"
         >
-          <Icon name="plus" size="sm" aria-hidden="true" /> 上传技能</button
+          <SecuritiesIcon name="upload" /> 上传技能</button
         ><div v-else class="plugin-heading-actions">
           <label class="skill-search plugin-search"
-            ><Icon name="search" size="sm" /><input
+            ><SecuritiesIcon name="search" /><input
               v-model="query"
               type="search"
               aria-label="搜索插件"
               placeholder="搜索插件名称或用途"
           /></label>
-          <button class="btn primary" type="button" @click="openPluginImport()">
-            <Icon name="plus" size="sm" aria-hidden="true" /> 新增
-          </button>
+
         </div>
       </header>
       <div
@@ -688,14 +719,14 @@ function saveUpload(): void {
             </button>
           </nav>
           <label class="skill-search"
-            ><Icon name="search" size="sm" /><input
+            ><SecuritiesIcon name="search" /><input
               v-model="query"
               type="search"
               aria-label="搜索技能"
               placeholder="搜索技能名称、描述或发布者"
           /></label>
         </div>
-        <div class="skill-filter-row">
+        <div class="skill-filter-row" :class="{ 'plugin-filter-row': tab === 'plugins' }">
           <span>{{ tab === 'skills' ? '证券分类' : '用途分类' }}</span>
           <div
             class="skill-categories"
@@ -715,7 +746,7 @@ function saveUpload(): void {
           </div>
         </div>
         <p v-if="error" class="error" role="alert">{{ error }}</p>
-        <p v-if="notice" class="notice" role="status">{{ notice }}</p>
+        <p v-if="tab === 'plugins' && notice" class="notice status-success" role="status">{{ notice }}</p>
         <template v-if="tab === 'plugins'">
           <p v-if="state.error || state.catalogError" class="error" role="alert">
             {{ state.error || state.catalogError }}
@@ -732,7 +763,8 @@ function saveUpload(): void {
             <div class="skill-section-heading">
               <div>
                 <h2 :id="section.id">{{ section.title }}</h2>
-                <p v-if="section.id === 'securities-kimi-finance-plugins'">在 Kimi 官方市场安装与授权</p>
+                <p v-if="section.id === 'securities-code-plugins'">连接证券办公中需要的数据与资料</p>
+                <p v-else-if="section.id === 'securities-kimi-finance-plugins'">在 Kimi 官方市场安装与授权</p>
               </div>
               <span class="skill-result-count" role="status">{{ section.items.length }} 个插件</span>
             </div>
@@ -742,7 +774,7 @@ function saveUpload(): void {
                 :key="plugin.key"
                 class="plugin-catalog-card"
               >
-                <span class="plugin-catalog-icon" aria-hidden="true">{{ plugin.symbol }}</span>
+                <span class="plugin-catalog-icon" aria-hidden="true"><SecuritiesIcon :name="'row' in plugin ? plugin.icon : 'href' in plugin ? plugin.title : plugin.id" /></span>
                 <div>
                   <div class="plugin-catalog-title">
                     <h3>{{ plugin.title }}</h3>
@@ -751,7 +783,7 @@ function saveUpload(): void {
                   <p v-if="plugin.description">{{ plugin.description }}</p>
                   <div class="plugin-catalog-footer">
                     <template v-if="'row' in plugin">
-                      <span class="plugin-connection">{{ pluginStatus(plugin.row) }}</span>
+                      <span class="plugin-connection" :class="{ 'status-success': plugin.status.startsWith('已') }">{{ plugin.status }}</span>
                       <button class="link-button" type="button" @click="selectedPluginKey = plugin.key">
                         查看详情 ↗
                       </button>
@@ -798,6 +830,9 @@ function saveUpload(): void {
               查看所有插件
             </button>
           </div>
+          <button class="btn primary plugin-add" type="button" @click="openPluginImport()">
+            <Icon name="plus" size="sm" aria-hidden="true" /> 新增
+          </button>
           <p class="skills-page-note">
             真实数据与账号权限需单独接入。<button
               class="link-button"
@@ -869,13 +904,13 @@ function saveUpload(): void {
                   <p>{{ skill.description }}</p>
                   <div class="skill-meta">
                     <span>{{ skill.publisher }}</span
-                    ><span v-if="skill.date" class="skill-meta-date">{{ skill.date }} 更新</span>
+                    ><span v-if="skill.date || scope === 'mine'" class="skill-meta-date">{{ skillTime(skill) }}</span>
                   </div>
                 </button>
                 <div class="skill-card-footer">
                   <span class="skill-category-label">{{ skill.category }}</span
                   ><template v-if="skillReady(skill)"
-                    ><span class="skill-installed">已安装</span
+                    ><span class="skill-installed status-success">已安装</span
                     ><button
                       class="skill-use"
                       type="button"
@@ -886,12 +921,15 @@ function saveUpload(): void {
                   ><button
                     v-else
                     class="skill-install"
+                    :disabled="installingSkill?.id === skill.id"
                     type="button"
                     @click="selectSkillAction(skill)"
                   >
-                    <Icon name="plus" size="sm" aria-hidden="true" /> 安装
+                    <template v-if="installingSkill?.id === skill.id">正在安装…</template>
+                    <template v-else><Icon name="plus" size="sm" aria-hidden="true" /> 安装</template>
                   </button>
                 </div>
+                <p v-if="installFailures.has(skill.id)" class="error" role="alert">{{ installFailures.get(skill.id) }}</p>
               </article>
             </div>
           </section>
@@ -928,9 +966,6 @@ function saveUpload(): void {
       :open="true"
       :title="selectedSkill.title"
       size="md"
-      :close-on-overlay="!skillInstalling"
-      :close-on-esc="!skillInstalling"
-      :hide-close="skillInstalling"
       @close="selectedSkill = undefined"
       ><div class="skill-detail-meta">
         <span>{{
@@ -948,9 +983,18 @@ function saveUpload(): void {
         }}</span
         ><span>{{ selectedSkill.category }}</span
         ><span>{{ selectedSkill.publisher }}</span
-        ><span v-if="skillReady(selectedSkill)">已安装</span>
+        ><span v-if="skillReady(selectedSkill)" class="status-success">已安装</span>
       </div>
       <p class="detail-description">{{ selectedSkill.description }}</p>
+      <label v-if="bundleMembers.length > 1" class="bundle-picker">
+        选择子技能
+        <select v-model="selectedMember">
+          <option disabled value="">请选择要使用的技能</option>
+          <option v-for="member in bundleMembers" :key="member.name" :value="member.name">
+            {{ member.name.split(':').at(-1) }}
+          </option>
+        </select>
+      </label>
       <template v-if="selectedSkill.zeroneName || selectedOpenSkill">
         <p v-if="skillDocumentStatus === 'loading'" role="status">正在读取技能说明…</p>
         <p v-else-if="skillDocumentStatus === 'error'" class="error" role="alert">技能说明暂时无法读取，请打开来源查看。</p>
@@ -981,7 +1025,12 @@ function saveUpload(): void {
       <p v-if="selectedSkill.zeroneName" class="detail-description">
         安装时会从源码下载技能和随附文件。需要额外应用或登录的功能，请查看来源说明。
       </p>
-      <p v-if="skillInstallError" class="error" role="alert">{{ skillInstallError }}</p>
+      <p v-if="installingSkill && (selectedOpenSkill || selectedSkill.zeroneName)" class="notice" role="status">
+        正在安装「{{ installingSkill.title }}」，可关闭窗口继续浏览。
+      </p>
+      <p v-if="skillInstallError || installFailures.has(selectedSkill.id)" class="error" role="alert">
+        {{ skillInstallError || installFailures.get(selectedSkill.id) }}
+      </p>
       <template #foot
         ><a
           v-if="selectedSkill.zeroneName || selectedSkill.kimiOfficial || selectedOpenSkill"
@@ -1007,6 +1056,7 @@ function saveUpload(): void {
           ><button
             class="btn primary"
             type="button"
+            :disabled="bundleMembers.length > 1 && !selectedMember"
             @click="useSkill(selectedSkill)"
           >
             使用技能
@@ -1023,9 +1073,9 @@ function saveUpload(): void {
             v-else
             class="btn primary"
             type="button"
-            :disabled="skillInstalling || (!!selectedOpenSkill && skillDocumentStatus !== 'ready')"
+            :disabled="!!installingSkill || (!!selectedOpenSkill && skillDocumentStatus !== 'ready')"
             @click="selectedSkill.zeroneName ? installZeroneSkill(selectedSkill) : installNativeSkill()"
-          >{{ skillInstalling ? '正在安装…' : '安装技能' }}</button>
+          >{{ installingSkill?.id === selectedSkill.id ? '正在安装…' : '安装技能' }}</button>
         </template>
         <template v-else
           ><button class="btn" type="button" @click="selectedSkill = undefined">
@@ -1049,7 +1099,7 @@ function saveUpload(): void {
       ><p v-if="selectedPlugin.description" class="detail-description">{{ selectedPlugin.description }}</p>
       <dl class="skill-detail-spec">
         <dt>连接状态</dt>
-        <dd>{{ pluginStatus(selectedPlugin.row) }}</dd>
+        <dd :class="{ 'status-success': selectedPlugin.status.startsWith('已') }">{{ selectedPlugin.status }}</dd>
         <dt>需要准备</dt>
         <dd>{{ selectedPlugin.input }}</dd>
       </dl>
@@ -1120,7 +1170,7 @@ function saveUpload(): void {
             aria-label="选择技能文件"
             @change="readUpload"
         /></label>
-        <p class="skill-upload-feedback" role="status">
+        <p class="skill-upload-feedback" :class="{ 'status-success': !uploading && uploadFilename && !uploadError }" role="status">
           {{
             uploading
               ? '正在读取技能说明…'

@@ -19,6 +19,7 @@ import {
 } from '@moonshot-ai/app-core/lib';
 import { SearchSessionsDialog } from '@moonshot-ai/app-components';
 import UpdateIndicator from './UpdateIndicator.vue';
+import SecuritiesIcon from './securities/SecuritiesIcon.vue';
 import WorkbenchNav from '../securities/WorkbenchNav.vue';
 import { securities as workbenchState } from '../securities/state';
 import DebugMenu from './DebugMenu.vue';
@@ -441,8 +442,8 @@ function onLogoClick(): void {
           <Icon name="ft-database" />
           <span>{{ t('library.title') }}</span>
         </button>
-        <button v-if="client.experimentalFlags.value['securities_workspace']" class="dashboard-entry" type="button" :aria-current="client.mainView.value === 'capabilities' ? 'page' : undefined" @click="workbenchState.active = false; client.openCapabilities()">
-          <Icon name="plugin" /><span>插件</span>
+        <button v-if="client.experimentalFlags.value['securities_workspace']" class="dashboard-entry plugin-entry" type="button" :aria-current="client.mainView.value === 'capabilities' ? 'page' : undefined" @click="workbenchState.active = false; client.openCapabilities()">
+          <SecuritiesIcon name="apps" /><span>插件</span>
         </button>
       </div>
 
@@ -881,6 +882,12 @@ function onLogoClick(): void {
   font-family: var(--font-mono);
   color: var(--color-text-muted);
 }
+.sidebar-actions .plugin-entry[aria-current='page'] {
+  background: #eef1fb;
+  color: #2b3f94;
+  border-radius: 7px;
+}
+.sidebar-actions .plugin-entry svg { width: 20px; height: 20px; flex: none; }
 </style>
 
 <style scoped src="@moonshot-ai/app-components/sidebar-row-button.css"></style>

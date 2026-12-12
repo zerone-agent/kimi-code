@@ -296,29 +296,67 @@ function createPreviewPanel() {
   return { api, expanded, tab, target };
 }
 
+it('updates the role and recommendations when switching securities workspaces', async () => {
+  showProjects();
+  mockExperimentalFlags.value = { securities_workspace: true };
+  mockWorkspacesView.value = [{ ...localWs, name: '投顾工作台' }, { ...remoteWs, name: '投研工作台' }];
+  const { el } = mountPane(DesktopConversationPane);
+  await nextTick();
+  expect(el.querySelector('.home-rec-grid')?.textContent).toContain('智能客户回访');
+  mockActiveWorkspaceId.value = remoteWs.id;
+  await nextTick();
+  expect(el.querySelector('.home-rec-grid')?.textContent).toContain('研究报告检查');
+  expect(el.querySelector('.home-rec-grid')?.textContent).not.toContain('智能客户回访');
+});
+
+it('shows the four securities shortcuts and sends the selected market question', async () => {
+  mockExperimentalFlags.value = { securities_workspace: true };
+  const { el, onSubmit } = mountPane(DesktopConversationPane);
+  await nextTick();
+  el.querySelector<HTMLButtonElement>('[aria-label="查看工作上下文"]')!.click();
+  await nextTick();
+  document.querySelector<HTMLButtonElement>('.mode-switch button:last-child')!.click();
+  await nextTick();
+  const cards = [...el.querySelectorAll<HTMLButtonElement>('.chat-suggestions button')];
+  expect(cards.map(card => card.querySelector('b')?.textContent)).toEqual([
+    '读懂市场', '比较公司', '跟踪行业', '准备晨会',
+  ]);
+  cards[0]!.click();
+  await nextTick();
+  expect(onSubmit).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+    text: '概括今天A股市场的主要变化，并说明可能影响哪些行业。',
+  }));
+});
+
 it.each([false, true])('sends a securities recommendation on click with workspace selected %s', async (withWorkspace) => {
   if (withWorkspace) showLocalProject();
   mockExperimentalFlags.value = { securities_workspace: true };
   useSecurities().selectRole('research');
   const { el, onSubmit, onAddWorkspace, onOpenWorkspaceFiles } = mountPane(DesktopConversationPane);
   await nextTick();
+  const context = el.querySelector<HTMLButtonElement>('[aria-label="查看工作上下文"]')!;
+  expect(el.querySelector('[aria-label="选择对话工作台"]')).not.toBeNull();
+  expect(el.querySelectorAll('.home-recommendation')).toHaveLength(3);
   el.querySelector<HTMLButtonElement>('.home-recommendation')!.click();
   await nextTick();
   expect(document.querySelector('[role="dialog"]')).toBeNull();
   expect(onSubmit).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
     text: expect.stringContaining('根据已选行情准备一份晨会简报'),
   }));
-  expect(el.querySelector('.securities-context')?.textContent).toContain('晨会简报');
-  expect([...el.querySelectorAll('.securities-context button')].map((item) => item.textContent?.trim())).toEqual([
-    '新建项目', '插件', '资料库', '证券分析师 · 晨会简报',
+  expect(context.textContent).toContain('证券分析师 · 晨会简报');
+  context.click();
+  await nextTick();
+  expect([...document.querySelectorAll('.context-actions button')].map((item) => item.textContent?.trim())).toEqual([
+    '新建项目', '插件', '资料库',
   ]);
   expect(el.querySelector('.ws-pill-row')).toBeNull();
-  const materials = [...el.querySelectorAll<HTMLButtonElement>('.securities-context button')].find(button => button.textContent?.includes('资料库'))!;
+  const materials = [...document.querySelectorAll<HTMLButtonElement>('.context-actions button')].find(button => button.textContent?.includes('资料库'))!;
   expect(materials.disabled).toBe(false);
   materials.click();
   expect(onOpenWorkspaceFiles).toHaveBeenCalledTimes(withWorkspace ? 1 : 0);
   expect(onAddWorkspace).toHaveBeenCalledTimes(withWorkspace ? 0 : 1);
-  el.querySelector<HTMLButtonElement>('[aria-label="查看工作上下文"]')!.click();
+  await nextTick();
+  context.click();
   await nextTick();
   expect(document.querySelector('[role="dialog"]')?.textContent).toContain('当前工作台与已添加材料');
   expect(document.querySelector('[role="dialog"]')?.textContent).toContain('晨会简报');

@@ -405,6 +405,28 @@ describe('server-v2 /api/v1 plugins', () => {
     return archive;
   }
 
+  it('installs all skills from a Zerone bundle with the shared runtime', async () => {
+    const currentFetch = globalThis.fetch;
+    vi.stubGlobal('fetch', async (input: string | URL | Request, init?: RequestInit) => {
+      const match = /^https:\/\/codeload.github.com\/JimLiu\/baoyu-skills\/zip\/([a-f0-9]{40})$/.exec(fetchInputUrl(input));
+      if (!match) return currentFetch(input, init);
+      const root = `baoyu-skills-${match[1]}`;
+      const archive = zipArchive({
+        [`${root}/LICENSE`]: 'Example license',
+        [`${root}/package.json`]: '{}',
+        [`${root}/package-lock.json`]: '{}',
+        [`${root}/packages/common/data.txt`]: 'shared',
+        [`${root}/scripts/data.txt`]: 'shared',
+        [`${root}/skills/baoyu-first/SKILL.md`]: '---\nname: baoyu-first\ndescription: First skill\n---\nFirst',
+        [`${root}/skills/baoyu-second/SKILL.md`]: '---\nname: baoyu-second\ndescription: Second skill\n---\nSecond',
+      });
+      return new Response(new Uint8Array(archive));
+    });
+    const result = await call('POST', '/api/v1/plugins', { source: 'zerone:baoyu-skills' });
+    expect(result.body.code, result.body.msg).toBe(0);
+    expect(result.body.data).toMatchObject({ id: 'zerone-baoyu-skills', skill_count: 2, enabled: true });
+  });
+
   it('installs, lists, disables, enables, and removes a custom plugin', async () => {
     const empty = await call<{ plugins: unknown[] }>('GET', '/api/v1/plugins');
     expect(empty.body.data.plugins).toEqual([]);

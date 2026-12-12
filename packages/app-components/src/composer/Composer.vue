@@ -172,6 +172,7 @@ const props = defineProps<{
   deferSubmitReset?: boolean;
   draftScopeKey?: string;
   placeholderText?: string;
+  extraAddItem?: { label: string; action: () => void };
   extraBuiltinCommands?: readonly SlashCommand[];
   onCaptureScreenshot?: () => void;
   screenshotShortcutKeys?: string[];
@@ -2547,7 +2548,14 @@ function closeAddMenu(): void {
 }
 
 const addItems = computed(() => {
-  const items: { id: string; icon: IconName; nameKey: string; descKey?: string; shortcutKeys?: string[]; action: () => void }[] = [];
+  const items: { id: string; icon: IconName; nameKey: string; label?: string; descKey?: string; shortcutKeys?: string[]; action: () => void }[] = [];
+  const extra = props.extraAddItem;
+  if (extra) {
+    items.push({ id: 'extra', icon: 'file-text', nameKey: 'composer.addMenu', label: extra.label, action: () => {
+      closeAddMenu();
+      extra.action();
+    } });
+  }
   if (hasUpload.value) {
     items.push({ id: 'files', icon: 'attachment', nameKey: 'composer.addFiles', descKey: 'composer.addFilesDesc', action: onAddFiles });
   }
@@ -2572,7 +2580,7 @@ const addItems = computed(() => {
 
 function selectAddItem(item: { id?: string; action: () => void }): void {
   item.action();
-  if (isMobile.value && item.id === 'files') return;
+  if (item.id === 'extra' || (isMobile.value && item.id === 'files')) return;
   focus();
 }
 
@@ -3506,6 +3514,7 @@ watch(() => client.activeSessionId.value, () => { closeDropdown(); closePermDrop
       </IconButton>
     </div>
     <div class="composer-card" :class="{ 'labels-collapsed': toolbarLabelsCollapsed, 'has-media': activeMediaEntries.length > 0 }">
+      <slot name="before-input" />
       <ComposerMediaRail
         v-if="activeMediaEntries.length > 0"
         :entries="activeMediaEntries"
@@ -3551,7 +3560,7 @@ watch(() => client.activeSessionId.value, () => { closeDropdown(); closePermDrop
                   @click="selectAddItem(item)"
                 >
                   <span class="am-icon"><Icon :name="item.icon" size="sm" /></span>
-                  <span class="am-name">{{ t(item.nameKey) }}</span>
+                  <span class="am-name">{{ item.label ?? t(item.nameKey) }}</span>
                   <span v-if="item.descKey" class="am-desc">{{ t(item.descKey) }}</span>
                 </button>
                 <ComposerScreenshotShortcut
@@ -3633,6 +3642,7 @@ watch(() => client.activeSessionId.value, () => { closeDropdown(); closePermDrop
             <Icon name="plus" />
           </IconButton>
 
+          <slot name="attachment-summary" :count="activeAttachmentEntries.length" />
           <Tooltip v-if="status && !isSideChat" :text="toolbarLabelsCollapsed ? permLabel : null">
             <span
               ref="permPillRef"
@@ -4034,7 +4044,7 @@ watch(() => client.activeSessionId.value, () => { closeDropdown(); closePermDrop
             @click="selectAddItem(item)"
           >
             <span class="am-icon"><Icon :name="item.icon" size="sm" /></span>
-            <span class="am-name">{{ t(item.nameKey) }}</span>
+            <span class="am-name">{{ item.label ?? t(item.nameKey) }}</span>
             <span v-if="item.descKey" class="am-desc">{{ t(item.descKey) }}</span>
           </button>
           <ComposerScreenshotShortcut
