@@ -52,10 +52,14 @@ export interface MarketSeries {
   fetched_at: string;
 }
 
+export type DashboardHistoryReader = (security: Security, days: number, adjustment: MarketSeries['adjustment'], now: number) => Promise<MarketSeries | undefined>;
+
+export type DashboardQuoteReader = (fallback: MarketSnapshot, now: number) => Promise<MarketSnapshot | undefined>;
+
 export interface IDashboardMarketData {
   search(query: string, signal?: AbortSignal): Promise<Security[]>;
-  snapshots(symbols: string[], signal?: AbortSignal): Promise<MarketSnapshot[]>;
-  series(symbol: string, days: number, adjustment: MarketSeries['adjustment'], signal?: AbortSignal): Promise<MarketSeries>;
+  snapshots(symbols: string[], signal?: AbortSignal, datasource?: { workspaceId: string; read: DashboardQuoteReader }): Promise<MarketSnapshot[]>;
+  series(symbol: string, days: number, adjustment: MarketSeries['adjustment'], signal?: AbortSignal, history?: { workspaceId: string; read: DashboardHistoryReader }): Promise<MarketSeries>;
 }
 
 export const IDashboardMarketData: ServiceIdentifier<IDashboardMarketData> = createDecorator('dashboardMarketData');
@@ -117,7 +121,7 @@ function price(raw: string | undefined) {
   return value === 0 ? null : value;
 }
 
-function sourceTime(raw: string | undefined, market: Security['market'], now: number) {
+export function parseDashboardQuoteTime(raw: string | undefined, market: Security['market'], now: number) {
   const normalized = raw?.replace(/^(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})$/u, '$1-$2-$3 $4:$5:$6').replaceAll('/', '-');
   if (!normalized || !/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/u.test(normalized) || !validMarketDate(normalized.slice(0, 10))) {
     throw new DashboardMarketDataError('行情源时间无效');
@@ -177,13 +181,13 @@ function parseQuote(symbol: string, fields: readonly string[], now: number): Res
       volume: rawVolume === null ? null : rawVolume * (security.market === 'CN' ? 100 : security.market === 'HK' && security.kind === 'index' ? 10_000 : 1),
       volume_unit: security.market === 'HK' && security.kind === 'index' ? 'currency' : 'shares',
       market_cap: rawMarketCap === null || rawMarketCap === 0 ? null : rawMarketCap * 100_000_000,
-      source_time: sourceTime(fields[30], security.market, now), fetched_at: new Date(now).toISOString(), source,
+      source_time: parseDashboardQuoteTime(fields[30], security.market, now), fetched_at: new Date(now).toISOString(), source,
     },
     provider_symbol: security.market === 'US' ? `us${fields[2]}` : symbol,
   };
 }
 
-function parseBar(row: readonly unknown[], multiplier: number): DailyBar {
+export function parseDashboardBar(row: readonly unknown[], multiplier: number): DailyBar {
   const [date, openText, closeText, highText, lowText, volumeText] = row;
   if (typeof date !== 'string' || !validMarketDate(date) || [openText, closeText, highText, lowText, volumeText].some((value) => typeof value !== 'string')) {
     throw new DashboardMarketDataError('日 K 数据格式无效');
@@ -298,19 +302,37 @@ export class DashboardMarketData {
     }, signal);
   }
 
-  async snapshots(symbols: string[], signal?: AbortSignal): Promise<MarketSnapshot[]> {
+  async snapshots(symbols: string[], signal?: AbortSignal, datasource?: { workspaceId: string; read: DashboardQuoteReader }): Promise<MarketSnapshot[]> {
     const results = await this.quotes(symbols, signal);
-    return [...new Set(symbols)].map((symbol) => results.find((result) => result.snapshot.security.symbol === symbol)!.snapshot);
+    const snapshots = [...new Set(symbols)].map(symbol => results.find(result => result.snapshot.security.symbol === symbol)!.snapshot);
+    if (!datasource) return snapshots;
+    return Promise.all(snapshots.map(async fallback => {
+      const snapshot = await this.cached(
+        `datasource-quote:${datasource.workspaceId}:${fallback.security.symbol}`, 300_000,
+        () => datasource.read(fallback, this.now()).catch(() => undefined), signal,
+      );
+      if (!snapshot) return fallback;
+      const matchingClose = snapshot.source_time.slice(0, 10) === fallback.source_time.slice(0, 10)
+        && snapshot.price === fallback.price && snapshot.change_percent === fallback.change_percent;
+      return matchingClose || Date.parse(snapshot.source_time) + 60_000 > Date.parse(fallback.source_time) ? snapshot : fallback;
+    }));
   }
 
-  async series(symbol: string, days: number, adjustment: MarketSeries['adjustment'], signal?: AbortSignal): Promise<MarketSeries> {
+  async series(symbol: string, days: number, adjustment: MarketSeries['adjustment'], signal?: AbortSignal, history?: { workspaceId: string; read: DashboardHistoryReader }): Promise<MarketSeries> {
     validateSymbol(symbol);
     if (!Number.isInteger(days) || days < 2 || days > 640) throw new DashboardMarketDataError('日 K 区间须为 2 至 640 个交易日');
     if (!['none', 'forward', 'backward'].includes(adjustment)) throw new DashboardMarketDataError('复权选项无效');
-    return this.cached(`series:${symbol}:${days}:${adjustment}`, 60_000, async () => {
+    return this.cached(`series:${history?.workspaceId ?? ''}:${symbol}:${days}:${adjustment}`, 60_000, async () => {
       const quote = (await this.quotes([symbol]))[0]!;
       const security = quote.snapshot.security;
       if (security.kind === 'index' && adjustment !== 'none') throw new DashboardMarketDataError('指数不适用复权，请选择不复权');
+      if (history) {
+        const historical = await this.cached(
+          `datasource:${history.workspaceId}:${symbol}:${days}:${adjustment}`, 900_000,
+          () => history.read(security, days, adjustment, this.now()).catch(() => undefined), signal,
+        );
+        if (historical) return historical;
+      }
       const endpoint = security.kind === 'index' ? 'fqkline' : security.market === 'HK' ? 'hkfqkline' : security.market === 'US' ? 'usfqkline' : 'fqkline';
       const fq = adjustment === 'forward' ? 'qfq' : adjustment === 'backward' ? 'hfq' : '';
       const url = new URL(`https://web.ifzq.gtimg.cn/appstock/app/${endpoint}/get`);
@@ -328,7 +350,7 @@ export class DashboardMarketData {
       const rows = data[adjustment === 'forward' ? 'qfqday' : adjustment === 'backward' ? 'hfqday' : 'day'];
       if (!rows?.length) throw new DashboardMarketDataError('行情源没有提供所选复权口径的数据');
       if (rows.length < 2 || rows.length > days) throw new DashboardMarketDataError('日 K 数据不足或超出请求区间');
-      const bars = rows.map((row) => parseBar(row, security.market === 'CN' ? 100 : 1));
+      const bars = rows.map((row) => parseDashboardBar(row, security.market === 'CN' ? 100 : 1));
       for (let index = 0; index < bars.length; index += 1) {
         const date = Date.parse(bars[index]!.date);
         const previous = index > 0 ? Date.parse(bars[index - 1]!.date) : undefined;
