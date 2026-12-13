@@ -791,6 +791,19 @@ export function createComposerEditor(host: HTMLElement, options: ComposerEditorO
       view.focus();
     },
 
+    removeQuote(source: string, text: string): boolean {
+      const positions: { from: number; to: number }[] = [];
+      view.state.doc.descendants((node, pos) => {
+        if (node.type.name === 'quote' && node.attrs.source === source && node.attrs.text === text) positions.push({ from: pos, to: pos + node.nodeSize });
+      });
+      if (!positions.length) return false;
+      const transaction = view.state.tr;
+      for (const position of positions.toReversed()) transaction.delete(position.from, position.to);
+      view.dispatch(transaction.scrollIntoView());
+      view.focus();
+      return true;
+    },
+
     upsertAttachmentEntry(entry: AttachmentEntry): void {
       upsertResourceEntry(entry);
       view.dispatch(

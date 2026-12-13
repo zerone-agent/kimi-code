@@ -2,10 +2,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApp, h, nextTick, type App } from 'vue';
 import Workbench from '../../src/renderer/securities/Workbench.vue';
+import quotes from '../../src/renderer/securities/quotes.json';
 import WorkbenchNav from '../../src/renderer/securities/WorkbenchNav.vue';
 import { activateRealSession, formatMaterialQuote, workbenchDraftScope } from '../../src/renderer/securities/real-session';
 import {
   bindKimiSession,
+  activeSession,
   findWorkbenchSession,
   createDesk,
   newSession,
@@ -68,11 +70,11 @@ describe('证券工作台前端演示', () => {
     expect(renamed).toHaveBeenCalledWith(session, '新的会话标题');
   });
   it.each([
-    ['投行项目经理', 'banking', 'project', '项目资料自动检查'],
-    ['机构销售', 'sales', 'reports', '准备机构客户路演资料清单'],
+    ['投行项目人员', 'banking', 'project', '项目资料自动检查'],
+    ['机构销售', 'sales', 'reports', '核对版本，整理路演资料'],
   ] as const)('选择%s预设后可创建对应工作台和独立会话', async (name, role, tab, task) => {
     await click(name);
-    expect(host.querySelector('[role="dialog"]')?.textContent).toContain(`${name} · 岗位预设`);
+    expect(host.querySelector('[role="dialog"]')?.textContent).toContain(name);
     await click('确认创建并进入对话');
     expect(securities.desks[0]).toMatchObject({ role, name: `${name}工作台`, sessions: [{ tab }] });
     expect(host.querySelector('[aria-label="工作台右栏"]')?.textContent).toContain(`${name}工作台`);
@@ -186,9 +188,10 @@ describe('证券工作台前端演示', () => {
     await nextTick();
     await click('比亚迪 经营数据更新');
     expect(host.textContent).toContain('本地构造的虚构样例');
-    expect(host.textContent).toContain('100.00 亿元');
-    expect(host.textContent).toContain('110.00 亿元');
-    expect(host.textContent).toContain('10.00%');
+    expect(host.textContent).toContain('净利润');
+    expect(host.textContent).toContain('2.00 亿元');
+    expect(host.textContent).toContain('2.40 亿元');
+    expect(host.textContent).toContain('20.0%');
     expect(host.textContent).toContain('不代表公司实际披露');
   });
 
@@ -209,16 +212,16 @@ describe('证券工作台前端演示', () => {
     app.unmount();
     createDesk('research', '分析师台');
     const task = vi.fn();
-    const material = vi.fn();
+    const material = vi.fn((_material, complete: (success: boolean) => void) => complete(true));
     app = createApp({ render: () => h(Workbench, { onTaskPrompt: task, onSelectMaterial: material }, { conversation: () => h('div', '真实会话') }) });
     app.mount(host);
     await nextTick();
     await click('准备晨会简报');
-    expect(task).toHaveBeenCalledWith('请根据所选行情和公告准备晨会简报。');
+    expect(task).toHaveBeenCalledWith('请根据所选行情和公告准备晨会简报。', securities.sessionId);
     await click('宁德时代关于签订重大合同的公告');
     expect(material).not.toHaveBeenCalled();
     await click('用于本次提问');
-    expect(material).toHaveBeenCalledWith(expect.objectContaining({ name: '宁德时代关于签订重大合同的公告', version: expect.stringContaining('v1'), content: expect.stringContaining('合同金额') }));
+    expect(material).toHaveBeenCalledWith(expect.objectContaining({ name: '宁德时代关于签订重大合同的公告', version: expect.stringContaining('v1'), content: expect.stringContaining('合同金额') }), expect.any(Function));
   });
 
   it('真实对话槽位与工作台右栏同时显示，不展示演示发送框', async () => {
@@ -268,12 +271,24 @@ describe('证券工作台前端演示', () => {
     expect(completed.textContent).toContain('不代表真实处理步骤');
   });
 
+  it('投顾右栏按原型显示两项任务并覆盖逾期与今日待办', async () => {
+    createDesk('advisor', '客户服务');
+    await nextTick();
+    const actions = host.querySelectorAll<HTMLButtonElement>('.customer-actions button');
+    expect([...actions].map((button) => button.textContent?.trim())).toEqual(['智能客户回访 ↗', '客户账户解释 ↗']);
+    actions[0]!.click();
+    await nextTick();
+    expect(activeSession()?.input).toContain('逾期优先');
+    expect(activeSession()?.input).toContain('今日待办');
+  });
+
   it('投顾账户任务展示对应的演示稿及待核实提示', async () => {
     vi.useFakeTimers();
     createDesk('advisor', '客户服务');
     const current = securities.desks[0]!.sessions[0]!;
     await nextTick();
-    await click('解释账户变化');
+    host.querySelector<HTMLButtonElement>('.customer-actions button:nth-child(2)')!.click();
+    await nextTick();
     expect(current.messages).toHaveLength(0);
     await click('发送');
     vi.advanceTimersByTime(4000);
@@ -300,6 +315,133 @@ describe('证券工作台前端演示', () => {
     expect(input.value).toContain('准备晨会简报');
     expect(securities.desks[0]!.sessions[0]!.materials).toHaveLength(1);
     expect(securities.desks[0]!.sessions[0]!.messages).toHaveLength(0);
+  });
+
+  it('真实会话选用公告后关闭资料详情并保留选择事件', async () => {
+    app.unmount();
+    const selected = vi.fn((_material, complete?: (success: boolean) => void) => complete?.(true));
+    createDesk('research', '研究工作台');
+    app = createApp({ render: () => h(Workbench, { onSelectMaterial: selected }, { conversation: () => h('div', '真实会话') }) });
+    app.mount(host);
+    await click('宁德时代关于签订重大合同的公告');
+    expect(host.querySelector('.source-modal')).not.toBeNull();
+    await click('用于本次提问');
+    expect(selected).toHaveBeenCalledOnce();
+    expect(host.querySelector('.source-modal')).toBeNull();
+  });
+
+  it('真实会话选材失败时保留资料详情以便重试', async () => {
+    app.unmount();
+    const selected = vi.fn((_material, complete?: (success: boolean) => void) => complete?.(false));
+    createDesk('research', '研究工作台');
+    app = createApp({ render: () => h(Workbench, { onSelectMaterial: selected }, { conversation: () => h('div', '真实会话') }) });
+    app.mount(host);
+    await click('宁德时代关于签订重大合同的公告');
+    await click('用于本次提问');
+    expect(selected).toHaveBeenCalledOnce();
+    expect(host.querySelector('.source-modal')?.textContent).toContain('宁德时代关于签订重大合同的公告');
+  });
+
+  it('客户名单的账户解释任务绑定新切换的客户会话', async () => {
+    app.unmount();
+    const task = vi.fn();
+    const desk = createDesk('advisor', '投顾工作台');
+    const general = desk.sessions[0]!;
+    app = createApp({ render: () => h(Workbench, { onTaskPrompt: task }, { conversation: () => h('div', '真实会话') }) });
+    app.mount(host);
+    const card = [...host.querySelectorAll<HTMLElement>('.client-card')].find((item) => item.textContent?.includes('王女士'))!;
+    const button = [...card.querySelectorAll('button')].find((item) => item.textContent?.includes('解释账户'))!;
+    button.click();
+    await nextTick();
+    const customer = desk.sessions.find((item) => item.customer === '王女士')!;
+    expect(customer.id).not.toBe(general.id);
+    expect(task).toHaveBeenCalledWith('请解释本期账户变化并列出待核实项。', customer.id);
+  });
+
+  it('清空当前草稿后保留编辑器并允许继续输入', async () => {
+    const desk = createDesk('research', '研究工作台');
+    const current = desk.sessions[0]!;
+    current.tab = 'artifacts';
+    current.draft = '原始正文';
+    current.activeDraftId = 'draft-1';
+    current.drafts = [{ id: 'draft-1', name: '测试稿', content: '原始正文', created: 1 }];
+    await nextTick();
+    const editor = host.querySelector<HTMLTextAreaElement>('[aria-label="编辑产物"]')!;
+    editor.value = '';
+    editor.dispatchEvent(new Event('input'));
+    await nextTick();
+    expect(host.querySelector('[aria-label="编辑产物"]')).toBe(editor);
+    const save = [...host.querySelectorAll<HTMLButtonElement>('.doc-toolbar button')].find((button) => button.textContent?.includes('保存到工作台'))!;
+    expect(save.disabled).toBe(true);
+    editor.value = '重新输入';
+    editor.dispatchEvent(new Event('input'));
+    await nextTick();
+    expect(current.draft).toBe('重新输入');
+    expect(current.drafts[0]!.content).toBe('重新输入');
+    expect(save.disabled).toBe(false);
+  });
+
+  it('真实输入框点击草稿引用回到原稿选区，普通资料不触发', async () => {
+    app.unmount();
+    const desk = createDesk('research', '研究工作台');
+    const current = desk.sessions[0]!;
+    current.drafts = [{ id: 'draft-1', name: '测试稿', content: '第一段\n第二段', created: 1 }];
+    const material = { id: 'quote-1', name: '测试稿', version: '所选段落', kind: '稿件' as const, content: '第二段', localDraft: true, quotedDraftId: 'draft-1', selectionStart: 4, selectionEnd: 7 };
+    const quote = formatMaterialQuote(material);
+    current.materialCatalog = [material];
+    app = createApp({ render: () => h(Workbench, null, { conversation: () => h('div', [h('span', { class: 'quote-pill', 'data-quote-text': '普通资料', 'data-quote-source': '公告' }, '普通资料'), h('span', { class: 'quote-pill', 'data-quote-text': quote.text, 'data-quote-source': quote.source }, '稿件引用')]) }) });
+    app.mount(host);
+    const pills = host.querySelectorAll<HTMLElement>('.quote-pill');
+    pills[0]!.click();
+    await nextTick();
+    expect(current.tab).not.toBe('artifacts');
+    pills[1]!.click();
+    await nextTick();
+    await nextTick();
+    expect(current.tab).toBe('artifacts');
+    expect(current.activeDraftId).toBe('draft-1');
+    const editor = host.querySelector<HTMLTextAreaElement>('[aria-label="编辑产物"]')!;
+    expect(editor.selectionStart).toBe(4);
+    expect(editor.selectionEnd).toBe(7);
+  });
+
+  it('真实会话粘贴报告插入失败时保留正文以便重试', async () => {
+    app.unmount();
+    const selected = vi.fn((_material, complete?: (success: boolean) => void) => complete?.(false));
+    createDesk('research', '研究工作台');
+    app = createApp({ render: () => h(Workbench, { onSelectMaterial: selected }, { conversation: () => h('div', '真实会话') }) });
+    app.mount(host);
+    await click('共享');
+    await click('添加资料');
+    await click('粘贴报告正文');
+    const input = host.querySelector<HTMLTextAreaElement>('[aria-label="报告正文"]')!;
+    input.value = '需要保留的报告正文';
+    input.dispatchEvent(new Event('input'));
+    await nextTick();
+    host.querySelector<HTMLButtonElement>('.modal footer .primary')!.click();
+    await nextTick();
+    expect(selected).toHaveBeenCalledOnce();
+    expect(host.querySelector<HTMLTextAreaElement>('[aria-label="报告正文"]')?.value).toBe('需要保留的报告正文');
+  });
+
+  it('资料弹窗用键盘循环焦点，关闭后返回原入口', async () => {
+    await click('证券分析师');
+    await click('确认创建并进入对话');
+    const trigger = [...host.querySelectorAll('button')].find((button) => button.getAttribute('aria-label') === '宁德时代关于签订重大合同的公告')!;
+    trigger.focus();
+    trigger.click();
+    await nextTick();
+    await nextTick();
+    const dialog = host.querySelector<HTMLElement>('.source-modal')!;
+    const buttons = [...dialog.querySelectorAll<HTMLButtonElement>('button')];
+    expect(document.activeElement).toBe(buttons[0]);
+    buttons[0]!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', shiftKey: true, bubbles: true, cancelable: true }));
+    expect(document.activeElement).toBe(buttons.at(-1));
+    buttons.at(-1)!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true }));
+    expect(document.activeElement).toBe(buttons[0]);
+    buttons[0]!.click();
+    await nextTick();
+    expect(document.activeElement).toBe(trigger);
   });
 
   it('切换会话时保留原公告并显示新会话自己的右栏', async () => {
@@ -418,6 +560,180 @@ describe('证券工作台前端演示', () => {
     expect(host.textContent).not.toContain('粘贴的报告正文');
   });
 
+  it('设置中保存工作台名称、热力图和默认工作台', async () => {
+    const first = createDesk('research', '研究台');
+    securities.defaultDeskId = first.id;
+    await nextTick();
+    await click('布置当前工作台');
+    const dialog = host.querySelector('[role="dialog"]')!;
+    const name = dialog.querySelector<HTMLInputElement>('input:not([type="checkbox"])')!;
+    name.value = '新的研究台';
+    name.dispatchEvent(new Event('input'));
+    const heatmap = dialog.querySelector<HTMLInputElement>('input[type="checkbox"]')!;
+    heatmap.click();
+    await click('保存设置');
+    expect(first.name).toBe('新的研究台');
+    expect(first.heatmap).toBe(false);
+    expect(securities.defaultDeskId).toBe(first.id);
+  });
+
+  it('取消当前默认设置时选择另一张工作台作为默认', async () => {
+    const other = createDesk('advisor', '客户台');
+    const current = createDesk('research', '研究台');
+    securities.defaultDeskId = current.id;
+    await nextTick();
+    await click('布置当前工作台');
+    const boxes = host.querySelectorAll<HTMLInputElement>('[role="dialog"] input[type="checkbox"]');
+    boxes[1]!.click();
+    await click('保存设置');
+    expect(securities.defaultDeskId).toBe(other.id);
+  });
+
+  it('返回回访名单时预览当前客户而不切换会话', async () => {
+    const desk = createDesk('advisor', '客户台');
+    const current = newSession(desk, '李先生');
+    await nextTick();
+    await click('查看回访名单');
+    expect(host.querySelector('.customer-preview')?.textContent).toContain('李先生');
+    expect(host.querySelector('.client-previewed')?.textContent).toContain('李先生');
+    expect(activeSession()?.id).toBe(current.id);
+  });
+
+  it('项目资料展示简要状态并保留完整演示详情', async () => {
+    createDesk('banking', '项目台');
+    await nextTick();
+    const row = [...host.querySelectorAll<HTMLButtonElement>('.project-row')].find((item) => item.textContent?.includes('前十大客户合同'))!;
+    expect(row.textContent).toContain('已登记 8 / 10 份');
+    row.click();
+    await nextTick();
+    expect(host.querySelector('.detail')?.textContent).toContain('还缺合同 09 和合同 10');
+  });
+
+  it('投行资料目录可打开演示报告和行情并返回原任务', async () => {
+    const desk = createDesk('banking', '项目台');
+    const current = desk.sessions[0]!;
+    current.input = '保留项目核对要求';
+    await nextTick();
+    await click('查看报告检查样稿');
+    expect(host.querySelector('.detail')?.textContent).toContain('研究报告演示样稿');
+    await click('返回');
+    await click('打开多股行情图表');
+    expect(host.querySelector('.market-panel > .section-title')?.textContent).toContain('合成样例');
+    expect(current.input).toBe('保留项目核对要求');
+    await click('返回项目资料');
+    expect(host.querySelector('.project-panel')?.textContent).toContain('前十大客户合同');
+    expect(current.input).toBe('保留项目核对要求');
+  });
+
+  it('机构销售选用演示研报时保留原型版本日期与来源', async () => {
+    const desk = createDesk('sales', '路演台');
+    const current = desk.sessions[0]!;
+    await nextTick();
+    const row = [...host.querySelectorAll<HTMLButtonElement>('.report-row')].find((item) => item.textContent?.includes('先进制造行业周报'))!;
+    expect(row.textContent).toContain('v2 · 12/09');
+    row.click();
+    await nextTick();
+    expect(host.querySelector('.detail')?.textContent).toContain('演示资料');
+    expect(host.querySelector('.detail')?.textContent).toContain('v2 · 2026-12-09');
+    await click('用于本次提问');
+    expect(current.materials[0]).toMatchObject({ name: '先进制造行业周报', version: 'v2 · 2026-12-09', provenance: 'demo' });
+  });
+
+  it('行情摘要与图表中最新两个收盘价一致', async () => {
+    createDesk('research', '分析师台');
+    await nextTick();
+    [...host.querySelectorAll('button')].find((button) => button.textContent?.trim() === '行情')!.click();
+    await nextTick();
+    expect(host.querySelector('.price')?.textContent).toContain('-0.16%');
+    await click('宁德时代');
+    expect(host.querySelector('.price')?.textContent).toContain('+0.86%');
+    expect(host.querySelector('.heatmap')?.textContent).toContain('-0.16%');
+  });
+
+  it('默认行情与原型证券顺序一致并提供招商银行样例', async () => {
+    createDesk('research', '分析师台');
+    await nextTick();
+    [...host.querySelectorAll('button')].find((button) => button.textContent?.trim() === '行情')!.click();
+    await nextTick();
+    expect([...host.querySelectorAll('.stock-tabs button')].map((button) => button.textContent?.trim())).toEqual(['贵州茅台', '宁德时代', '招商银行']);
+    expect(host.querySelector('.stock-head')?.textContent).toContain('贵州茅台');
+    expect(host.querySelector('.chart-axis')?.textContent).toContain('1542.91');
+    expect(host.querySelector('.chart-axis')?.textContent).toContain('1294.63');
+    await click('招商银行');
+    expect(host.querySelectorAll('[aria-label="演示日K图"] button')).toHaveLength(60);
+    expect(host.querySelector('.market-panel > .section-title')?.textContent).toContain('合成样例');
+  });
+
+  it('行情图按选择显示 20 日或 60 日演示数据', async () => {
+    createDesk('research', '分析师台');
+    await nextTick();
+    [...host.querySelectorAll('button')].find((button) => button.textContent?.trim() === '行情')!.click();
+    await nextTick();
+    expect(host.querySelectorAll('[aria-label="演示日K图"] button')).toHaveLength(60);
+    await click('20D');
+    expect(host.querySelectorAll('[aria-label="演示日K图"] button')).toHaveLength(20);
+    await click('60D');
+    expect(host.querySelectorAll('[aria-label="演示日K图"] button')).toHaveLength(60);
+    expect(host.querySelector('.market-panel > .section-title')?.textContent).toContain('合成样例');
+  });
+
+  it('演示行情均线按原型对窗口前五日使用可用收盘价', async () => {
+    createDesk('research', '分析师台');
+    await nextTick();
+    [...host.querySelectorAll('button')].find((button) => button.textContent?.trim() === '行情')!.click();
+    await nextTick();
+    const values = quotes['贵州茅台'].slice(-60);
+    const min = Math.min(...values.map((value) => value.low));
+    const max = Math.max(...values.map((value) => value.high));
+    const padding = (max - min) * 0.12 || 1;
+    const high = max + padding;
+    const span = high - (min - padding);
+    const points = host.querySelector('polyline')!.getAttribute('points')!.split(' ').map((value) => value.split(',').map(Number));
+    expect(points).toHaveLength(values.length);
+    for (const index of [0, 1, 3, 4, 5]) {
+      const sample = values.slice(Math.max(0, index - 4), index + 1);
+      const average = sample.reduce((sum, value) => sum + value.close, 0) / sample.length;
+      expect(points[index]![0]).toBeCloseTo(100 * (index + 0.5) / values.length, 8);
+      expect(points[index]![1]).toBeCloseTo(100 * (high - average) / span, 8);
+    }
+  });
+
+  it('行情初始只预览最新交易日，明确选点后才显示参考线', async () => {
+    const desk = createDesk('research', '分析师台');
+    await nextTick();
+    [...host.querySelectorAll('button')].find((button) => button.textContent?.trim() === '行情')!.click();
+    await nextTick();
+    const chart = host.querySelector('[aria-label="演示日K图"]')!;
+    expect(chart.querySelector('.selected-close-line')).toBeNull();
+    expect(desk.sessions[0]!.materials).toHaveLength(0);
+    const first = chart.querySelector<HTMLButtonElement>('button')!;
+    first.click();
+    await nextTick();
+    expect(chart.querySelector('.selected-close-line')).not.toBeNull();
+    expect(host.querySelector('.chart-caption')?.textContent).toContain('收');
+    expect(desk.sessions[0]!.materials).toHaveLength(0);
+    await click('宁德时代');
+    expect(host.querySelector('.chart .selected-close-line')).toBeNull();
+    expect(desk.sessions[0]!.materials).toHaveLength(0);
+  });
+
+  it('选中交易日在行情图和成交量图中同步标记', async () => {
+    createDesk('research', '分析师台');
+    await nextTick();
+    [...host.querySelectorAll('button')].find((button) => button.textContent?.trim() === '行情')!.click();
+    await nextTick();
+    const chart = host.querySelector('[aria-label="演示日K图"]')!;
+    const first = chart.querySelector<HTMLButtonElement>('button')!;
+    const label = first.getAttribute('aria-label');
+    first.click();
+    await nextTick();
+    expect(first.getAttribute('aria-pressed')).toBe('true');
+    expect(first.querySelector('.selected-close-dot')).not.toBeNull();
+    expect(chart.querySelector('.selected-close-line')).not.toBeNull();
+    expect(host.querySelector(`[aria-label="示例成交量"] button[aria-label="${label}"]`)?.getAttribute('aria-pressed')).toBe('true');
+    expect(host.querySelector('.point')?.textContent).toContain(label?.replace('查看 ', '').replace(' 行情', ''));
+  });
+
   it('关注列表有摘要但缺少日K样例时说明两者范围', async () => {
     createDesk('research', '分析师台');
     await nextTick();
@@ -425,7 +741,10 @@ describe('证券工作台前端演示', () => {
     expect(market).toBeDefined();
     market!.click();
     await nextTick();
-    await click('比亚迪');
+    [...host.querySelectorAll('button')].find((button) => button.textContent?.trim() === '行业情报')!.click();
+    await nextTick();
+    await click('比亚迪 经营数据更新');
+    await click('查看该证券行情');
     expect(host.textContent).toContain('暂无该证券行情（日 K 样例）');
     expect(host.textContent).toContain('关注组涨跌为独立演示摘要');
     await click('宁德时代');
@@ -906,6 +1225,24 @@ describe('证券工作台前端演示', () => {
     expect(b.drafts[0]!.sources?.[0]).toMatchObject({ name: '乙公司公告', version: 'v2' });
   });
 
+  it('本会话草稿标明最近保存到工作台的版本和时间', async () => {
+    const desk = createDesk('research', '分析师台');
+    const current = desk.sessions[0]!;
+    current.tab = 'artifacts';
+    current.drafts.push({ id: 'draft-time', name: '晨会简报', content: '原稿', created: 1 });
+    current.activeDraftId = 'draft-time';
+    current.draft = '原稿';
+    await nextTick();
+    await click('保存到工作台');
+    const savedVersion = desk.shared[0]!.version;
+    const localCard = host.querySelector<HTMLButtonElement>('.artifact-panel .list-card')!;
+    expect(localCard.textContent).toContain(`最近保存 ${savedVersion}`);
+    current.draft = '后续未共享的修改';
+    await nextTick();
+    expect(localCard.textContent).toContain(`最近保存 ${savedVersion}`);
+    expect(desk.shared[0]!.content).toBe('原稿');
+  });
+
   it('重新生成时保留人工修改并新建可打开的演示稿件', async () => {
     vi.useFakeTimers();
     await click('证券分析师');
@@ -933,6 +1270,33 @@ describe('证券工作台前端演示', () => {
     await nextTick();
     expect(current.activeDraftId).toBe(current.drafts[1]!.id);
     expect(current.draft).toContain('演示稿件');
+  });
+
+  it('打开旧稿时提示共享新版，查看后保留当前修改并可另存', async () => {
+    const desk = createDesk('research', '研究工作台');
+    const current = desk.sessions[0]!;
+    current.tab = 'artifacts';
+    current.draft = '甲会话未共享修改';
+    current.activeDraftId = 'draft-a';
+    current.draftOrigin = 'shared-a';
+    current.draftBase = 1;
+    current.drafts = [{ id: 'draft-a', name: '晨会稿', content: current.draft, created: 1, draftOrigin: 'shared-a', draftBase: 1 }];
+    desk.shared = [
+      { id: 'v1', artifactId: 'shared-a', revision: 1, name: '晨会稿', version: 'v1', kind: '稿件', content: '原稿' },
+      { id: 'v2', artifactId: 'shared-a', revision: 2, name: '晨会稿', version: 'v2', kind: '稿件', content: '乙会话新版' },
+    ];
+    await nextTick();
+    expect(host.querySelector('.draft-update')?.textContent).toContain('工作台已有新版');
+    const editor = host.querySelector<HTMLTextAreaElement>('[aria-label="编辑产物"]')!;
+    editor.focus(); editor.setSelectionRange(3, 3);
+    await click('查看新版');
+    expect(host.querySelector('[role="dialog"]')?.textContent).toContain('乙会话新版');
+    await click('返回简报');
+    expect(editor.value).toBe('甲会话未共享修改');
+    expect(editor.selectionStart).toBe(3);
+    await click('另存一份');
+    expect(desk.shared.at(-1)?.content).toBe('甲会话未共享修改');
+    expect(desk.shared.find((item) => item.id === 'v2')?.content).toBe('乙会话新版');
   });
 
   it('共享稿修改后提示旧版本冲突并保留原会话草稿', async () => {

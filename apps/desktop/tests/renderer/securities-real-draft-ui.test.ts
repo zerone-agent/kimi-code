@@ -36,6 +36,21 @@ describe('真实回复转工作台草稿', () => {
     expect(host.textContent).toContain('出处待核实');
     expect(host.textContent).not.toContain('演示草稿');
     expect(activeSession()!.drafts).toHaveLength(1);
+    expect(host.querySelector<HTMLDetailsElement>('.reply-picker')?.open).toBe(false);
+  });
+  it('真实回复草稿可以请求定位生成对话并返回草稿', async () => {
+    app.unmount();
+    const locate = vi.fn();
+    app = createApp({ render: () => h(Workbench, { realReplies: [reply], onViewRealOrigin: locate }, { conversation: () => h('div', '原生对话') }) });
+    app.mount(host);
+    await nextTick();
+    if (!host.querySelector('[aria-label="工作台右栏"]')) await click('打开工作台');
+    await click('产物');
+    await click('模型生成的正文');
+    await click('查看生成对话');
+    expect(locate).toHaveBeenCalledWith({ sessionId: 'kimi-1', turnId: 'reply-1' });
+    await click('返回稿件');
+    expect((host.querySelector('[aria-label="编辑产物"]') as HTMLTextAreaElement).value).toBe('模型生成的正文');
   });
   it('保存共享及再次编辑后仍保留模型来源和待核实提示', async () => {
     await click('产物');
@@ -48,6 +63,19 @@ describe('真实回复转工作台草稿', () => {
     await click('编辑为本会话草稿');
     expect(host.textContent).toContain('出处待核实');
     expect(host.textContent).toContain('未共享 · 模型生成');
+  });
+  it('保存后区分已共享版本与当前草稿的后续修改', async () => {
+    await click('产物');
+    await click('模型生成的正文');
+    expect(host.textContent).toContain('未共享 · 模型生成');
+    await click('保存到工作台');
+    expect(host.textContent).toContain('已保存到工作台 · 模型生成');
+    const editor = host.querySelector('[aria-label="编辑产物"]') as HTMLTextAreaElement;
+    editor.value = '保存后继续修改';
+    editor.dispatchEvent(new Event('input'));
+    await nextTick();
+    expect(host.textContent).toContain('有未共享的修改 · 模型生成');
+    expect(securities.desks[0]!.shared[0]!.content).toBe('模型生成的正文');
   });
   it('工作台队列暂停时提供明确的继续入口', async () => {
     app.unmount();

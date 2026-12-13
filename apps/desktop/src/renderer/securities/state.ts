@@ -3,7 +3,7 @@ import { v4 as randomUUID } from 'uuid';
 import { readSessionIdFromLocation, stripRcDevicePrefix, safeRemove } from '@moonshot-ai/app-core/lib';
 
 export type Role = 'research' | 'advisor' | 'banking' | 'sales';
-export const roleNames: Record<Role, string> = { research: '证券分析师', advisor: '投资顾问', banking: '投行项目经理', sales: '机构销售' };
+export const roleNames: Record<Role, string> = { research: '证券分析师', advisor: '投资顾问', banking: '投行项目人员', sales: '机构销售' };
 export type Tab = 'industry' | 'market' | 'customers' | 'project' | 'reports' | 'shared' | 'evidence' | 'artifacts';
 export type DemoMode = 'normal' | 'failure' | 'partial' | 'question';
 export interface Material {
@@ -59,6 +59,7 @@ export interface Draft {
   originSessionId?: string;
   draftOrigin?: string;
   draftBase?: number;
+  savedRevision?: number;
   sources?: Material[];
 }
 export interface QueuedPrompt {
@@ -95,6 +96,7 @@ export interface Session {
   isGeneralHome?: boolean;
   input: string;
   materials: Material[];
+  materialCatalog?: Material[];
   attachments: string[];
   skills: string[];
   messages: Message[];

@@ -20,7 +20,7 @@ export const workbenchRecommendations: Record<Role, { group: string; placeholder
     group: '客户回访 · 账户服务',
     placeholder: '整理客户回访，或解释账户中的资金与持仓变化…',
     items: [
-      { title: '智能客户回访', detail: '整理上次沟通、今日待办和回访提纲', prompt: '请结合客户沟通记录准备回访提纲。' },
+      { title: '智能客户回访', detail: '整理上次沟通、今日待办和回访提纲', prompt: '请结合客户沟通记录，整理逾期和今日应回访的客户，逾期优先，列明回访原因、上次沟通和今日待办，并准备回访提纲。' },
       { title: '客户账户解释', detail: '查看账户变化，准备客户可读的说明', prompt: '请解释本期账户变化并列出待核实项。' },
     ],
   },

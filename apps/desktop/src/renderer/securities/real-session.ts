@@ -26,7 +26,7 @@ export function materialVersionLabel(material: Material): string {
   return material.version;
 }
 
-export function materialProvenanceLabel(material: Material): string {
+export function materialProvenanceLabel(material: Pick<Material, 'provenance'>): string {
   if (material.provenance === 'demo') return '演示资料';
   if (material.provenance === 'user') return '用户提供';
   if (material.provenance === 'model') return '模型生成';
@@ -41,6 +41,30 @@ export function formatMaterialQuote(material: Material): { text: string; comment
     comment: `${version} · ${label}`,
     source: `${material.name} · ${version} · ${label}`,
   };
+}
+
+export function materialsInComposer(
+  snapshot: import('@moonshot-ai/app-composer/model').ComposerDocumentSnapshot | undefined,
+  materials: readonly Material[],
+): Material[] {
+  const known = new Map(materials.map((material) => {
+    const quote = formatMaterialQuote(material);
+    return [JSON.stringify([quote.source, quote.text]), material] as const;
+  }));
+  const result: Material[] = [];
+  const seen = new Set<string>();
+  for (const paragraph of snapshot?.doc.content ?? []) {
+    for (const node of paragraph.content ?? []) {
+      if (node.type !== 'quote') continue;
+      const key = JSON.stringify([node.attrs?.source, node.attrs?.text]);
+      const material = known.get(key);
+      if (material && !seen.has(key)) {
+        result.push(material);
+        seen.add(key);
+      }
+    }
+  }
+  return result;
 }
 
 export interface RealReplyCandidate {

@@ -32,7 +32,7 @@ import SecuritiesWorkbench from './securities/Workbench.vue';
 import { activeDesk as activeSecuritiesDesk, activeSession as activeSecuritiesSession, bindKimiSession, newSession as newSecuritiesSession, openSession as openSecuritiesSession, createDesk as createSecuritiesDesk, makeId as makeSecuritiesId, securities as workbenchState, type Material as SecuritiesMaterial, type Role as SecuritiesRole, type Session as SecuritiesSession } from './securities/state';
 import { copyWorkbenchDraft, provisionKey, readPendingProvision } from './securities/provisioning';
 import { useWorkbenchProjects } from './securities/useWorkbenchProjects';
-import { activateRealSession, formatMaterialQuote, realReplyCandidate, reportReviewReadiness, workbenchDraftScope } from './securities/real-session';
+import { activateRealSession, formatMaterialQuote, materialsInComposer, realReplyCandidate, reportReviewReadiness, workbenchDraftScope } from './securities/real-session';
 import { ResizeHandle } from '@moonshot-ai/app-components';
 import ConversationPane from './components/chat/ConversationPane.vue';
 import PanelTabs from './components/panel/PanelTabs.vue';
@@ -76,7 +76,7 @@ import { sweepPendingQuotes, captureQuoteSource, PANEL_QUOTE_CONTAINER, type Sel
 import type { ColorScheme, FontScale, PromptAttachment, PromptEnvelope, ChatGateVerdict } from '@moonshot-ai/app-client/client';
 import type { OpenMediaRequest, ToolMedia, TurnAttachment, WorkspaceView } from './types';
 import { usePageTitle } from '@moonshot-ai/app-client/composables';
-import { useSidebarLayout } from '@moonshot-ai/app-client/composables';
+import { useSidebarLayout, useViewportWidth } from '@moonshot-ai/app-client/composables';
 import { usePanelTabs } from '@moonshot-ai/app-client/composables';
 import { panelApiKey, type PanelApi, type BrowserTabPayload, type BtwTabPayload, type CompactionTabPayload, type FileTabPayload, type PanelLauncherType, type TermTabPayload, type TurnDiffTabPayload, DRAFT_CONTEXT_KEY_PREFIX } from '@moonshot-ai/app-client/panel';
 import { panelLauncherItems } from './lib/panelLauncher';
@@ -261,7 +261,9 @@ async function openTaskConversation(source: TaskSessionSource, anchor?: { turnNu
 }
 const nonChatViews = new Set(['dashboard', 'taskCenter', 'capabilities', 'meetings', 'library']);
 const showChatPanels = computed(() => !workbenchState.active && !nonChatViews.has(client.mainView.value));
+const workbenchSharedRequest = ref(0);
 const showNativeWorkbench = computed(() => workbenchState.active && !workbenchState.selecting && Boolean(activeSecuritiesSession()));
+const workbenchOptions = computed(() => workbenchState.desks.map((desk) => ({ id: desk.id, name: desk.name })));
 const workbenchSkillRole = computed(() => {
   const role = activeSecuritiesDesk()?.role;
   return role === 'research' || role === 'advisor' ? role : undefined;
@@ -270,6 +272,25 @@ const securitiesDraftScope = computed(() => {
   const session = activeSecuritiesSession();
   return session ? workbenchDraftScope(session) : undefined;
 });
+const workbenchSnapshot = ref<{ scope: string | undefined; snapshot: ComposerDocumentSnapshot } | null>(null);
+const currentWorkbenchMaterials = computed(() => {
+  const session = activeSecuritiesSession();
+  const expectedScope = securitiesDraftScope.value ?? session?.kimiSessionId;
+  if (!session || !workbenchSnapshot.value || workbenchSnapshot.value.scope !== expectedScope) return [];
+  return materialsInComposer(workbenchSnapshot.value.snapshot, session.materialCatalog ?? []);
+});
+watch(() => activeSecuritiesSession()?.id, () => { workbenchSnapshot.value = null; }, { flush: 'sync' });
+function handleWorkbenchSnapshot(payload: { scope: string | undefined; snapshot: ComposerDocumentSnapshot }): void {
+  const session = activeSecuritiesSession();
+  if (!showNativeWorkbench.value || !session || payload.scope !== (securitiesDraftScope.value ?? session.kimiSessionId)) return;
+  workbenchSnapshot.value = payload;
+}
+function removeWorkbenchMaterial(material: SecuritiesMaterial): void {
+  const quote = formatMaterialQuote(material);
+  if (!conversationPaneRef.value?.removeComposerQuote(quote.source, quote.text)) {
+    client.notify({ severity: 'warning', title: '无法移除资料，请在输入框中重试。' });
+  }
+}
 const workbenchProjects = useWorkbenchProjects();
 const creatingWorkbench = ref(false);
 const createWorkbenchError = ref('');
@@ -324,6 +345,30 @@ function bindLegacyWorkbench(): void {
   void createWorkbench(desk.role, desk.name, { deskId: desk.id, sessionId: session.id });
 }
 const workbenchChatReady = ref(false);
+const readyWorkbenchSessionId = ref('');
+const pendingWorkbenchTasks = ref<Array<{ sessionId: string; prompt: string }>>([]);
+const pendingWorkbenchOrigin = ref<{ sessionId: string; turnId: string } | null>(null);
+function handleWorkbenchOrigin(payload: { sessionId: string; turnId: string }): void {
+  pendingWorkbenchOrigin.value = payload;
+}
+watch([pendingWorkbenchOrigin, workbenchChatReady, () => activeSecuritiesSession()?.kimiSessionId], async ([target, ready, sessionId]) => {
+  if (!target || !ready) return;
+  if (sessionId !== target.sessionId) { pendingWorkbenchOrigin.value = null; return; }
+  try {
+    await client.whenMainConversationLoaded(target.sessionId);
+    await nextTick();
+    if (pendingWorkbenchOrigin.value !== target || activeSecuritiesSession()?.kimiSessionId !== target.sessionId) return;
+    const found = await conversationPaneRef.value?.revealWorkbenchTurn(target.turnId);
+    if (pendingWorkbenchOrigin.value !== target) return;
+    pendingWorkbenchOrigin.value = null;
+    if (!found) client.notify({ severity: 'warning', title: '未找到生成回复，请检查原会话是否仍然可用。' });
+  } catch {
+    if (pendingWorkbenchOrigin.value !== target) return;
+    pendingWorkbenchOrigin.value = null;
+    client.notify({ severity: 'warning', title: '无法打开生成回复，请检查原会话是否仍然可用。' });
+  }
+}, { flush: 'post' });
+
 const workbenchReportError = ref('');
 const selectedReportSources = new Map<string, Set<string>>();
 watch(() => [workbenchState.deskId, workbenchState.sessionId], () => { workbenchReportError.value = ''; });
@@ -334,6 +379,7 @@ watch(
   async ([visible, deskId, sessionId]) => {
     const activation = ++workbenchActivation;
     workbenchChatReady.value = false;
+    readyWorkbenchSessionId.value = '';
     const session = activeSecuritiesSession();
     if (!visible || !session || client.connection.value !== 'connected') return;
     if (session.kimiSessionId) {
@@ -378,7 +424,10 @@ watch(
         activeId: () => client.activeSessionId.value,
         current,
       });
-      if (current()) workbenchChatReady.value = ready;
+      if (current()) {
+        readyWorkbenchSessionId.value = ready ? session.id : '';
+        workbenchChatReady.value = ready;
+      }
     } catch (error) {
       if (current()) client.notify({ severity: 'warning', title: error instanceof Error ? error.message : '工作台会话或所属项目无法打开，请检查项目与会话关联。' });
     }
@@ -984,6 +1033,10 @@ const {
   sidebarOccupiedWidth,
   toggleSidebarCollapse,
 } = useSidebarLayout({ previewOpen: () => panel.panelVisible.value });
+
+const { viewportWidth } = useViewportWidth();
+const workbenchSidebarDefault = computed(() => viewportWidth.value <= 1200 ? 220 : viewportWidth.value >= 1600 ? 256 : 240);
+const workbenchSidebarWidth = ref(workbenchSidebarDefault.value);
 
 const browserPersistenceBridge = getNativeBrowserBridge();
 const panel = usePanelTabs({
@@ -1603,6 +1656,20 @@ function onTerminalWindowResize(): void {
 }
 
 const conversationPaneRef = ref<InstanceType<typeof ConversationPane> | null>(null);
+watch([pendingWorkbenchTasks, workbenchChatReady, readyWorkbenchSessionId, () => activeSecuritiesSession()?.id, conversationPaneRef], async () => {
+  const sessionId = activeSecuritiesSession()?.id;
+  if (!sessionId || !workbenchChatReady.value || readyWorkbenchSessionId.value !== sessionId) return;
+  await nextTick();
+  if (!workbenchChatReady.value || readyWorkbenchSessionId.value !== sessionId || activeSecuritiesSession()?.id !== sessionId) return;
+  const tasks = pendingWorkbenchTasks.value.filter((item) => item.sessionId === sessionId);
+  if (!tasks.length) return;
+  pendingWorkbenchTasks.value = pendingWorkbenchTasks.value.filter((item) => item.sessionId !== sessionId);
+  for (const task of tasks) {
+    if (conversationPaneRef.value?.prependComposerTaskPrompt(task.prompt) !== true) {
+      client.notify({ severity: 'warning', title: '聊天输入框尚未就绪，请重新选择任务。' });
+    }
+  }
+}, { deep: true, flush: 'post' });
 const securities = useSecurities();
 let pendingSecuritiesTask: { skill?: SecuritiesSkill; text: string; title: string } | undefined;
 
@@ -1787,8 +1854,9 @@ onUnmounted(offQuitConfirm);
 
 const settingsBrowserSection = ref<BrowserSettingsSection>('settings');
 const browserSettingsRequested = ref(false);
+const workbenchPluginSettingsRequested = ref(false);
 watch(showSettings, (open) => {
-  if (!open) browserSettingsRequested.value = false;
+  if (!open) { browserSettingsRequested.value = false; workbenchPluginSettingsRequested.value = false; }
 });
 
 const settingsShortcutAction = ref<ShortcutActionId>();
@@ -2874,6 +2942,16 @@ function focusComposerAfterDraft(): void {
   });
 }
 
+function openWorkbenchCapabilities(): void {
+  if (client.experimentalFlags.value['securities_workspace']) {
+    workbenchState.active = false;
+    client.openCapabilities();
+  } else {
+    workbenchPluginSettingsRequested.value = true;
+    showSettings.value = true;
+  }
+}
+
 function openSettingsFromButton(): void {
   if (!showSettings.value) runShortcutAction('openSettings', 'button');
 }
@@ -2965,16 +3043,28 @@ async function handleWorkbenchRenameSession(session: SecuritiesSession, title: s
   }
 }
 
-function handleWorkbenchTaskPrompt(prompt: string): void {
-  if (!workbenchChatReady.value || conversationPaneRef.value?.prependComposerTaskPrompt(prompt) !== true) {
-    client.notify({ severity: 'warning', title: '聊天输入框尚未就绪，请稍后重试。' });
-  }
+function handleWorkbenchTaskPrompt(prompt: string, sessionId: string): void {
+  pendingWorkbenchTasks.value.push({ sessionId, prompt });
 }
-function handleWorkbenchMaterial(material: SecuritiesMaterial): void {
+function handleWorkbenchMaterial(material: SecuritiesMaterial, complete: (success: boolean) => void): void {
   const quote = formatMaterialQuote(material);
-  if (!workbenchChatReady.value || !material.content || conversationPaneRef.value?.insertComposerQuote(quote.text, quote.comment, quote.source) !== true) {
+  const session = activeSecuritiesSession();
+  if (!session || !workbenchChatReady.value || !material.content) {
     client.notify({ severity: 'warning', title: '无法带入资料，请检查内容并重试。' });
-  } else if (material.kind === '文件') {
+    complete(false);
+    return;
+  }
+  const catalog = session.materialCatalog ??= [];
+  const added = !catalog.some((entry) => formatMaterialQuote(entry).source === quote.source && formatMaterialQuote(entry).text === quote.text);
+  if (added) catalog.push({ ...material });
+  if (conversationPaneRef.value?.insertComposerQuote(quote.text, quote.comment, quote.source) !== true) {
+    if (added) catalog.pop();
+    client.notify({ severity: 'warning', title: '无法带入资料，请检查内容并重试。' });
+    complete(false);
+    return;
+  }
+  complete(true);
+  if (material.kind === '文件') {
     const sessionId = activeSecuritiesSession()?.id;
     if (sessionId) {
       const sources = selectedReportSources.get(sessionId) ?? new Set<string>();
@@ -3091,7 +3181,7 @@ const conversationPaneBindings = computed(() => ({
         :collapsed="sidebarCollapsed"
         :dragging="sidebarDragging"
         :moving="layoutMotion.layoutMoving.value"
-        :col-width="sideWidth"
+        :col-width="workbenchState.active ? workbenchSidebarWidth : sideWidth"
         @select="workbenchState.active = false; handleSelectSession($event)"
         @create="workbenchState.active = false; runShortcutAction('newSession', 'button')"
         @open-task-center="workbenchState.active = false; client.openTaskCenter()"
@@ -3111,6 +3201,19 @@ const conversationPaneBindings = computed(() => ({
         @navigate="navigateHistory"
       />
       <ResizeHandle
+        v-if="workbenchState.active"
+        v-show="!sidebarCollapsed"
+        :key="workbenchSidebarDefault"
+        class="side-handle"
+        storage-key="kimi-securities.sidebar-width"
+        :default-width="workbenchSidebarDefault"
+        :min="SIDEBAR_MIN"
+        :max="sidebarMax"
+        @update:width="workbenchSidebarWidth = $event"
+        @update:dragging="sidebarDragging = $event"
+      />
+      <ResizeHandle
+        v-else
         v-show="!sidebarCollapsed"
         class="side-handle"
         :storage-key="SIDEBAR_WIDTH_KEY"
@@ -3133,7 +3236,7 @@ const conversationPaneBindings = computed(() => ({
       @open-settings="runShortcutAction('openSettings', 'button')"
     />
 
-    <SecuritiesWorkbench v-if="workbenchState.active" :real-session-title="client.sessions.value.find((item) => item.id === activeSecuritiesSession()?.kimiSessionId)?.title" :creating-workbench="creatingWorkbench" :create-error="createWorkbenchError" @create-workbench="createWorkbench" @bind-legacy-workbench="bindLegacyWorkbench" :real-replies="workbenchRealReplies" :queue-paused="workbenchQueuePaused" :queue-storage-failed="workbenchQueueStorageFailed" :report-error="workbenchReportError" @resume-queue="handleWorkbenchResumeQueue" @task-prompt="handleWorkbenchTaskPrompt" @select-material="handleWorkbenchMaterial" @rename-session="handleWorkbenchRenameSession">
+    <SecuritiesWorkbench v-if="workbenchState.active" :open-shared-request="workbenchSharedRequest" :real-session-title="client.sessions.value.find((item) => item.id === activeSecuritiesSession()?.kimiSessionId)?.title" :creating-workbench="creatingWorkbench" :create-error="createWorkbenchError" @create-workbench="createWorkbench" @bind-legacy-workbench="bindLegacyWorkbench" :real-materials="currentWorkbenchMaterials" @remove-material="removeWorkbenchMaterial" :real-replies="workbenchRealReplies" :queue-paused="workbenchQueuePaused" :queue-storage-failed="workbenchQueueStorageFailed" :report-error="workbenchReportError" @resume-queue="handleWorkbenchResumeQueue" @task-prompt="handleWorkbenchTaskPrompt" @select-material="handleWorkbenchMaterial" @rename-session="handleWorkbenchRenameSession" @view-real-origin="handleWorkbenchOrigin" @cancel-real-origin="pendingWorkbenchOrigin = null">
       <template #conversation>
         <div v-if="workbenchChatReady" id="securities-native-chat" class="securities-native-chat" />
         <div v-else>正在打开真实会话…</div>
@@ -3147,9 +3250,14 @@ const conversationPaneBindings = computed(() => ({
       :workbench-skill-role="workbenchSkillRole"
       :workbench-role="activeSecuritiesDesk()?.role"
       :workbench-name="activeSecuritiesDesk()?.name"
+      :workbench-session-name="activeSecuritiesSession()?.name === '新对话' ? (client.sessions.value.find(item => item.id === activeSecuritiesSession()?.kimiSessionId)?.title || '新对话') : activeSecuritiesSession()?.name"
       :workbench-id="activeSecuritiesDesk()?.id"
-      :workbench-options="workbenchState.desks.map((desk) => ({ id: desk.id, name: desk.name }))"
+      :workbench-options="workbenchOptions"
       @select-workbench="handleSelectWorkbench"
+      @open-workbench-shared="workbenchSharedRequest++"
+      @open-workbench-library="workbenchState.active = false; openLibraryView()"
+      @open-workbench-capabilities="openWorkbenchCapabilities"
+      @workbench-snapshot-change="handleWorkbenchSnapshot"
       ref="conversationPaneRef"
       v-show="mainView === 'chat'"
       v-bind="conversationPaneBindings"
@@ -3338,7 +3446,7 @@ const conversationPaneBindings = computed(() => ({
       :models="models"
       :config-saving="configSaving"
       :server-version="serverVersion"
-      :initial-tab="browserSettingsRequested ? 'browser' : settingsShortcutAction ? 'shortcuts' : settingsInitialTab"
+      :initial-tab="browserSettingsRequested ? 'browser' : settingsShortcutAction ? 'shortcuts' : workbenchPluginSettingsRequested ? 'plugins' : settingsInitialTab"
       :highlight-key="browserSettingsRequested || settingsShortcutAction ? undefined : settingsHighlightKey"
       :initial-browser-section="settingsBrowserSection"
       :initial-shortcut-action="settingsShortcutAction"

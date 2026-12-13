@@ -78,6 +78,7 @@ export interface ComposerEditorApi extends TextFieldLike {
   deactivateAttachment(attId: string): void;
   removeAttachmentReferences(attId: string): void;
   insertQuote(attrs: QuoteAttrs, comment?: string): void;
+  removeQuote(source: string, text: string): boolean;
   upsertAttachmentEntry(entry: AttachmentEntry): void;
   updateAttachmentEntry(attId: string, patch: Partial<Omit<AttachmentEntry, 'attId' | 'key' | 'refCount'>>): void;
   refreshAttachmentLabels(): void;

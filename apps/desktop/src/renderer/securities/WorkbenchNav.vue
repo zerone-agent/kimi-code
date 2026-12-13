@@ -1,22 +1,10 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
 import type { SessionDisplayStatus } from '@moonshot-ai/app-core/lib';
-import { clearUnboundWorkbenchSessions, newSession, openSession, securities, type Desk, type Session } from './state';
-import { clearOrphanWorkbenchDrafts, orphanWorkbenchDraftKeys } from './orphan-drafts';
+import { newSession, openSession, securities, type Desk, type Session } from './state';
 
 const props = withDefaults(defineProps<{ realStatuses?: Record<string, SessionDisplayStatus>; realTitles?: Record<string, string> }>(), { realStatuses: () => ({}), realTitles: () => ({}) });
 
-const orphanDraftResult = ref<string | null>(null);
-const liveWorkbenchSessionIds = () => securities.desks.flatMap((desk) => desk.sessions.map((session) => session.id));
-function clearOrphanDrafts(): void {
-  try {
-    const keys = orphanWorkbenchDraftKeys(localStorage, liveWorkbenchSessionIds());
-    if (!window.confirm(`将清理 ${keys.length} 条已删除工作台会话的输入框缓存，保留当前会话和真实 Kimi 会话的缓存。`)) return;
-    orphanDraftResult.value = `已清理 ${clearOrphanWorkbenchDrafts(localStorage, liveWorkbenchSessionIds())} 条缓存`;
-  } catch {
-    orphanDraftResult.value = '清理缓存失败，请检查浏览器存储权限';
-  }
-}
 const showArchived = ref(false);
 const expandedCustomer = ref<{ deskId: string; name: string } | null>(null);
 const activeCustomers = computed(() => {
@@ -58,9 +46,6 @@ function customers(desk: Desk): string[] {
         .map((item) => item.customer)
     ),
   ];
-}
-function confirmClearUnboundSessions(): void {
-  if (window.confirm('将删除所有未关联 Kimi 真实会话的工作台会话及其草稿，并移除清理后为空的工作台。已关联真实会话和其所在工作台的共享资料会保留。此操作无法在页面内撤销。')) clearUnboundWorkbenchSessions();
 }
 function sessionTitle(session: Session): string {
   return session.name === '新对话' && session.kimiSessionId ? props.realTitles[session.kimiSessionId] || session.name : session.name;
@@ -202,18 +187,8 @@ function rename(session: Session): void {
         </div>
       </template>
     </div>
-    <button type="button" class="archive" @click="clearOrphanDrafts">清理已删除会话的输入框缓存</button>
-    <div v-if="orphanDraftResult" role="status">{{ orphanDraftResult }}</div>
     <button
-      v-if="securities.desks.some((desk) => desk.sessions.some((session) => !session.kimiSessionId))"
-      type="button"
-      class="archive"
-      @click="confirmClearUnboundSessions"
-    >
-      清理未关联真实会话
-    </button>
-    <button
-      v-if="securities.desks.length"
+      v-if="showArchived || securities.desks.some((desk) => desk.sessions.some((session) => session.archived))"
       type="button"
       class="archive"
       @click="showArchived = !showArchived"
@@ -281,9 +256,12 @@ function rename(session: Session): void {
   background: #eef1fb;
   border-radius: 7px;
 }
-:global(html[data-color-scheme='dark']) .desk-line.active {
+:global(html[data-color-scheme='dark'] .securities-nav .desk-line.active) {
   color: #b3c0ff;
   background: #303b58;
+}
+@media (prefers-color-scheme: dark) {
+  :global(html[data-color-scheme='system'] .securities-nav .desk-line.active) { color: #b3c0ff; background: #303b58; }
 }
 .desk-name {
   display: flex;

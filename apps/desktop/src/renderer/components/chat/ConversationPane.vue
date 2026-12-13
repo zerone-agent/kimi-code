@@ -22,7 +22,7 @@ import { useTranscriptStabilityProbe } from '../../composables/useTranscriptStab
 import WorkspaceHome from './WorkspaceHome.vue';
 import SecuritiesHome from '../securities/SecuritiesHome.vue';
 import { workbenchRecommendations } from '../../securities/recommendations';
-import type { Role as WorkbenchRole } from '../../securities/state';
+import { roleNames, type Role as WorkbenchRole } from '../../securities/state';
 import { useSecurities } from '../securities/useSecurities';
 import { securitiesRoles, type SecuritiesSkill } from '../securities/catalog';
 import { WorkspaceRecentSessions } from '@moonshot-ai/app-components';
@@ -43,7 +43,7 @@ import type { AttachmentEntry } from '@moonshot-ai/app-composer/features/attachm
 import { FetchTurnFileChangesKey, ModelDisplayKey, ResolveAgentModelKey, ResolveAgentTaskIdKey, ResolveAgentTaskStateKey, ResolveDetachableTaskKey, SubagentEffortKey } from '@moonshot-ai/app-client/contracts';
 import { sessionObservationOptions, toast, turnFileChangesFetcher } from '@moonshot-ai/app-client/client';
 import { track } from '../../lib/track';
-import { useComposerAutoFocus, useDebugContextOverlay, useEscInterrupt, useWorkspaceTrust } from '@moonshot-ai/app-client/composables';
+import { useComposerAutoFocus, useDebugContextOverlay, useEscInterrupt, usePlugins, useWorkspaceTrust } from '@moonshot-ai/app-client/composables';
 import { useKimiWebClient } from '@moonshot-ai/app-client/client';
 import { workspacesStore, sessionRuntimeStore } from '@moonshot-ai/app-client/stores';
 import { useAppDialogs } from '@moonshot-ai/app-client/composables';
@@ -73,6 +73,7 @@ const props = defineProps<{
   workbenchSkillRole?: 'research' | 'advisor';
   workbenchRole?: WorkbenchRole;
   workbenchName?: string;
+  workbenchSessionName?: string;
   workbenchId?: string;
   workbenchOptions?: { id: string; name: string }[];
   supportsReplyFeedback: boolean;
@@ -109,6 +110,10 @@ const emit = defineEmits<{
   screenshot: [];
   selectWorkspace: [workspaceId: string];
   selectWorkbench: [workbenchId: string];
+  openWorkbenchShared: [];
+  openWorkbenchLibrary: [];
+  openWorkbenchCapabilities: [];
+  workbenchSnapshotChange: [payload: { scope: string | undefined; snapshot: ComposerDocumentSnapshot }];
   addWorkspace: [];
   openWorkspaceFiles: [];
   openWorkspaceFile: [path: string];
@@ -137,6 +142,8 @@ const screenshotProps = computed(() => ({
 }));
 
 const client = useKimiWebClient();
+const { state: pluginsState, probeSupport: probePluginSupport } = usePlugins();
+onMounted(() => { if (props.workbenchRole) void probePluginSupport(); });
 const securities = useSecurities();
 const workbenchHome = computed(() => Boolean(props.workbenchRole) && !starting.value && !previewChatActive.value);
 const securitiesHome = computed(() => !props.workbenchRole && client.experimentalFlags.value['securities_workspace'] === true && !starting.value && !previewChatActive.value);
@@ -222,7 +229,7 @@ const showTrustDialog = computed(
 
 const sessionInfoSessionId = computed(() => props.sessionId ?? '');
 const sessionInfoEligible = computed(() =>
-  !props.mobile && chatActive.value && !isEmptyDraft.value,
+  !props.mobile && !props.workbenchRole && chatActive.value && !isEmptyDraft.value,
 );
 const conversationWidth = computed(() => props.conversationWidth ?? 0);
 const activeSessionId = computed(() => props.sessionId);
@@ -396,6 +403,10 @@ function insertComposerQuote(quote: string, comment?: string, source?: string): 
   previewChatRef.value?.reveal();
   const ok = composer.insertQuote(quote, comment, source);
   return ok !== false;
+}
+
+function removeComposerQuote(source: string, text: string): boolean {
+  return (dockedComposerRef.value ?? emptyComposerRef.value)?.removeQuote?.(source, text) ?? false;
 }
 
 function insertComposerPathMention(path: string, kind: 'file' | 'folder'): boolean {
@@ -651,6 +662,7 @@ type ComposerHandle = {
   insertPrompt?: (value: string, position?: 'start' | 'end') => boolean;
   submit?: () => void;
   insertQuote?: (quote: string, comment?: string, source?: string) => boolean | void;
+  removeQuote?: (source: string, text: string) => boolean;
   insertPathMention?: (path: string, kind: 'file' | 'folder') => boolean | void;
   insertScreenshotAnnotation?: (file: File, comment: string) => boolean | void;
   addFiles?: (files: File[]) => boolean | void;
@@ -684,6 +696,10 @@ function bindChatDock(el: RefArg): void {
       insertQuote:
         'insertQuote' in el && typeof el.insertQuote === 'function'
           ? el.insertQuote.bind(el)
+          : undefined,
+      removeQuote:
+        'removeQuote' in el && typeof el.removeQuote === 'function'
+          ? el.removeQuote.bind(el)
           : undefined,
       insertPathMention:
         'insertPathMention' in el && typeof el.insertPathMention === 'function'
@@ -956,13 +972,20 @@ const showEmptyToggles = computed(
   () => !props.mobile && turns.value.length === 0 && !sessionLoading.value,
 );
 
-defineExpose({ loadComposerForEdit, prependComposerTaskPrompt, insertSecuritiesPrompt, insertComposerQuote, insertComposerPathMention, insertScreenshotAnnotation, addComposerFiles, hasInsertableComposer, isComposerEmpty, clearComposerAfterDispatch, focusComposer, locateTaskRecord, openModelMenu: (targetSid?: string) => (dockedComposerRef.value ?? emptyComposerRef.value)?.openModelMenu?.(targetSid), notifyUndone, selectAllRegion, focusGoal, closeDockPanel, composerPopupOpen });
+async function revealWorkbenchTurn(id: string): Promise<boolean> {
+  const element = await chatPaneRef.value?.revealTurn(id);
+  if (!element?.isConnected) return false;
+  element.scrollIntoView({ block: 'center' });
+  return true;
+}
+
+defineExpose({ revealWorkbenchTurn, loadComposerForEdit, prependComposerTaskPrompt, insertSecuritiesPrompt, insertComposerQuote, removeComposerQuote, insertComposerPathMention, insertScreenshotAnnotation, addComposerFiles, hasInsertableComposer, isComposerEmpty, clearComposerAfterDispatch, focusComposer, locateTaskRecord, openModelMenu: (targetSid?: string) => (dockedComposerRef.value ?? emptyComposerRef.value)?.openModelMenu?.(targetSid), notifyUndone, selectAllRegion, focusGoal, closeDockPanel, composerPopupOpen });
 </script>
 
 <template>
-  <section class="con conversation-layout" :class="{ mobile }">
+  <section class="con conversation-layout" :class="{ mobile, 'workbench-conversation': Boolean(workbenchRole) }">
     <ChatHeader
-      v-if="chatActive && !mobile && !(turns.length === 0 && !sessionLoading)"
+      v-if="chatActive && !mobile && !workbenchRole && !(turns.length === 0 && !sessionLoading)"
       :session-info-enabled="sessionInfoVisible"
       :hide-session-info="Boolean(workbenchRole)"
       :debug-context-enabled="debugModeEnabled && Boolean(sessionId)"
@@ -974,11 +997,11 @@ defineExpose({ loadComposerForEdit, prependComposerTaskPrompt, insertSecuritiesP
       @toggle-debug-context="toggleDebugContext"
     />
     <div
-      v-else-if="!mobile"
+      v-else-if="!mobile && !workbenchRole"
       class="conversation-top-drag"
       :class="{ 'macos-desktop': isMacosDesktop }"
     />
-    <ViewToggles v-if="showEmptyToggles" class="empty-toggles" />
+    <ViewToggles v-if="showEmptyToggles && !workbenchRole" class="empty-toggles" />
 
     <ConversationToc
       :items="conversationTocItems"
@@ -1020,7 +1043,7 @@ defineExpose({ loadComposerForEdit, prependComposerTaskPrompt, insertSecuritiesP
         @touchstart.passive="onPanesTouchStart"
         @touchmove.passive="onPanesTouchMove"
       >
-        <div class="content-wrap" :class="[mobile ? 'align-mobile' : 'align-center', { 'securities-start': brandedHome && isEmptyDraft }]" :style="previewChatActive && turns.length === 0 && !sessionLoading ? { paddingBottom: '0px' } : contentWrapStyle">
+        <div class="content-wrap" :class="[mobile ? 'align-mobile' : 'align-center', { 'securities-start': brandedHome && isEmptyDraft, 'workbench-start': workbenchHome && isEmptyDraft }]" :style="previewChatActive && turns.length === 0 && !sessionLoading ? { paddingBottom: '0px' } : contentWrapStyle">
           <template v-if="turns.length === 0 && !sessionLoading">
             <div v-if="!previewChatActive && !brandedHome" class="empty-spacer" />
             <div v-if="brandedHome" class="securities-brand"><h1>华泰证券 · 研序</h1><p>让专业有据，让工作有序。</p></div>
@@ -1127,6 +1150,7 @@ defineExpose({ loadComposerForEdit, prependComposerTaskPrompt, insertSecuritiesP
               :extra-builtin-commands="feedbackCommands"
               :placeholder-text="workbenchRole ? workbenchRecommendations[workbenchRole].placeholder : securitiesHome ? (securities.role.value === 'research' ? '整理行业情报，或检查报告中的数字与引用…' : '整理客户回访，或解释账户中的资金与持仓变化…') : undefined"
               v-bind="screenshotProps"
+              @snapshot-change="workbenchRole && emit('workbenchSnapshotChange', $event)"
               @submit="handleComposerSubmit"
               @steer="handleComposerSteer"
               @steer-queued="emit('steerQueued', $event)"
@@ -1139,18 +1163,22 @@ defineExpose({ loadComposerForEdit, prependComposerTaskPrompt, insertSecuritiesP
             <template v-if="workbenchHome && workbenchRole">
               <div class="workbench-home-picker">
                 <label for="workbench-home-select">工作台</label>
-                <select id="workbench-home-select" :value="workbenchId" aria-label="选择对话工作台" @change="emit('selectWorkbench', ($event.target as HTMLSelectElement).value)">
-                  <option v-for="option in workbenchOptions" :key="option.id" :value="option.id">{{ option.name }}</option>
-                </select>
-                <span>使用本台资料</span>
+                <div class="workbench-select-wrap">
+                  <svg class="workbench-select-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9a2 2 0 0 1 2 -2h14a2 2 0 0 1 2 2v9a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-9" /><path d="M8 7v-2a2 2 0 0 1 2 -2h4a2 2 0 0 1 2 2v2" /></svg>
+                  <select id="workbench-home-select" :value="workbenchId" aria-label="选择对话工作台" @change="emit('selectWorkbench', ($event.target as HTMLSelectElement).value)">
+                    <option v-for="option in workbenchOptions" :key="option.id" :value="option.id">{{ option.name }}</option>
+                  </select>
+                  <svg class="workbench-select-arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6l6 -6" /></svg>
+                </div>
+                <span class="workbench-picker-hint">{{ roleNames[workbenchRole] }} · 使用本台资料</span>
               </div>
               <section class="workbench-home-recommendations" aria-label="证券工作推荐">
                 <div class="workbench-home-heading"><strong>证券工作推荐</strong><span>{{ workbenchRecommendations[workbenchRole].group }}</span></div>
                 <div class="workbench-home-grid">
-                  <button v-for="(item, index) in workbenchRecommendations[workbenchRole].items" :key="item.title" type="button" class="workbench-home-card" @click="prependComposerTaskPrompt(item.prompt)">
-                    <span class="workbench-home-icon"><Icon :name="index === 1 ? 'search' : 'file-text'" /></span>
-                    <span class="workbench-home-copy"><strong>{{ item.title }}</strong><small>{{ item.detail }}</small></span>
-                    <span aria-hidden="true">→</span>
+                  <button v-for="(item, index) in workbenchRecommendations[workbenchRole].items" :key="item.title" type="button" class="workbench-home-card" :title="workbenchRole === 'sales' ? item.detail : item.prompt" @click="prependComposerTaskPrompt(item.prompt)">
+                    <span class="workbench-home-icon"><svg v-if="index === 0" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3v4a1 1 0 0 0 1 1h4" /><path d="M17 21h-10a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2h7l5 5v11a2 2 0 0 1 -2 2" /><path d="M9 9l1 0" /><path d="M9 13l6 0" /><path d="M9 17l6 0" /></svg><svg v-else-if="index === 1" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10a7 7 0 1 0 14 0a7 7 0 1 0 -14 0" /><path d="M21 21l-6 -6" /></svg><svg v-else viewBox="0 0 24 24" aria-hidden="true"><path d="M9.615 20h-2.615a2 2 0 0 1 -2 -2v-12a2 2 0 0 1 2 -2h8a2 2 0 0 1 2 2v8" /><path d="M14 19l2 2l4 -4" /><path d="M9 8h4" /><path d="M9 12h2" /></svg></span>
+                    <span class="workbench-home-copy"><strong>{{ item.title }}</strong><small>{{ workbenchRole === 'sales' ? item.detail : item.prompt }}</small></span>
+                    <svg class="workbench-home-arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12l14 0" /><path d="M13 18l6 -6" /><path d="M13 6l6 6" /></svg>
                   </button>
                 </div>
               </section>
@@ -1236,6 +1264,13 @@ defineExpose({ loadComposerForEdit, prependComposerTaskPrompt, insertSecuritiesP
               @reorder-queue="handleReorderQueue"
               @steer-queued="emit('steerQueued', $event)"
             >
+              <template v-if="workbenchRole" #transcript-header>
+                <div class="workbench-session-context"><span>{{ workbenchName }} · 工作台共享资料</span><button type="button" @click="emit('openWorkbenchShared')">共享资料 ↗</button></div>
+                <div class="workbench-thread-origin"><span>{{ workbenchName }}<template v-if="workbenchRole && workbenchName !== roleNames[workbenchRole]"> · {{ roleNames[workbenchRole] }}</template></span><h2>{{ workbenchSessionName || '新对话' }}</h2></div>
+              </template>
+              <template v-if="workbenchRole" #assistant-run-header>
+                <div class="workbench-assistant-name"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 18a2 2 0 0 1 2 2a2 2 0 0 1 2 -2a2 2 0 0 1 -2 -2a2 2 0 0 1 -2 2m0 -12a2 2 0 0 1 2 2a2 2 0 0 1 2 -2a2 2 0 0 1 -2 -2a2 2 0 0 1 -2 2m-7 12a6 6 0 0 1 6 -6a6 6 0 0 1 -6 -6a6 6 0 0 1 -6 6a6 6 0 0 1 6 6" /></svg><span>华泰研序</span></div>
+              </template>
               <template v-if="supportsReplyFeedback" #assistant-reply-actions="{ turn }">
                 <TurnFeedbackActions :target="feedbackTurnTarget(sessionId, turn)" />
               </template>
@@ -1281,6 +1316,7 @@ defineExpose({ loadComposerForEdit, prependComposerTaskPrompt, insertSecuritiesP
         @close-dock-panel="closeDockPanel()"
         @answer="handleQuestionAnswer"
         @approval="handleApproval"
+        @snapshot-change="workbenchRole && emit('workbenchSnapshotChange', $event)"
         @submit="handleComposerSubmit"
               @steer="handleComposerSteer"
         @steer-queued="emit('steerQueued', $event)"
@@ -1292,6 +1328,14 @@ defineExpose({ loadComposerForEdit, prependComposerTaskPrompt, insertSecuritiesP
       >
         <template #notice>
           <HostNotice class="dock-host-notice" :host-id="activeHostId" />
+        </template>
+        <template v-if="workbenchRole" #composer-footer>
+          <div class="workbench-composer-footer">
+            <button type="button" @click="emit('openWorkbenchShared')"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h4l3 3h7a2 2 0 0 1 2 2v8a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-11a2 2 0 0 1 2 -2" /></svg>工作台资料</button>
+            <button v-if="client.experimentalFlags.value['securities_workspace'] || !pluginsState.unsupported" type="button" @click="emit('openWorkbenchCapabilities')"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5a1 1 0 0 1 1 -1h4a1 1 0 0 1 1 1v4a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1l0 -4" /><path d="M4 15a1 1 0 0 1 1 -1h4a1 1 0 0 1 1 1v4a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1l0 -4" /><path d="M14 15a1 1 0 0 1 1 -1h4a1 1 0 0 1 1 1v4a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1l0 -4" /><path d="M14 7l6 0" /><path d="M17 4l0 6" /></svg>插件</button>
+            <button type="button" @click="emit('openWorkbenchLibrary')"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 4v16h-12a2 2 0 0 1 -2 -2v-12a2 2 0 0 1 2 -2h12" /><path d="M19 16h-12a2 2 0 0 0 -2 2" /><path d="M9 8h6" /></svg>资料库</button>
+            <span>{{ workbenchName }} · 保存后可在工作台内共享</span>
+          </div>
         </template>
       </ChatDock>
       <JumpToBottomPill
@@ -1513,21 +1557,99 @@ defineExpose({ loadComposerForEdit, prependComposerTaskPrompt, insertSecuritiesP
 .securities-start .empty-composer :deep(.composer-card) { border-color: #e2e5e1; border-radius: 18px; box-shadow: 0 5px 20px #1c2a1d0c; }
 .securities-start .empty-composer:not(.expanded) :deep(.ph) { min-height: 74px; font-size: 15px; }
 .securities-start .empty-composer :deep(.send) { background: #265c4d; color: #fff; border-radius: 6px; }
-.workbench-home-picker { display: flex; align-items: center; gap: 9px; width: min(760px, 100%); padding: 12px 4px; font-size: 12px; color: var(--color-text-secondary); }
-.workbench-home-picker select { max-width: 50%; padding: 6px 26px 6px 9px; border: 1px solid var(--color-line); border-radius: 6px; background: var(--color-sidebar-bg); color: var(--color-text); }
-.workbench-home-recommendations { width: min(760px, 100%); margin-top: 32px; }
+.workbench-conversation { --read-max: 780px; }
+.workbench-conversation .panes:has(.workbench-start) { scrollbar-gutter: auto; }
+.workbench-conversation .content-wrap:not(.workbench-start) { max-width: 780px; }
+.workbench-conversation :deep(.chat-dock.align-center) { --dock-inline-left: var(--transcript-gutter); --dock-inline-right: var(--transcript-gutter); }
+.workbench-conversation :deep(.chat) { --chat-turn-gap: 28px; --chat-assistant-gap: 28px; padding: 30px 0 36px; }
+.workbench-conversation :deep(.u-bub) { max-width: 88%; padding: 12px 17px; border-radius: 12px 12px 3px 12px; background: #eef1fb; color: #202938; font-size: 15px; line-height: 1.8; }
+.workbench-conversation :deep(.a-msg .msg) { font-size: 15px; font-weight: 400; line-height: 1.9; }
+.workbench-conversation :deep(.chat-dock .composer) { padding-bottom: 0; }
+.workbench-composer-footer { display: flex; align-items: center; flex-wrap: wrap; gap: 14px; min-height: 44px; margin: 0 var(--dock-inline-right, 16px) 14px var(--dock-inline-left, 16px); padding: 4px 14px; border-radius: 0 0 10px 10px; background: #f3f5f8; color: #657287; font-size: 12px; }
+.workbench-composer-footer button { display: inline-flex; align-items: center; gap: 6px; border: 0; padding: 7px 0; background: transparent; color: inherit; font: inherit; white-space: nowrap; cursor: pointer; }
+.workbench-composer-footer button:hover { color: #2b3f94; }
+.workbench-composer-footer button svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+.workbench-composer-footer span { margin-left: auto; text-align: right; }
+:global(html[data-color-scheme='dark'] .workbench-composer-footer) { background: #252b38; color: #bac3d3; }
+:global(html[data-color-scheme='dark'] .workbench-composer-footer button:hover) { color: #b3c0ff; }
+@media (prefers-color-scheme: dark) { :global(html[data-color-scheme='system'] .workbench-composer-footer) { background: #252b38; color: #bac3d3; } :global(html[data-color-scheme='system'] .workbench-composer-footer button:hover) { color: #b3c0ff; } }
+.workbench-session-context { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 9px 12px; margin-bottom: 18px; border-radius: 6px; background: #f5f7fa; color: #5f6b7c; font-size: 12px; line-height: 1.7; }
+.workbench-thread-origin { padding-bottom: 22px; margin-bottom: 28px; border-bottom: 1px solid #e0e5ee; color: #657287; font-size: 12px; }
+.workbench-thread-origin h2 { margin: 8px 0 0; color: #202938; font-size: 26px; font-weight: 500; line-height: 1.6; overflow-wrap: anywhere; }
+:global(html[data-color-scheme='dark'] .workbench-thread-origin) { color: #bac3d3; border-color: #3c4353; }
+:global(html[data-color-scheme='dark'] .workbench-thread-origin h2) { color: #e5e9f2; }
+@media (prefers-color-scheme: dark) { :global(html[data-color-scheme='system'] .workbench-thread-origin) { color: #bac3d3; border-color: #3c4353; } :global(html[data-color-scheme='system'] .workbench-thread-origin h2) { color: #e5e9f2; } }
+.workbench-session-context button { margin-left: auto; border: 0; padding: 2px 0; background: transparent; color: #2b3f94; font: inherit; cursor: pointer; }
+:global(html[data-color-scheme='dark'] .workbench-session-context) { background: #252b38; color: #bac3d3; }
+:global(html[data-color-scheme='dark'] .workbench-session-context button) { color: #b3c0ff; }
+@media (prefers-color-scheme: dark) { :global(html[data-color-scheme='system'] .workbench-session-context) { background: #252b38; color: #bac3d3; } :global(html[data-color-scheme='system'] .workbench-session-context button) { color: #b3c0ff; } }
+.workbench-assistant-name { display: flex; align-items: center; gap: 9px; margin-bottom: 14px; color: #202938; font-size: 13px; font-weight: 500; }
+.workbench-assistant-name svg { width: 18px; height: 18px; fill: none; stroke: #2b3f94; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+:global(html[data-color-scheme='dark'] .workbench-assistant-name) { color: #e5e9f2; }
+@media (prefers-color-scheme: dark) { :global(html[data-color-scheme='system'] .workbench-assistant-name) { color: #e5e9f2; } }
+:global(html[data-color-scheme='dark'] .workbench-conversation .u-bub) { background: #303a5b; color: #e5e9f2; }
+@media (prefers-color-scheme: dark) {
+  :global(html[data-color-scheme='system'] .workbench-conversation .u-bub) { background: #303a5b; color: #e5e9f2; }
+}
+@media (max-width: 700px) {
+  .workbench-conversation :deep(.chat) { padding-right: 20px; padding-left: 20px; }
+}
+.workbench-conversation :deep(.composer-card) { border-color: #ccd4e1; border-radius: 14px; box-shadow: none; }
+.workbench-conversation :deep(.send:not(:disabled)) { background: #2b3f94; color: #fff; border-radius: 8px; }
+:global(html[data-color-scheme='dark'] .workbench-conversation .composer-card) { border-color: #3c4353; }
+.workbench-start { max-width: 864px; padding-top: 0; }
+.workbench-start .securities-brand { display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 110px; margin-bottom: 32px; padding: 0; }
+.workbench-start .empty-composer { width: min(800px, 100%); }
+.workbench-start .empty-composer :deep(.composer-card) { min-height: 152px; }
+.workbench-start .securities-brand h1 { display: flex; justify-content: center; align-items: center; gap: 14px; color: #202938; font-size: 32px; line-height: 1.4; letter-spacing: .5px; }
+.workbench-start .securities-brand h1::before { content: ''; width: 5px; height: 29px; border-radius: 1px; background: #ab392a; flex: none; }
+.workbench-start .securities-brand p { margin-top: 12px; color: #5f6b7c; font-size: 14px; letter-spacing: 1px; }
+.workbench-start .empty-composer :deep(.composer-card) { border-color: #ccd4e1; border-radius: 14px; box-shadow: none; }
+.workbench-start .empty-composer :deep(.send) { background: #2b3f94; border-radius: 8px; }
+:global(html[data-color-scheme='dark'] .workbench-start .securities-brand h1) { color: #e5e9f2; }
+:global(html[data-color-scheme='dark'] .workbench-start .securities-brand p) { color: #a8b1c2; }
+:global(html[data-color-scheme='dark'] .workbench-start .empty-composer .composer-card) { border-color: #3c4353; }
+.workbench-home-picker { display: flex; align-items: center; gap: 12px; width: min(800px, 100%); padding: 18px 0 0; font-size: 13px; color: var(--color-text-muted); }
+.workbench-select-wrap { display: flex; position: relative; align-items: center; flex: 0 1 210px; min-width: 0; max-width: 330px; border: 1px solid #e0e5ee; border-radius: 8px; background: #f5f7fa; color: #2b3f94; }
+.workbench-select-wrap select { appearance: none; width: 100%; min-width: 0; min-height: 40px; padding: 10px 35px 10px 36px; overflow: hidden; border: 0; background: transparent; color: inherit; font: inherit; font-size: 13px; text-overflow: ellipsis; cursor: pointer; }
+.workbench-select-wrap svg { position: absolute; width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
+.workbench-select-icon { left: 12px; }
+.workbench-select-arrow { right: 12px; }
+.workbench-picker-hint { color: #657287; font-size: 12px; }
+:global(html[data-color-scheme='dark'] .workbench-select-wrap) { border-color: #3c4353; background: #262b37; color: #b3c0ff; }
+:global(html[data-color-scheme='dark'] .workbench-picker-hint) { color: #a8b1c2; }
+@media (prefers-color-scheme: dark) { :global(html[data-color-scheme='system'] .workbench-select-wrap) { border-color: #3c4353; background: #262b37; color: #b3c0ff; } :global(html[data-color-scheme='system'] .workbench-picker-hint) { color: #a8b1c2; } }
+@container (max-width: 500px) { .workbench-home-picker { flex-wrap: wrap; gap: 8px; } .workbench-select-wrap { flex: 1; max-width: none; } .workbench-picker-hint { flex-basis: 100%; padding-left: 44px; } }
+.workbench-home-recommendations { --workbench-card-ink: #202938; --workbench-card-secondary: #5f6b7c; --workbench-card-tertiary: #657287; width: min(800px, 100%); margin-top: 36px; }
 .workbench-home-heading { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; margin-bottom: 14px; font-size: 14px; }
-.workbench-home-heading span { color: var(--color-text-secondary); font-size: 12px; }
-.workbench-home-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
-.workbench-home-card { display: flex; align-items: center; gap: 12px; min-width: 0; min-height: 78px; padding: 14px; text-align: left; border: 1px solid var(--color-line); border-radius: 8px; background: var(--color-sidebar-bg); color: var(--color-text); cursor: pointer; }
+.workbench-home-heading span { color: var(--workbench-card-tertiary); font-size: 12px; }
+.workbench-home-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.workbench-home-card { display: flex; align-items: center; gap: 12px; min-width: 0; min-height: 78px; padding: 14px; text-align: left; border: 1px solid #e0e5ee; border-radius: 10px; background: var(--color-bg); color: var(--workbench-card-ink); cursor: pointer; }
 .workbench-home-card:hover { background: var(--color-hover); }
 .workbench-home-icon { flex: none; display: grid; place-items: center; width: 36px; height: 36px; border-radius: 8px; background: #eef1fb; color: #2b3f94; }
-.workbench-home-icon :deep(.kw-icon) { width: 20px; height: 20px; }
-:global(html[data-color-scheme='dark']) .workbench-home-icon { background: #303b58; color: #b3c0ff; }
+.workbench-home-icon :deep(.kw-icon), .workbench-home-icon svg { width: 20px; height: 20px; }
+.workbench-home-icon svg { fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
+.workbench-home-arrow { flex: none; width: 16px; height: 16px; fill: none; stroke: var(--workbench-card-tertiary); stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
+:global(html[data-color-scheme='dark'] .workbench-home-recommendations) { --workbench-card-ink: #e5e9f2; --workbench-card-secondary: #bac3d3; --workbench-card-tertiary: #a8b1c2; }
+:global(html[data-color-scheme='dark'] .workbench-home-card) { border-color: #3c4353; }
+:global(html[data-color-scheme='dark'] .workbench-home-icon) { background: #303b58; color: #b3c0ff; }
 .workbench-home-copy { display: grid; flex: 1; min-width: 0; gap: 5px; }
-.workbench-home-copy strong { font-size: 13px; }
-.workbench-home-copy small { color: var(--color-text-secondary); font-size: 12px; line-height: 1.5; }
-@media (max-width: 650px) { .workbench-home-grid { grid-template-columns: 1fr; } }
+.workbench-home-copy strong { font-size: 14px; font-weight: 500; }
+.workbench-home-copy small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--workbench-card-secondary); font-size: 12px; line-height: 1.6; }
+@media (prefers-color-scheme: dark) {
+  :global(html[data-color-scheme='system'] .workbench-start .securities-brand h1) { color: #e5e9f2; }
+  :global(html[data-color-scheme='system'] .workbench-start .securities-brand p) { color: #a8b1c2; }
+  :global(html[data-color-scheme='system'] .workbench-conversation .composer-card) { border-color: #3c4353; }
+  :global(html[data-color-scheme='system'] .workbench-start .empty-composer .composer-card) { border-color: #3c4353; }
+  :global(html[data-color-scheme='system'] .workbench-home-recommendations) { --workbench-card-ink: #e5e9f2; --workbench-card-secondary: #bac3d3; --workbench-card-tertiary: #a8b1c2; }
+  :global(html[data-color-scheme='system'] .workbench-home-card) { border-color: #3c4353; }
+  :global(html[data-color-scheme='system'] .workbench-home-icon) { background: #303b58; color: #b3c0ff; }
+}
+@media (max-width: 980px) {
+  .workbench-home-grid { grid-template-columns: 1fr; }
+  .workbench-home-picker { flex-wrap: wrap; }
+  .workbench-picker-hint { flex-basis: 100%; padding-left: 51px; }
+}
 .securities-context { display: flex; align-items: center; gap: 17px; width: min(760px, 100%); min-height: 44px; padding: 0 20px; border-radius: 0 0 18px 18px; background: #f5f6f5; color: #737b74; font-size: 12px; box-sizing: border-box; }
 .securities-context button { display: inline-flex; align-items: center; gap: 5px; padding: 7px 0; border: 0; background: none; color: #626b64; font: inherit; white-space: nowrap; cursor: pointer; }
 .securities-context button:disabled { opacity: .5; cursor: default; }

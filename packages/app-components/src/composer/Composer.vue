@@ -46,6 +46,7 @@ export type ComposerEmits = {
   focusGoal: [];
   login: [];
   configureModel: [];
+  snapshotChange: [payload: { scope: string | undefined; snapshot: ComposerDocumentSnapshot }];
 };
 
 let composerMenuSequence = 0;
@@ -706,7 +707,11 @@ onMounted(() => {
       if (!restoringInputHistory) handleInput();
     },
     onSnapshotChange: (snapshot) => {
-      if (inventoryReady && editorSessionScope === attachmentScope()) saveDraftSnapshot(scopeId.value, snapshot);
+      if (inventoryReady && editorSessionScope === attachmentScope()) {
+        discardStashedEditorState(editorSessionScope);
+        saveDraftSnapshot(scopeId.value, snapshot);
+        emit('snapshotChange', { scope: scopeId.value, snapshot });
+      }
     },
     onBrowserReferenceOpen: (id, anchor) => { void showBrowserReference(id, anchor); },
     onBrowserReferencesChange: refreshBrowserReferences,
@@ -787,6 +792,7 @@ onMounted(() => {
     remintMediaPreviews();
     releaseLiveRegistration?.();
     releaseLiveRegistration = registerLiveComposerEditor(scope, editor);
+    emit('snapshotChange', { scope: sid, snapshot: editor.getSnapshot() });
   }
 
   restoreSessionState(scopeId.value);
@@ -1679,6 +1685,10 @@ function insertQuote(quote: string, comment?: string, source?: string): void {
   editor?.insertQuote({ text: quote, ...(source !== undefined && source.length > 0 ? { source } : {}) }, comment);
 }
 
+function removeQuote(source: string, text: string): boolean {
+  return editor?.removeQuote(source, text) ?? false;
+}
+
 function loadAttachmentsForEdit(atts: TurnAttachment[]): void {
   const seedEntries = seedEntriesForTurnAttachments(atts);
   pendingSeedEntries = seedEntries;
@@ -2471,7 +2481,7 @@ watch(uiDocument, async (_next, previous, onCleanup) => {
 
 const isEmpty = () => text.value.trim().length === 0 && activeAttachmentEntries.value.length === 0;
 
-defineExpose({ loadForEdit, prependTaskPrompt, insertPrompt, submit: handleSubmit, insertQuote, insertScreenshotAnnotation, insertPathMention, addFiles, loadAttachmentsForEdit, restoreDraftEntries, focus, openModelMenu: (targetSid?: string) => { if (!dropdownOpen.value) toggleDropdown(targetSid); }, closeOverlays, anyPopupOpen, isEmpty, clearAfterDispatch });
+defineExpose({ loadForEdit, prependTaskPrompt, insertPrompt, submit: handleSubmit, insertQuote, removeQuote, insertScreenshotAnnotation, insertPathMention, addFiles, loadAttachmentsForEdit, restoreDraftEntries, focus, openModelMenu: (targetSid?: string) => { if (!dropdownOpen.value) toggleDropdown(targetSid); }, closeOverlays, anyPopupOpen, isEmpty, clearAfterDispatch });
 
 function hasAnyToolbarMenuOpen(): boolean {
   return dropdownOpen.value || permDropdownOpen.value || ctxCardOpen.value || addMenuOpen.value;

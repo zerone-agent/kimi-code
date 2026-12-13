@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { workbenchRecommendations } from './recommendations';
+import { createWorkbenchDocx, workbenchDocxFilename } from './word-export';
 import { computed, nextTick, onMounted, onUnmounted, ref, useSlots, watch } from 'vue';
 import quotes from './quotes.json';
-import { createRealReplyDraft, materialProvenanceLabel, materialVersionLabel, type RealReplyCandidate } from './real-session';
+import { createRealReplyDraft, formatMaterialQuote, materialProvenanceLabel, materialVersionLabel, type RealReplyCandidate } from './real-session';
 import {
   activeDesk,
   activeSession,
@@ -14,6 +15,7 @@ import {
   storageError,
   selectCustomer,
   type DemoMode,
+  type Draft,
   type Material,
   type QueuedPrompt,
   type Role,
@@ -22,14 +24,21 @@ import {
   type Tab,
 } from './state';
 
-const props = withDefaults(defineProps<{ realReplies?: RealReplyCandidate[]; queuePaused?: boolean; queueStorageFailed?: boolean; reportError?: string; creatingWorkbench?: boolean; createError?: string; realSessionTitle?: string }>(), { realReplies: () => [], queuePaused: false, queueStorageFailed: false, reportError: '', creatingWorkbench: false, createError: '', realSessionTitle: '' });
-const emit = defineEmits<{ taskPrompt: [prompt: string]; selectMaterial: [material: Material]; resumeQueue: []; createWorkbench: [role: Role, name: string]; bindLegacyWorkbench: []; renameSession: [session: Session, title: string] }>();
+const props = withDefaults(defineProps<{ realMaterials?: Material[]; realReplies?: RealReplyCandidate[]; queuePaused?: boolean; queueStorageFailed?: boolean; reportError?: string; creatingWorkbench?: boolean; createError?: string; realSessionTitle?: string; openSharedRequest?: number }>(), { realMaterials: () => [], realReplies: () => [], queuePaused: false, queueStorageFailed: false, reportError: '', creatingWorkbench: false, createError: '', realSessionTitle: '', openSharedRequest: 0 });
+const emit = defineEmits<{ removeMaterial: [material: Material]; taskPrompt: [prompt: string, sessionId: string]; selectMaterial: [material: Material, complete: (success: boolean) => void]; resumeQueue: []; viewRealOrigin: [payload: { sessionId: string; turnId: string }]; cancelRealOrigin: []; createWorkbench: [role: Role, name: string]; bindLegacyWorkbench: []; renameSession: [session: Session, title: string] }>();
 const slots = useSlots();
 const desk = computed(activeDesk);
 const session = computed(activeSession);
 const roleChoice = ref<Role | null>(null);
 watch(() => securities.selecting, (selecting) => { if (!selecting) modal.value = null; });
 const deskName = ref('');
+const deskNameInput = ref<HTMLInputElement | null>(null);
+const roleDetails: Record<Role, { symbol: string; description: string }> = {
+  research: { symbol: '研', description: '准备投研晨会，跟踪十家公司情报，并检查研究报告。' },
+  advisor: { symbol: '财', description: '先看该回访的客户，再用清楚的语言解释账户变化。' },
+  banking: { symbol: '项', description: '检查项目资料缺件，核对多份文件中的数字与出处。' },
+  sales: { symbol: '销', description: '核对研报与客户分发范围，整理路演资料。' },
+};
 const modal = ref<
   | 'create'
   | 'settings'
@@ -41,11 +50,22 @@ const modal = ref<
   | 'paste-report'
   | null
 >(null);
+const modalDialog = ref<HTMLElement | null>(null);
+let materialsTrigger: HTMLElement | null = null;
+watch(modal, (value) => {
+  if (value !== 'materials') return;
+  materialsTrigger = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  void nextTick(() => modalDialog.value?.querySelector<HTMLButtonElement>('button')?.focus());
+});
+function closeMaterials(): void {
+  modal.value = null;
+  void nextTick(() => { if (materialsTrigger?.isConnected) materialsTrigger.focus(); });
+}
 const search = ref('');
 const reportText = ref('');
-const selectedStock = ref('宁德时代');
-const period = ref('20D');
-const selectedDate = ref('2026-12-09');
+const selectedStock = ref('贵州茅台');
+const period = ref('60D');
+const selectedDate = ref('');
 const compare = ref(false);
 const compareFirst = ref('宁德时代');
 const compareSecond = ref('贵州茅台');
@@ -54,16 +74,21 @@ const compareEnd = ref('2026-12-09');
 const selectedAnnouncement = ref('');
 const linkedAnnouncement = ref<Material | null>(null);
 const sourceDetail = ref<Material | null>(null);
+const sourceDialog = ref<HTMLElement | null>(null);
+let sourceTrigger: HTMLElement | null = null;
+watch(sourceDetail, (detail) => {
+  if (detail) void nextTick(() => sourceDialog.value?.querySelector<HTMLButtonElement>('button')?.focus());
+});
 const returnTo = ref<Tab>('industry');
 const panelHidden = ref(false);
 let lastViewportWidth = window.innerWidth;
 function protectConversationOnResize(): void {
   const width = window.innerWidth;
-  if (width < 1050 && width < lastViewportWidth) panelHidden.value = true;
+  if (width <= 980 && width < lastViewportWidth) panelHidden.value = true;
   lastViewportWidth = width;
 }
 onMounted(() => {
-  if (slots.conversation && window.innerWidth < 1050) panelHidden.value = true;
+  if (slots.conversation && window.innerWidth <= 980) panelHidden.value = true;
   window.addEventListener('resize', protectConversationOnResize);
 });
 onUnmounted(() => window.removeEventListener('resize', protectConversationOnResize));
@@ -79,6 +104,7 @@ const demoTimers = new Map<string, number>();
 const tempName = ref('');
 const tempSessionName = ref('');
 const tempHeatmap = ref(true);
+const tempDefault = ref(false);
 const conflictingVersion = ref<Material | null>(null);
 const conflictingSuggestion = ref<Suggestion | null>(null);
 const originReturn = ref<{
@@ -120,9 +146,9 @@ watch(
     selectedAnnouncement.value = saved?.announcement ?? '';
     linkedAnnouncement.value = saved?.announcementSource ?? null;
     panelHidden.value = saved?.panelHidden ?? false;
-    selectedStock.value = saved?.stock ?? '宁德时代';
-    selectedDate.value = saved?.date ?? '2026-12-09';
-    period.value = saved?.period ?? '20D';
+    selectedStock.value = saved?.stock ?? '贵州茅台';
+    selectedDate.value = saved?.date ?? '';
+    period.value = saved?.period ?? '60D';
     compare.value = saved?.compare ?? false;
     compareFirst.value = saved?.compareFirst ?? '宁德时代';
     compareSecond.value = saved?.compareSecond ?? '贵州茅台';
@@ -165,31 +191,21 @@ watch(
 );
 
 const stocks = [
-  {
-    name: '宁德时代',
-    code: '300750',
-    price: '280.12',
-    change: '+0.05%',
-    start: '279.97',
-    trend: [25, 35, 27, 42, 39, 48, 43, 55, 51, 58, 62, 59, 67, 64, 72, 68, 78, 73, 81, 76],
-  },
-  {
-    name: '贵州茅台',
-    code: '600519',
-    price: '1498.80',
-    change: '+4.52%',
-    start: '1434.01',
-    trend: [26, 30, 28, 35, 39, 33, 40, 45, 43, 49, 46, 54, 57, 52, 61, 66, 62, 69, 73, 80],
-  },
-  {
-    name: '比亚迪',
-    code: '002594',
-    price: '95.46',
-    change: '-0.82%',
-    start: '96.25',
-    trend: [76, 70, 73, 69, 71, 62, 65, 58, 61, 54, 56, 51, 48, 53, 44, 46, 39, 42, 36, 33],
-  },
-];
+  { name: '贵州茅台', code: '600519', price: '1498.80', change: '-0.16%', start: '1434.01', trend: [] as number[] },
+  { name: '宁德时代', code: '300750', price: '280.12', change: '+0.86%', start: '279.97', trend: [] as number[] },
+  { name: '招商银行', code: '600036', price: '43.42', change: '-0.09%', start: '40.30', trend: [] as number[] },
+  { name: '比亚迪', code: '002594', price: '95.46', change: '-0.82%', start: '96.25', trend: [] as number[] },
+].map((item) => {
+  const history = (quotes as Record<string, { close: number }[]>)[item.name];
+  const previous = history?.at(-2)?.close;
+  const latest = history?.at(-1)?.close;
+  if (previous === undefined || latest === undefined || previous === 0) return item;
+  const change = (latest / previous - 1) * 100;
+  return { ...item, price: latest.toFixed(2), change: `${change >= 0 ? '+' : ''}${change.toFixed(2)}%` };
+});
+const watchedStocks = stocks.slice(0, 3);
+const marketCodes: Record<string, string> = { '600519': '600519.SH', '300750': '300750.SZ', '600036': '600036.SH' };
+const stockTabs = computed(() => selectedStock.value === '比亚迪' ? stocks : watchedStocks);
 const customers = [
   {
     name: '王女士',
@@ -227,12 +243,12 @@ const announcements: Material[] = [
     content: '公司披露近期经营情况。此公告为演示材料，供工作台交互使用。',
   },
   {
-    id: 'report',
+    id: 'report-v2',
     provenance: 'demo',
     name: '新能源行业研究报告样稿',
-    version: 'v1',
+    version: 'v2',
     kind: '文件',
-    content: '研究报告演示样稿：营收由 2.00 亿元增长至 2.40 亿元，文中标记增长 25%。',
+    content: ['研究报告演示样稿：虚构内容，仅供核查练习。', '第 2 页第 1 段：比亚迪 2026 年上半年净利润为 2.40 亿元，上年同期为 2.00 亿元，同比增长 25.0%。', '第 3 页第 2 段：宁德时代于 2026 年 12 月 9 日披露 8.00 亿元合同。', '第 4 页第 1 段：亿纬锂能扩建项目投产后将显著提升市场份额。[缺少引用]'].join('\n'),
   },
   {
     id: 'meeting',
@@ -244,9 +260,9 @@ const announcements: Material[] = [
   },
 ];
 const companyDetails = [
-  ['比亚迪', '经营数据更新', '利润变化', '本地构造的虚构样例：样例季度营业收入由 100.00 亿元增加至 110.00 亿元，增幅为 10.00%。该数据不代表公司实际披露。'],
+  ['比亚迪', '经营数据更新', '利润变化', '本地构造的虚构样例：2026 年上半年净利润为 2.40 亿元，上年同期为 2.00 亿元，同比增长 20.0%。该数据不代表公司实际披露。'],
   ['宁德时代', '重大合同公告', '重大合同'],
-  ['亿纬锂能', '产线扩建公告', '扩建计划', '本地构造的虚构样例：拟增加年产能 10 GWh，计划于 2028 年底投产，时间和产能均待核实。该数据不代表公司实际披露。'],
+  ['亿纬锂能', '产线扩建公告', '扩建计划', '本地构造的虚构样例：拟建设新产线，计划投资金额为 30.00 亿元；本样例未列明最终资金构成，也未给出投产后的市场份额预测。该数据不代表公司实际披露。'],
   ['国轩高科', '例行事项记录', '已核对样例'],
   ['欣旺达', '例行事项记录', '已核对样例'],
   ['赣锋锂业', '例行事项记录', '已核对样例'],
@@ -259,10 +275,10 @@ const industryItems: Material[] = companyDetails.map(([name = '', title = '', st
   const known = announcements.find((item) => item.security === name);
   return (
     known ?? {
-      id: `industry-${name}`,
+      id: `industry-${name}${sample ? '-v2' : ''}`,
       provenance: 'demo',
       name: `${name} ${title}`,
-      version: `v1 · 2026-12-10 · ${status}`,
+      version: `${sample ? 'v2' : 'v1'} · 2026-12-10 · ${status}`,
       kind: '公告',
       security: name,
       content: sample || `${name}的${title}。本条为本地构造的虚构演示资料，供页面操作使用。`,
@@ -295,20 +311,31 @@ const records = computed(
           volume: number;
         }[]
       >
-    )[selectedStock.value] ?? []
+    )[selectedStock.value]?.slice(period.value === '20D' ? -20 : -60) ?? []
 );
 const selectedRecord = computed(
   () => records.value.find((item) => item.date === selectedDate.value) ?? records.value.at(-1)
 );
-const priceRange = computed(() => ({
-  low: Math.min(...records.value.map((item) => item.low)),
-  high: Math.max(...records.value.map((item) => item.high)),
-}));
+const priceRange = computed(() => {
+  if (!records.value.length) return { low: 0, high: 1 };
+  const minimum = Math.min(...records.value.map((item) => item.low));
+  const maximum = Math.max(...records.value.map((item) => item.high));
+  const padding = (maximum - minimum) * 0.12 || 1;
+  return { low: minimum - padding, high: maximum + padding };
+});
+const movingAveragePoints = computed(() => {
+  const span = priceRange.value.high - priceRange.value.low || 1;
+  return records.value.map((_, index, values) => {
+    const sample = values.slice(Math.max(0, index - 4), index + 1);
+    const average = sample.reduce((sum, point) => sum + point.close, 0) / sample.length;
+    return `${100 * (index + 0.5) / values.length},${100 * (priceRange.value.high - average) / span}`;
+  }).join(' ');
+});
 function candleStyle(high: number, low: number): { top: string; height: string } {
   const span = priceRange.value.high - priceRange.value.low || 1;
   return {
     top: `${(100 * (priceRange.value.high - high)) / span}%`,
-    height: `${Math.max(2, (100 * (high - low)) / span)}%`,
+    height: `${Math.max(0, (100 * (high - low)) / span)}%`,
   };
 }
 const comparison = computed(() =>
@@ -325,7 +352,21 @@ const comparison = computed(() =>
     };
   })
 );
+const evidenceMaterials = computed(() => slots.conversation ? props.realMaterials : session.value?.materials ?? []);
+const sharedArtifactCount = computed(() => desk.value?.shared.filter((item) => item.kind === '稿件' && visibleShared(item)).length ?? 0);
+const localArtifactCount = computed(() => session.value?.drafts.length ?? 0);
+function tabCount(tab: Tab): number {
+  if (tab === 'evidence') return evidenceMaterials.value.length;
+  if (tab === 'artifacts') return localArtifactCount.value + sharedArtifactCount.value;
+  return 0;
+}
+function tabCountDescription(tab: Tab): string | undefined {
+  if (tab === 'evidence') return `当前会话选中 ${evidenceMaterials.value.length} 项资料`;
+  if (tab === 'artifacts') return `本会话草稿 ${localArtifactCount.value} 项，工作台共享稿件 ${sharedArtifactCount.value} 项`;
+  return undefined;
+}
 const customer = computed(() => customers.find((item) => item.name === session.value?.customer));
+const previewCustomer = computed(() => customer.value ?? customers[0]);
 const tabs = computed<{ id: Tab; label: string }[]>(() => [
   ...(desk.value?.role === 'research'
     ? [{ id: 'industry' as const, label: '行业情报' }]
@@ -340,10 +381,7 @@ const tabs = computed<{ id: Tab; label: string }[]>(() => [
 const actions = computed(() => {
   const role = desk.value?.role;
   if (!role) return [];
-  const items = workbenchRecommendations[role].items;
-  return role === 'advisor'
-    ? [...items.map((item, index) => ({ ...item, title: index === 0 ? '准备客户回访' : '解释账户变化' })), { title: '整理今日待办', detail: '按回访原因梳理今日工作', prompt: '请整理今日回访和待办事项。' }]
-    : items;
+  return workbenchRecommendations[role].items;
 });
 const projectSamples: Material[] = [
   { id: 'project-licence', name: '营业执照', version: '示例', kind: '文件', provenance: 'demo', content: '演示项目：应交 1 份，已登记 1 份。' },
@@ -351,10 +389,16 @@ const projectSamples: Material[] = [
   { id: 'project-contracts', name: '前十大客户合同', version: '示例', kind: '文件', provenance: 'demo', content: '演示项目：应交 10 份，已登记 8 份，还缺合同 09 和合同 10。' },
   { id: 'project-signatures', name: '股东签字文件', version: '示例', kind: '文件', provenance: 'demo', content: '演示项目：应交 1 套，当前尚未登记。' },
 ];
+const projectSummaries: Record<string, string> = {
+  'project-licence': '应交 1 份 / 已登记 1 份',
+  'project-audit': '2025 年度 / 已登记 1 份',
+  'project-contracts': '已登记 8 / 10 份',
+  'project-signatures': '应交 1 套 / 已登记 0 套',
+};
 const salesSamples: Material[] = [
-  { id: 'sales-weekly', name: '先进制造行业周报', version: 'v2 · 示例', kind: '文件', provenance: 'demo', content: '演示材料：已发布，样例客户景明基金可分发。' },
-  { id: 'sales-energy', name: '新能源产业链跟踪', version: 'v1 · 示例', kind: '文件', provenance: 'demo', content: '演示材料：已发布，样例客户景明基金可分发。' },
-  { id: 'sales-note', name: '重点公司内部调研笔记', version: '内部草稿 · 示例', kind: '文件', provenance: 'demo', content: '演示材料：标记为限内部使用。' },
+  { id: 'sales-weekly', name: '先进制造行业周报', version: 'v2 · 2026-12-09', kind: '文件', provenance: 'demo', content: '演示材料：已发布，样例客户景明基金可分发。' },
+  { id: 'sales-energy', name: '新能源产业链跟踪', version: 'v1 · 2026-12-08', kind: '文件', provenance: 'demo', content: '演示材料：已发布，样例客户景明基金可分发。' },
+  { id: 'sales-note', name: '重点公司内部调研笔记', version: '内部草稿', kind: '文件', provenance: 'demo', content: '演示材料：标记为限内部使用。' },
 ];
 const otherSkills = [
   { title: '资料摘要', detail: '归纳所选材料的要点' },
@@ -376,9 +420,25 @@ const filteredMaterials = computed(() => {
 const selectedDraft = computed(() =>
   session.value?.drafts.find((item) => item.id === session.value?.activeDraftId)
 );
+function savedDraftVersion(draft: Draft): string | undefined {
+  if (!draft.draftOrigin || !draft.savedRevision) return undefined;
+  return desk.value?.shared.find((item) => item.artifactId === draft.draftOrigin && item.revision === draft.savedRevision)?.version;
+}
+const draftSaved = computed(() => {
+  const current = session.value;
+  if (!current?.draftOrigin || !current.draftBase || selectedDraft.value?.savedRevision !== current.draftBase) return false;
+  return Boolean(desk.value?.shared.some((item) => item.artifactId === current.draftOrigin && item.revision === current.draftBase && item.content === current.draft));
+});
+const newerSharedDraft = computed(() => {
+  const current = session.value;
+  if (!current?.draftOrigin || !current.draftBase) return undefined;
+  return desk.value?.shared
+    .filter((item) => item.kind === '稿件' && item.artifactId === current.draftOrigin && (item.revision ?? 0) > current.draftBase! && (!item.customer || item.customer === current.customer))
+    .toSorted((a, b) => (b.revision ?? 0) - (a.revision ?? 0))[0];
+});
 const canShowArtifact = computed(
   () =>
-    Boolean(session.value?.draft) &&
+    Boolean(selectedDraft.value || session.value?.draft) &&
     (!artifactSearch.value ||
       (selectedDraft.value?.name ?? '晨会简报 回访草稿').includes(artifactSearch.value))
 );
@@ -387,6 +447,7 @@ function chooseRole(role: Role): void {
   roleChoice.value = role;
   deskName.value = `${roleNames[role]}工作台`;
   modal.value = 'create';
+  void nextTick(() => { deskNameInput.value?.focus(); deskNameInput.value?.select(); });
 }
 function confirmCreate(): void {
   if (!roleChoice.value) return;
@@ -401,7 +462,7 @@ function confirmCreate(): void {
 function fillPrompt(prompt: string): void {
   if (!session.value) return;
   if (slots.conversation) {
-    emit('taskPrompt', prompt);
+    emit('taskPrompt', prompt, session.value.id);
     return;
   }
   session.value.input = [prompt, session.value.input].filter(Boolean).join('\n\n');
@@ -412,6 +473,7 @@ function setTab(tab: Tab): void {
   sourceDetail.value = null;
   panelHidden.value = false;
 }
+watch(() => props.openSharedRequest, () => setTab('shared'));
 const missingReportMessage = '请选择要检查的报告，可选择资料、上传或粘贴正文。';
 function isReportReview(input: string): boolean {
   return /(?:检查|核查|核对).{0,12}(?:报告|研报)|(?:报告|研报).{0,12}(?:检查|核查|核对)/.test(
@@ -423,10 +485,14 @@ function clearMissingReport(current: Session): void {
   delete current.error;
   if (current.status === 'failed') current.status = 'idle';
 }
-function addMaterial(material: Material): void {
+function addMaterial(material: Material, onSuccess?: () => void): void {
   if (slots.conversation) {
-    emit('selectMaterial', { ...material });
-    modal.value = null;
+    emit('selectMaterial', { ...material }, (success) => {
+      if (!success) return;
+      onSuccess?.();
+      modal.value = null;
+      sourceDetail.value = null;
+    });
     return;
   }
   if (
@@ -437,6 +503,8 @@ function addMaterial(material: Material): void {
   )
     return;
   session.value.materials.push({ ...material });
+  onSuccess?.();
+  modal.value = null;
   if (material.kind === '文件') clearMissingReport(session.value);
 }
 function selectMarket(): void {
@@ -451,18 +519,39 @@ function selectMarket(): void {
     content: `${stock.value.code} ${record.date} 开 ${record.open} 高 ${record.high} 低 ${record.low} 收 ${record.close} CNY`,
   });
 }
+function evidenceMarketRecord(material: Material): RegExpMatchArray | null {
+  if (material.kind !== '行情') return null;
+  return material.content.match(/^(\S+) (\d{4}-\d{2}-\d{2}) 开 \S+ 高 \S+ 低 \S+ 收 (\S+) CNY$/);
+}
+function evidenceTitle(material: Material): string {
+  const date = evidenceMarketRecord(material)?.[2];
+  return date && material.name.endsWith(` ${date}`) ? material.name.slice(0, -(date.length + 1)) : material.name;
+}
+function evidenceDescription(material: Material): string {
+  const record = evidenceMarketRecord(material);
+  if (!record) return materialVersionLabel(material);
+  const code = marketCodes[record[1]!] ?? record[1];
+  const close = /^\d+(?:\.\d{1,2})?$/.test(record[3]!) ? Number(record[3]).toFixed(2) : record[3];
+  const version = materialVersionLabel(material).replace(/^示例行情\s*·\s*/, '');
+  return `${code} · ${record[2]}\n收盘 ${close} CNY · ${version}`;
+}
 function showSource(material: Material, from: Tab): void {
+  sourceTrigger = document.activeElement instanceof HTMLElement ? document.activeElement : null;
   savedPosition.value = editor.value?.selectionStart ?? 0;
   sourceDetail.value = material;
   returnTo.value = from;
   panelHidden.value = false;
+}
+function chooseStock(name: string): void {
+  if (selectedStock.value !== name) selectedDate.value = '';
+  selectedStock.value = name;
 }
 function openMarketFromSource(): void {
   if (!sourceDetail.value || !session.value) return;
   announcementScroll.value = panelBody.value?.scrollTop ?? 0;
   selectedAnnouncement.value = sourceDetail.value.name;
   linkedAnnouncement.value = { ...sourceDetail.value };
-  selectedStock.value = sourceDetail.value.security ?? sourceDetail.value.name;
+  chooseStock(sourceDetail.value.security ?? sourceDetail.value.name);
   sourceDetail.value = null;
   session.value.tab = 'market';
 }
@@ -479,6 +568,32 @@ function returnAnnouncement(): void {
     if (panelBody.value) panelBody.value.scrollTop = announcementScroll.value;
   });
 }
+function trapMaterialsFocus(event: KeyboardEvent): void {
+  const controls = [...(modalDialog.value?.querySelectorAll<HTMLElement>('button:not(:disabled), input:not(:disabled)') ?? [])];
+  if (!controls.length) return;
+  const first = controls[0];
+  const last = controls.at(-1);
+  if (event.shiftKey && document.activeElement === first) {
+    event.preventDefault();
+    last?.focus();
+  } else if (!event.shiftKey && document.activeElement === last) {
+    event.preventDefault();
+    first?.focus();
+  }
+}
+function trapSourceFocus(event: KeyboardEvent): void {
+  const buttons = [...(sourceDialog.value?.querySelectorAll<HTMLButtonElement>('button:not(:disabled)') ?? [])];
+  if (!buttons.length) return;
+  const first = buttons[0];
+  const last = buttons.at(-1);
+  if (event.shiftKey && document.activeElement === first) {
+    event.preventDefault();
+    last?.focus();
+  } else if (!event.shiftKey && document.activeElement === last) {
+    event.preventDefault();
+    first?.focus();
+  }
+}
 function returnSource(): void {
   const target = returnTo.value;
   sourceDetail.value = null;
@@ -488,6 +603,7 @@ function returnSource(): void {
       editor.value?.focus();
       editor.value?.setSelectionRange(savedPosition.value, savedPosition.value);
     });
+  else void nextTick(() => { if (sourceTrigger?.isConnected) sourceTrigger.focus(); });
 }
 function attach(event: Event): void {
   const input = event.target as HTMLInputElement;
@@ -850,6 +966,20 @@ function importRealReply(reply: RealReplyCandidate): void {
   const draft = createRealReplyDraft(session.value, reply);
   if (draft) openDraft(draft.id);
 }
+function exportDraft(): void {
+  if (!session.value?.draft) return;
+  const title = selectedDraft.value?.name ?? '工作台稿件';
+  const bytes = createWorkbenchDocx({ title, content: session.value.draft, sources: selectedDraft.value?.sources ?? [] });
+  const blob = new Blob([new Uint8Array(bytes).buffer], { type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = workbenchDocxFilename(title);
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
 function saveDraft(asNew = false): void {
   if (!desk.value || !session.value?.draft) return;
   const current = session.value;
@@ -871,7 +1001,7 @@ function saveDraft(asNew = false): void {
       selectedDraft.value?.name ?? (desk.value.role === 'advisor' ? '客户回访草稿' : '晨会简报'),
     version: `v${revision} · ${new Date().toLocaleString()}`,
     kind: '稿件',
-    ...(selectedDraft.value?.sourceKind === 'model' ? { provenance: 'model' as const } : {}),
+    provenance: selectedDraft.value?.sourceKind === 'model' ? 'model' : 'demo',
     content: current.draft,
     ...(selectedDraft.value?.sources
       ? { sources: selectedDraft.value.sources.map((item) => ({ ...item })) }
@@ -887,6 +1017,7 @@ function saveDraft(asNew = false): void {
   desk.value.shared.push(item);
   current.draftOrigin = artifactId;
   current.draftBase = revision;
+  if (selectedDraft.value) selectedDraft.value.savedRevision = revision;
   syncDraft(current);
   modal.value = null;
 }
@@ -960,10 +1091,12 @@ function viewOrigin(
   openSession(desk.value, target);
   void nextTick(() => {
     panelHidden.value = true;
-    document.getElementById(originMessageId)?.scrollIntoView?.({ block: 'center' });
+    if (slots.conversation && target.kimiSessionId) emit('viewRealOrigin', { sessionId: target.kimiSessionId, turnId: originMessageId });
+    else document.getElementById(originMessageId)?.scrollIntoView?.({ block: 'center' });
   });
 }
 function returnToDraft(): void {
+  emit('cancelRealOrigin');
   const saved = originReturn.value;
   const target = desk.value?.sessions.find((item) => item.id === saved?.sessionId);
   if (!saved || !target || !desk.value) return;
@@ -992,9 +1125,7 @@ function usePastedReport(): void {
     kind: '文件',
     content: reportText.value,
     ...(session.value?.customer ? { customer: session.value.customer } : {}),
-  });
-  reportText.value = '';
-  modal.value = null;
+  }, () => { reportText.value = ''; });
 }
 function saveMaterial(item: Material): void {
   if (!desk.value || desk.value.shared.some((entry) => entry.id === item.id)) return;
@@ -1028,12 +1159,15 @@ function showSettings(): void {
   if (!desk.value) return;
   tempName.value = desk.value.name;
   tempHeatmap.value = desk.value.heatmap;
+  tempDefault.value = securities.defaultDeskId === desk.value.id;
   modal.value = 'settings';
 }
 function saveSettings(): void {
   if (!desk.value) return;
   if (tempName.value.trim()) desk.value.name = tempName.value.trim();
   desk.value.heatmap = tempHeatmap.value;
+  if (tempDefault.value) securities.defaultDeskId = desk.value.id;
+  else if (securities.defaultDeskId === desk.value.id) securities.defaultDeskId = securities.desks.find((item) => item.id !== desk.value!.id)?.id ?? desk.value.id;
   modal.value = null;
 }
 function chooseClient(name: string, prompt = false): void {
@@ -1067,6 +1201,17 @@ function quoteDraft(): void {
     composer.value?.focus();
     composer.value?.setSelectionRange(composer.value.value.length, composer.value.value.length);
   });
+}
+function openNativeDraftQuote(event: MouseEvent): void {
+  if (!(event.target instanceof Element)) return;
+  const pill = event.target.closest<HTMLElement>('.quote-pill[data-quote-text][data-quote-source]');
+  if (!pill || !session.value) return;
+  const material = session.value.materialCatalog?.find((item) => {
+    if (!item.localDraft || !item.quotedDraftId || !session.value?.drafts.some((draft) => draft.id === item.quotedDraftId)) return false;
+    const quote = formatMaterialQuote(item);
+    return quote.text === pill.dataset.quoteText && quote.source === pill.dataset.quoteSource;
+  });
+  if (material) openQuote(material);
 }
 function openQuote(item: Material): void {
   if (item.quotedDraftId && session.value?.activeDraftId !== item.quotedDraftId) {
@@ -1109,14 +1254,14 @@ function visibleShared(item: Material): boolean {
           </button>
           <button class="preset" type="button" @click="chooseRole('banking')">
             <div class="preset-cover" aria-hidden="true"><span class="preset-icon"><svg viewBox="0 0 24 24"><path d="M9.615 20h-2.615a2 2 0 0 1 -2 -2v-12a2 2 0 0 1 2 -2h8a2 2 0 0 1 2 2v8" /><path d="M14 19l2 2l4 -4" /><path d="M9 8h4" /><path d="M9 12h2" /></svg></span><span class="preset-domain">资料与核验</span></div>
-            <div class="preset-copy"><h2>投行项目经理</h2><p>检查项目资料缺件，核对多份文件中的数字与出处。</p><small>演示文件夹 · 缺件检查 · 跨文件核对</small><div class="preset-footer"><span>资料检查与数据核对</span><strong>选择预设 ↗</strong></div></div>
+            <div class="preset-copy"><h2>投行项目人员</h2><p>检查项目资料缺件，核对多份文件中的数字与出处。</p><small>演示文件夹 · 缺件检查 · 跨文件核对</small><div class="preset-footer"><span>资料检查与数据核对</span><strong>选择预设 ↗</strong></div></div>
           </button>
           <button class="preset" type="button" @click="chooseRole('sales')">
             <div class="preset-cover" aria-hidden="true"><span class="preset-icon"><svg viewBox="0 0 24 24"><path d="M3 21l18 0" /><path d="M9 8l1 0" /><path d="M9 12l1 0" /><path d="M9 16l1 0" /><path d="M14 8l1 0" /><path d="M14 12l1 0" /><path d="M14 16l1 0" /><path d="M5 21v-16a2 2 0 0 1 2 -2h10a2 2 0 0 1 2 2v16" /></svg></span><span class="preset-domain">研究与路演</span></div>
             <div class="preset-copy"><h2>机构销售</h2><p>核对研报与客户分发范围，整理路演资料。</p><small>已发布研报 · 分发范围 · 路演准备</small><div class="preset-footer"><span>路演资料清单</span><strong>选择预设 ↗</strong></div></div>
           </button>
         </div>
-        <p class="subtle note">每张工作台可以开启多个对话。同台对话共享资料、证据和产物；也可以从同一预设创建不同工作台。</p>
+        <p class="subtle note">每张工作台可以开启多个对话。资料和产物保存到工作台后可供同台对话使用，客户资料和产物按客户隔离；也可以从同一预设创建不同工作台。</p>
       </div>
     </section>
 
@@ -1132,6 +1277,7 @@ function visibleShared(item: Material): boolean {
           <header class="conversation-head">
             <div><strong>{{ desk.name }}</strong><span> / {{ session.name === '新对话' && props.realSessionTitle ? props.realSessionTitle : session.name }}</span></div>
             <div class="head-actions">
+              <button v-if="originReturn" type="button" @click="returnToDraft">返回稿件</button>
               <button type="button" @click="showRenameSession">改名</button>
               <button type="button" :aria-pressed="securities.defaultDeskId === desk.id" @click="securities.defaultDeskId = desk.id">{{ securities.defaultDeskId === desk.id ? '默认' : '设为默认' }}</button>
               <button type="button" @click="panelHidden = !panelHidden">
@@ -1145,7 +1291,7 @@ function visibleShared(item: Material): boolean {
           </p>
           <p v-if="props.queueStorageFailed" class="real-chat-note" role="alert">队列未能保存到浏览器；刷新或关闭页面可能丢失等待项。</p>
           <p v-if="props.reportError" class="real-chat-note" role="alert">{{ props.reportError }}</p>
-          <div class="native-conversation"><slot name="conversation" /></div>
+          <div class="native-conversation" @click.capture="openNativeDraftQuote"><slot name="conversation" /></div>
         </template>
         <template v-else>
         <header class="conversation-head">
@@ -1169,7 +1315,7 @@ function visibleShared(item: Material): boolean {
             <div class="recommend-heading">
               <strong>证券工作推荐</strong
               ><span>{{
-                desk.role === 'research' ? '晨会 · 行业 · 公司' : '客户回访 · 账户服务'
+                workbenchRecommendations[desk.role].group
               }}</span>
             </div>
             <div class="recommendations">
@@ -1189,9 +1335,10 @@ function visibleShared(item: Material): boolean {
             </div>
             <p class="demo-note">
               {{
-                desk.role === 'research'
-                  ? '行情与公司公告为本地演示样例。'
-                  : '客户、沟通记录和账户金额均为虚构演示样例。'
+                desk.role === 'research' ? '行情与公司公告为本地演示样例。'
+                  : desk.role === 'advisor' ? '客户、沟通记录和账户金额均为虚构演示样例。'
+                  : desk.role === 'banking' ? '项目与资料均为虚构演示样例。'
+                  : '客户与研报均为虚构演示样例。'
               }}
             </p>
           </div>
@@ -1442,14 +1589,12 @@ function visibleShared(item: Material): boolean {
       <aside v-if="!panelHidden" class="work-panel" aria-label="工作台右栏">
         <header class="panel-head">
           <div>
-            <strong>{{ roleNames[desk.role] }}工作台</strong
-            ><small>{{ desk.name }} · 演示数据</small>
+            <h2>{{ desk.role === 'research' ? '行业研究工作台' : desk.role === 'advisor' ? '客户服务工作台' : desk.role === 'banking' ? '项目资料工作台' : '路演工作台' }}</h2>
+            <small :title="desk.name">{{ desk.name }}{{ desk.name === roleNames[desk.role] + '工作台' ? '' : ' · ' + roleNames[desk.role] + '工作台' }}{{ session.customer ? ' · ' + session.customer : '' }}</small>
           </div>
           <div class="panel-tools">
-            <button type="button" aria-label="布置当前工作台" @click="showSettings">⊞</button
-            ><button type="button" aria-label="关闭工作台右栏" @click="panelHidden = true">
-              ×
-            </button>
+            <button type="button" aria-label="布置当前工作台" @click="showSettings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10.325 4.317c.426 -1.756 2.924 -1.756 3.35 0a1.724 1.724 0 0 0 2.573 1.066c1.543 -.94 3.31 .826 2.37 2.37a1.724 1.724 0 0 0 1.065 2.572c1.756 .426 1.756 2.924 0 3.35a1.724 1.724 0 0 0 -1.066 2.573c.94 1.543 -.826 3.31 -2.37 2.37a1.724 1.724 0 0 0 -2.572 1.065c-.426 1.756 -2.924 1.756 -3.35 0a1.724 1.724 0 0 0 -2.573 -1.066c-1.543 .94 -3.31 -.826 -2.37 -2.37a1.724 1.724 0 0 0 -1.065 -2.572c-1.756 -.426 -1.756 -2.924 0 -3.35a1.724 1.724 0 0 0 1.066 -2.573c-.94 -1.543 .826 -3.31 2.37 -2.37c1 .608 2.296 .07 2.572 -1.065" /> <path d="M9 12a3 3 0 1 0 6 0a3 3 0 0 0 -6 0" /></svg></button
+            ><button class="panel-close" type="button" aria-label="关闭工作台右栏" @click="panelHidden = true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6l-12 12" /><path d="M6 6l12 12" /></svg></button>
           </div>
         </header>
         <nav class="tabs" aria-label="工作台内容">
@@ -1457,74 +1602,39 @@ function visibleShared(item: Material): boolean {
             v-for="tab in tabs"
             :key="tab.id"
             type="button"
-            :class="{ active: session.tab === tab.id && !sourceDetail }"
+            :class="{ active: session.tab === tab.id }"
+            :aria-label="tab.label"
+            :aria-description="tabCountDescription(tab.id)"
+            :title="tabCountDescription(tab.id)"
             @click="setTab(tab.id)"
           >
-            {{ tab.label }}
+            {{ tab.label }}<span v-if="tabCount(tab.id)" class="tab-count" aria-hidden="true">{{ tabCount(tab.id) }}</span>
           </button>
         </nav>
-        <div ref="panelBody" class="panel-body">
-          <template v-if="sourceDetail"
-            ><button class="back" type="button" @click="returnSource">
-              ←
-              {{
-                returnTo === 'artifacts' ? '返回简报' : returnTo === 'market' ? '返回行情' : '返回'
-              }}
-            </button>
-            <div class="detail">
-              <span class="meta"
-                >{{ sourceDetail.kind }} · {{ materialProvenanceLabel(sourceDetail) }} · {{ materialVersionLabel(sourceDetail) }}</span
-              >
-              <h2>{{ sourceDetail.name }}</h2>
-              <p>{{ sourceDetail.content }}</p>
-              <button class="link" type="button" @click="addMaterial(sourceDetail)">
-                用于本次提问 ↗</button
-              ><button class="link" type="button" @click="saveMaterial(sourceDetail)">
-                保存到工作台</button
-              ><button
-                v-if="sourceDetail.kind === '稿件'"
-                class="link"
-                type="button"
-                @click="editShared(sourceDetail)"
-              >
-                编辑为本会话草稿</button
-              ><button
-                v-if="sourceDetail.kind === '稿件' && sourceDetail.originMessageId"
-                class="link"
-                type="button"
-                @click="viewOrigin(sourceDetail.originSessionId, sourceDetail.originMessageId)"
-              >
-                查看初稿生成对话 ↗</button
-              ><button
-                v-if="sourceDetail.kind === '公告' && desk.role === 'research'"
-                class="outline"
-                type="button"
-                @click="openMarketFromSource"
-              >
-                查看该证券行情 →
-              </button>
-            </div></template
-          >
-          <template v-else-if="session.tab === 'project'">
-            <div class="hero"><span class="meta">投行项目经理工作台 · 示例数据</span><h2>项目资料检查</h2><strong>2 项待补</strong><p>对照资料清单检查收件，核对合同和报表中的数字。</p></div>
+        <div ref="panelBody" class="panel-body" :class="{ 'market-panel': session.tab === 'market', 'customer-panel': session.tab === 'customers', 'shared-panel': session.tab === 'shared', 'evidence-panel': session.tab === 'evidence', 'artifact-panel': session.tab === 'artifacts', 'project-panel': session.tab === 'project', 'reports-panel': session.tab === 'reports' }">
+          <template v-if="session.tab === 'project'">
+            <div class="hero"><span class="meta">投行项目人员工作台 · 示例数据</span><h2>演示文件夹</h2><p><strong>2 项待补</strong></p><p>前十大客户合同缺 2 份，股东签字文件尚未提供。</p></div>
             <div class="panel-actions"><button v-for="action in actions" :key="action.title" type="button" @click="fillPrompt(action.prompt)">{{ action.title }} ↗</button></div>
+            <div class="stats project-stats"><div><b>4</b><span>资料项目</span></div><div><b>2</b><span>已齐备</span></div><div><b>2</b><span>待补充</span></div></div>
             <div class="section-title"><strong>演示项目资料</strong><span>模拟</span></div>
-            <button v-for="(item, index) in projectSamples" :key="item.id" type="button" class="list-card" @click="showSource(item, 'project')"><span><b>{{ item.name }}</b><small>{{ item.content }}</small></span><em>{{ index < 2 ? '已收到' : index === 2 ? '缺少 2 份' : '尚未提供' }}</em></button>
+            <button v-for="(item, index) in projectSamples" :key="item.id" type="button" class="list-card project-row" @click="showSource(item, 'project')"><span><b>{{ item.name }}</b><small>{{ projectSummaries[item.id] }}</small></span><em :class="{ warning: index >= 2 }">{{ index < 2 ? '已收到' : index === 2 ? '缺少 2 份' : '尚未提供' }}</em></button>
+            <button class="outline project-sample" type="button" @click="showSource(announcements[2]!, 'project')">查看报告检查样稿 ↗</button>
+            <button class="link project-market" type="button" @click="setTab('market')">打开多股行情图表 ↗</button>
             <p class="demo-note">以上为虚构演示项目。实际检查请先选择或上传资料。</p>
           </template>
           <template v-else-if="session.tab === 'reports'">
-            <div class="hero"><span class="meta">机构销售工作台 · 示例数据</span><h2>机构客户路演</h2><strong>景明基金</strong><p>先进制造主题 · 核对研报版本和客户分发范围。</p></div>
+            <div class="hero"><h2>机构客户路演</h2><p>景明基金 · 先进制造主题 · 演示数据</p></div>
             <div class="section-title"><strong>待核对资料</strong><span>演示材料</span></div>
-            <button v-for="(item, index) in salesSamples" :key="item.id" type="button" class="list-card" @click="showSource(item, 'reports')"><span><b>{{ item.name }}</b><small>{{ item.version }}</small></span><em>{{ index === 2 ? '限内部' : '可分发' }}</em></button>
-            <div class="panel-actions"><button v-for="action in actions" :key="action.title" type="button" @click="fillPrompt(action.prompt)">{{ action.title }} ↗</button></div>
+            <button v-for="(item, index) in salesSamples" :key="item.id" type="button" class="list-card report-row" @click="showSource(item, 'reports')"><span><b>{{ item.name }}</b><small>{{ item.version.replace(/(\d{4})-(\d{2})-(\d{2})$/, '$2/$3') }}</small></span><em :class="{ warning: index === 2 }">{{ index === 2 ? '限内部' : '可分发' }}</em></button>
+            <button v-if="actions[0]" class="outline" type="button" @click="fillPrompt(actions[0].prompt)">核对版本，整理路演资料 →</button>
             <p class="demo-note">客户和研报均为虚构样例，分发范围不代表真实授权。</p>
           </template>
           <template v-else-if="session.tab === 'industry'"
             ><div class="hero">
               <span class="meta">证券分析师工作台 · 今日研究关注</span>
-              <h2>行业情报</h2>
-              <strong>3 条重要变化</strong>
-              <p>跟踪关注公司的公告和行业动态，整理有出处的研究要点。</p>
+              <h2>今日关注</h2>
+              <strong>10 家公司</strong>
+              <p>演示集 · 3 条重要变化 · 全部内容为虚构样例</p>
             </div>
             <div class="panel-actions">
               <button
@@ -1547,14 +1657,15 @@ function visibleShared(item: Material): boolean {
             <button
               v-for="item in industryItems"
               :key="item.id"
-              class="list-card"
+              class="list-card industry-card"
+              :aria-label="item.name"
               type="button"
               @click="showSource(item, 'industry')"
             >
               <span
-                ><b>{{ item.name }}</b
-                ><small>{{ item.version }} · 示例</small></span
-              ><em>查看 ↗</em></button
+                ><b>{{ item.security || item.name }}</b
+                ><small>2026-12-10 · {{ companyDetails.find((company) => company[0] === item.security)?.[1] }}（演示原文）</small></span
+              ><em>{{ companyDetails.find((company) => company[0] === item.security)?.[2] }}</em></button
             ><button
               class="outline"
               type="button"
@@ -1574,21 +1685,22 @@ function visibleShared(item: Material): boolean {
             >
               ← 返回公告
             </button>
+            <button v-else-if="desk.role === 'banking'" class="back" type="button" @click="setTab('project')">← 返回项目资料</button>
             <div class="section-title">
               <strong>我的关注</strong><span>12/09 收盘 · 合成样例</span>
             </div>
             <div class="stats">
               <div><span>关注公司</span><b>03</b></div>
-              <div><span>上涨</span><b class="up">02</b></div>
-              <div><span>下跌</span><b class="down">01</b></div>
+              <div><span>上涨</span><b class="up">{{ String(watchedStocks.filter((item) => item.change.startsWith('+')).length).padStart(2, '0') }}</b></div>
+              <div><span>下跌</span><b class="down">{{ String(watchedStocks.filter((item) => item.change.startsWith('-')).length).padStart(2, '0') }}</b></div>
             </div>
             <div class="stock-tabs">
               <button
-                v-for="item in stocks"
+                v-for="item in stockTabs"
                 :key="item.code"
                 type="button"
                 :class="{ chosen: item.name === selectedStock }"
-                @click="selectedStock = item.name"
+                @click="chooseStock(item.name)"
               >
                 {{ item.name }}
               </button>
@@ -1596,7 +1708,7 @@ function visibleShared(item: Material): boolean {
             <div class="stock-head">
               <div>
                 <h2>{{ stock.name }}</h2>
-                <small>{{ stock.code }} · CNY</small>
+                <small>{{ marketCodes[stock.code] ?? stock.code }} · CNY</small>
               </div>
               <span>日 K / 不复权</span>
             </div>
@@ -1606,15 +1718,19 @@ function visibleShared(item: Material): boolean {
                 records.length ? stock.change : ''
               }}</small>
             </div>
-            <div v-if="records.length" class="chart" aria-label="演示日K图">
+            <div v-if="records.length" class="chart-frame" :class="{ 'dense-chart': period === '60D' }">
+              <div class="chart-caption"><span>{{ selectedDate && selectedRecord?.date === selectedDate ? `${selectedDate} 收 ${selectedRecord.close.toFixed(2)}` : '日 K · 不复权 · CNY' }}</span><span class="ma-label" title="窗口开始不足五日时，按已有交易日计算">MA5</span></div>
+              <div class="chart-row"><div class="chart" aria-label="演示日K图">
               <button
                 v-for="point in records"
                 :key="point.date"
                 type="button"
                 :aria-label="`查看 ${point.date} 行情`"
+                :aria-pressed="point.date === selectedDate"
+                :class="{ 'selected-point': point.date === selectedDate }"
                 @click="selectedDate = point.date"
               >
-                <i class="wick" :style="candleStyle(point.high, point.low)" /><i
+                <i class="wick" :class="point.close >= point.open ? 'wick-up' : 'wick-down'" :style="candleStyle(point.high, point.low)" /><i
                   class="candle"
                   :class="point.close >= point.open ? 'candle-up' : 'candle-down'"
                   :style="
@@ -1623,8 +1739,18 @@ function visibleShared(item: Material): boolean {
                       Math.min(point.open, point.close)
                     )
                   "
-                />
+                /><i v-if="point.date === selectedDate" class="selected-close-dot" :style="{ top: candleStyle(point.close, point.close).top }" aria-hidden="true" />
               </button>
+              <div v-if="selectedDate && selectedRecord?.date === selectedDate" class="selected-close-line" :style="{ top: candleStyle(selectedRecord.close, selectedRecord.close).top }" aria-hidden="true" />
+              <svg v-if="movingAveragePoints" class="moving-average" viewBox="0 0 100 100" preserveAspectRatio="none" aria-label="五日收盘均线"><polyline :points="movingAveragePoints" /></svg>
+              </div><div class="chart-axis" aria-label="价格刻度"><span v-for="step in 4" :key="step">{{ (priceRange.high - (priceRange.high - priceRange.low) * (step - 1) / 3).toFixed(2) }}</span></div></div>
+              <div class="volume-caption">成交量 · 股</div>
+              <div class="volume-chart" aria-label="示例成交量">
+                <button v-for="point in records" :key="point.date" type="button" :aria-label="`查看 ${point.date} 行情`" :aria-pressed="point.date === selectedDate" :class="{ 'selected-point': point.date === selectedDate }" @click="selectedDate = point.date">
+                  <i :class="point.close >= point.open ? 'candle-up' : 'candle-down'" :style="{ height: `${Math.max(3, 100 * point.volume / Math.max(...records.map((item) => item.volume)))}%` }" />
+                </button>
+              </div>
+              <div class="chart-dates"><span>{{ records[0]?.date.slice(5) }}</span><span>{{ records[Math.floor(records.length / 2)]?.date.slice(5) }}</span><span>{{ records.at(-1)?.date.slice(5) }}</span></div>
             </div>
             <div v-else class="empty">暂无该证券行情（日 K 样例）。关注组涨跌为独立演示摘要。</div>
             <div class="chart-controls">
@@ -1640,24 +1766,20 @@ function visibleShared(item: Material): boolean {
               </button>
             </div>
             <div v-if="selectedRecord" class="point">
-              <strong>{{ selectedRecord.date }}</strong
-              ><span
-                >开 {{ selectedRecord.open }} 高 {{ selectedRecord.high }} 低
-                {{ selectedRecord.low }} 收 {{ selectedRecord.close }} CNY · 示例</span
-              ><button type="button" @click="selectMarket">＋ 选入本次提问</button>
+              <div class="point-top"><strong>{{ selectedRecord.date }}</strong><button type="button" @click="selectMarket">＋ 选入本次提问</button></div>
+              <div class="point-values"><span>开 {{ selectedRecord.open.toFixed(2) }}</span><span>高 {{ selectedRecord.high.toFixed(2) }}</span><span>低 {{ selectedRecord.low.toFixed(2) }}</span><span>收 {{ selectedRecord.close.toFixed(2) }}</span></div>
             </div>
-            <p v-if="period === '60D'" class="meta">暂无完整 60 日样例，当前显示已有交易日。</p>
             <div v-if="desk.heatmap">
               <div class="section-title"><strong>关注组涨跌</strong><span>相对前收</span></div>
               <div class="heatmap">
                 <button
-                  v-for="item in stocks"
+                  v-for="item in watchedStocks"
                   :key="item.code"
                   type="button"
-                  :class="item.change.startsWith('+') ? 'heat-up' : 'heat-down'"
-                  @click="selectedStock = item.name"
+                  :class="[item.change.startsWith('+') ? 'heat-up' : 'heat-down', { 'heat-active': item.name === selectedStock }]"
+                  @click="chooseStock(item.name)"
                 >
-                  {{ item.name }}<br />{{ item.change }}
+                  <b>{{ item.name }}</b><span>{{ item.change }}</span>
                 </button>
               </div>
             </div>
@@ -1714,8 +1836,9 @@ function visibleShared(item: Material): boolean {
                 {{ customer && !showClients ? customer.last : '先处理逾期客户，再跟进今日待办。' }}
               </p>
             </div>
+            <div class="panel-actions customer-actions"><button v-for="action in actions" :key="action.title" type="button" @click="fillPrompt(action.prompt)">{{ action.title }} ↗</button></div>
             <template v-if="customer && !showClients"
-              ><div class="info-card">
+              ><div class="info-card customer-detail">
                 <span class="meta">上次沟通</span>
                 <p>{{ customer.last }}</p>
                 <span class="meta">今天待办</span>
@@ -1731,13 +1854,19 @@ function visibleShared(item: Material): boolean {
                 查看回访名单 ↗
               </button></template
             ><template v-else
-              ><div class="section-title"><strong>回访客户</strong><span>演示名单</span></div>
-              <div v-for="item in customers" :key="item.name" class="client-card">
+              ><div v-if="previewCustomer" class="customer-preview">
+                <div class="customer-preview-head"><strong>{{ previewCustomer.name }} · 回访准备</strong><button type="button" @click="chooseClient(previewCustomer.name, true)">账户解释 ↗</button></div>
+                <p>{{ previewCustomer.last }} 今天待办：{{ previewCustomer.todo }}</p>
+                <small>上次沟通 / 待办摘要 · 选择客户查看记录</small>
+              </div>
+              <div class="section-title"><strong>回访客户</strong><span>演示名单</span></div>
+              <div v-for="item in customers" :key="item.name" class="client-card" :class="{ 'client-previewed': item.name === previewCustomer?.name }">
                 <button type="button" @click="chooseClient(item.name)">
-                  <b>{{ item.name }}</b
-                  ><em>{{ item.due }}</em
-                  ><small>{{ item.reason }}</small>
+                  <span class="client-info"><b>{{ item.name }} <span v-if="item.name === previewCustomer?.name" class="preview-label">预览中</span></b>
+                    <small>回访原因 · {{ item.reason }}</small></span>
+                  <em :class="{ overdue: item.due === '逾期' }">{{ item.due }}</em>
                 </button>
+                <p class="client-detail">{{ item.last }} 今天待办：{{ item.todo }}</p>
                 <div>
                   <button type="button" @click="chooseClient(item.name)">沟通记录 ↗</button
                   ><button type="button" @click="chooseClient(item.name, true)">解释账户 →</button>
@@ -1749,6 +1878,10 @@ function visibleShared(item: Material): boolean {
           <template v-else-if="session.tab === 'shared'"
             ><div class="banner">
               资料属于「{{ desk.name }}」，保存后可在可见范围内由其他会话选择。
+            </div>
+            <div class="shared-summary">
+              <div><b>{{ desk.shared.filter((item) => visibleShared(item) && item.kind !== '稿件').length }}</b><span>共享资料</span></div>
+              <div><b>{{ desk.shared.filter((item) => visibleShared(item) && item.kind === '稿件').length }}</b><span>共享产物</span></div>
             </div>
             <div class="section-title">
               <strong>共享资料</strong
@@ -1766,48 +1899,57 @@ function visibleShared(item: Material): boolean {
             <div v-if="!desk.shared.filter(visibleShared).length" class="empty">
               还没有共享资料。<br />选择资料后可保存到工作台。
             </div>
-            <button
-              v-for="item in desk.shared.filter(visibleShared)"
-              :key="item.id"
-              class="list-card"
-              type="button"
-              @click="openShared(item)"
-            >
-              <span
-                ><b>{{ item.name }}</b
-                ><small>{{ materialVersionLabel(item) }} · {{ item.kind }} · {{ materialProvenanceLabel(item) }}</small></span
-              ><em>查看 ↗</em>
-            </button></template
+            <article v-for="item in desk.shared.filter(visibleShared)" :key="item.id" class="shared-note-card">
+              <button class="shared-note-title list-card" type="button" @click="openShared(item)">{{ item.name }}</button>
+              <p>{{ item.content }}</p>
+              <div class="shared-note-meta">{{ materialVersionLabel(item) }} · {{ item.kind }} · {{ materialProvenanceLabel(item) }}</div>
+              <div class="shared-note-actions"><button class="link" type="button" @click="openShared(item)">查看 / 使用 ↗</button></div>
+            </article>
+            <section class="shared-role-data">
+              <h3>{{ roleNames[desk.role] }}岗位数据集</h3>
+              <p>{{ desk.role === 'research' ? '演示集 · 3 条重要变化 · 全部内容为虚构样例' : '岗位场景中的数据为演示样例，选择后可在本次提问中使用。' }}</p>
+              <button class="link" type="button" @click="setTab(desk.role === 'research' ? 'industry' : desk.role === 'advisor' ? 'customers' : desk.role === 'banking' ? 'project' : 'reports')">{{ desk.role === 'research' ? `查看 ${industryItems.length} 条岗位记录 ↗` : '查看岗位数据 ↗' }}</button>
+            </section>
+            <button class="outline" type="button" @click="modal = 'materials'; search = ''">选择资料用于本次提问 →</button>
+            <p class="demo-note">不同工作台的数据相互独立。资料明确选择后才会带入本次提问。</p></template
           >
           <template v-else-if="session.tab === 'evidence'"
-            ><div class="section-title"><strong>本次提问的资料</strong><span>演示</span></div>
-            <div v-if="!session.materials.length" class="empty">
-              在行情或资料详情中明确选择后，<br />可在这里查看选材。
+            ><div v-if="!evidenceMaterials.length" class="empty">
+              在行情图或资料详情中，<br />明确选择材料后，<br />可在这里查看选材。
             </div>
-            <div v-for="item in session.materials" :key="item.id" class="info-card">
-              <b>{{ item.name }}</b>
-              <p class="meta">{{ materialVersionLabel(item) }} · {{ materialProvenanceLabel(item) }}</p>
-              <button class="link" type="button" @click="showSource(item, 'evidence')">
-                查看原始记录 ↗</button
-              ><button
-                class="link"
-                type="button"
-                @click="
-                  session.materials = session.materials.filter((entry) => entry.id !== item.id)
-                "
-              >
-                移除
-              </button>
+            <div v-for="item in evidenceMaterials" :key="JSON.stringify([item.id, item.version, item.content])" class="info-card evidence-card">
+              <span class="meta">{{ item.kind }} · {{ materialProvenanceLabel(item) }}</span>
+              <h3>{{ evidenceTitle(item) }}</h3>
+              <p>{{ evidenceDescription(item) }}</p>
+              <div class="evidence-actions">
+                <button class="link" type="button" @click="showSource(item, 'evidence')">查看原始记录 ↗</button>
+                <button
+                  class="evidence-remove"
+                  type="button"
+                  aria-label="移除"
+                  :title="`移除${item.name}`"
+                  @click="
+                    slots.conversation ? emit('removeMaterial', item) : session.materials = session.materials.filter((entry) => entry.id !== item.id)
+                  "
+                >×</button>
+              </div>
             </div></template
           >
+          <template v-else-if="!session.drafts.length && !canShowArtifact && !props.realReplies.length && !desk.shared.some(item => item.kind === '稿件' && visibleShared(item))">
+            <div class="empty artifact-empty">当前还没有稿件。<br />生成初稿后，即可在这里查看和编辑。</div>
+            <button v-if="actions[0]" class="outline artifact-start" type="button" @click="fillPrompt(actions[0].prompt)">
+              {{ desk.role === 'research' ? '根据已选行情准备一份晨会简报' : actions[0].title }} →
+            </button>
+          </template>
           <template v-else
             ><div class="section-title"><strong>产物</strong><span>本会话与工作台</span></div>
-            <template v-if="slots.conversation && props.realReplies.length">
-              <div class="artifact-heading">选择已完成的回复作为草稿</div>
+            <div v-if="canShowArtifact" class="artifact-sharing-note">草稿仅本会话可见，保存到工作台后{{ session.customer ? '同客户共享' : '本台共享' }}。</div>
+            <details v-if="slots.conversation && props.realReplies.length" class="reply-picker" :open="!canShowArtifact">
+              <summary>选择已完成的回复作为草稿 <span>{{ props.realReplies.length }} 条</span></summary>
               <button v-for="reply in props.realReplies" :key="reply.turnId" class="list-card" type="button" @click="importRealReply(reply)">
                 <span><b>{{ reply.text.slice(0, 80) }}</b><small>模型回复 · 点击创建或打开草稿</small></span>
               </button>
-            </template>
+            </details>
             <input
               v-model="artifactSearch"
               class="search"
@@ -1825,20 +1967,25 @@ function visibleShared(item: Material): boolean {
               <span>
                 <b>{{ draft.name }}</b>
                 <small>
-                  {{ draft.sourceKind === 'model' ? '模型生成' : '演示草稿' }} · {{ new Date(draft.created).toLocaleString() }}
+                  {{ draft.sourceKind === 'model' ? '模型生成' : '演示草稿' }} · 创建于 {{ new Date(draft.created).toLocaleString() }}
                   <template v-if="draft.draftBase">· 基于第 {{ draft.draftBase }} 版</template>
                 </small>
+                <small v-if="savedDraftVersion(draft)">最近保存 {{ savedDraftVersion(draft) }}</small>
               </span>
               <em>{{ session.activeDraftId === draft.id ? '当前打开' : '查看 ↗' }}</em>
             </button>
             <template v-if="canShowArtifact"
-              ><div class="doc-toolbar">
+              ><div v-if="newerSharedDraft" class="draft-update" role="status">
+                <span>工作台已有新版（{{ newerSharedDraft.version }}），当前修改会保留。</span>
+                <div><button class="link" type="button" @click="showSource(newerSharedDraft, 'artifacts')">查看新版 ↗</button><button class="link" type="button" :disabled="!session.draft" @click="saveDraft(true)">另存一份 ↗</button></div>
+              </div>
+              <div class="doc-toolbar">
                 <span
-                  >{{ selectedDraft?.sourceKind === 'model' ? '未共享 · 模型生成' : '未共享 · 演示' }}
+                  >{{ draftSaved ? '已保存到工作台' : selectedDraft?.savedRevision ? '有未共享的修改' : '未共享' }} · {{ selectedDraft?.sourceKind === 'model' ? '模型生成' : '演示' }}
                   <template v-if="session.draftBase"
                     >· 基于第 {{ session.draftBase }} 版</template
                   ></span
-                ><button type="button" @click="saveDraft()">保存到工作台</button>
+                ><button type="button" :disabled="!session.draft" :title="!session.draft ? '请先输入正文' : undefined" @click="saveDraft()">保存到工作台</button><button class="export-word" type="button" :disabled="!session.draft" :title="!session.draft ? '请先输入正文' : undefined" @click="exportDraft">导出 Word ↓</button>
               </div>
               <h2>
                 {{
@@ -1852,7 +1999,7 @@ function visibleShared(item: Material): boolean {
                 aria-label="编辑产物"
                 @input="syncDraft(session)"
                 @select="recordSelection"
-              /><button class="link" type="button" @click="quoteDraft">
+              /><button class="link" type="button" :disabled="!session.draft" :title="!session.draft ? '请先输入正文' : undefined" @click="quoteDraft">
                 {{ hasSelection ? '用于本次提问 ↗' : '引用整篇 ↗' }}</button
               ><button
                 v-if="session.undoDraft && session.undoDraftId === session.activeDraftId"
@@ -1862,7 +2009,7 @@ function visibleShared(item: Material): boolean {
               >
                 撤销采用</button
               ><button
-                v-if="selectedDraft?.originMessageId && selectedDraft.sourceKind !== 'model'"
+                v-if="selectedDraft?.originMessageId"
                 class="link"
                 type="button"
                 @click="viewOrigin(selectedDraft.originSessionId, selectedDraft.originMessageId)"
@@ -1870,7 +2017,7 @@ function visibleShared(item: Material): boolean {
                 {{ session.draftBase ? '查看初稿生成对话 ↗' : '查看生成对话 ↗' }}
               </button>
               <div v-if="selectedDraft?.sources?.length" class="draft-sources">
-                <div class="meta">本稿演示出处</div>
+                <div class="meta">本稿出处</div>
                 <button
                   v-for="source in selectedDraft.sources"
                   :key="`${source.id}-${source.version}`"
@@ -1878,11 +2025,11 @@ function visibleShared(item: Material): boolean {
                   type="button"
                   @click="showSource(source, 'artifacts')"
                 >
-                  查看出处：{{ source.name }} · {{ source.version }} ↗
+                  查看出处：{{ source.name }} · {{ source.version }} · {{ materialProvenanceLabel(source) }} ↗
                 </button>
               </div>
               <p v-else class="demo-note">{{ selectedDraft?.sourceKind === 'model' ? '出处待核实：尚未识别实际引用的资料。' : '本稿没有记录演示出处。' }}</p>
-              <p class="demo-note">{{ selectedDraft?.sourceKind === 'model' ? '模型生成内容需人工核对。' : '演示稿件。' }}导出 Word 将在后续接入。</p></template
+              <p class="demo-note">{{ selectedDraft?.sourceKind === 'model' ? '模型生成内容需人工核对。' : '演示稿件。' }}</p></template
             >
             <div v-else class="empty">
               {{
@@ -1923,39 +2070,62 @@ function visibleShared(item: Material): boolean {
               class="empty"
             >
               {{ artifactSearch ? '没有匹配的共享稿件。' : '暂无共享稿件。' }}
-            </div></template
+            </div>
+            <button v-if="!session.drafts.length && !desk.shared.some((item) => item.kind === '稿件' && visibleShared(item)) && actions[0]" class="outline artifact-start" type="button" @click="fillPrompt(actions[0].prompt)">
+              {{ actions[0].title }} →
+            </button></template
           >
         </div>
+      <div v-if="sourceDetail" class="modal-backdrop source-backdrop" @click.self="returnSource">
+        <section ref="sourceDialog" class="modal source-modal detail" role="dialog" aria-modal="true" aria-labelledby="source-title" @keydown.esc.stop="returnSource" @keydown.tab="trapSourceFocus">
+          <header class="source-modal-head">
+            <h2 id="source-title">{{ sourceDetail.name }}</h2>
+            <button type="button" :aria-label="returnTo === 'artifacts' ? '返回简报' : returnTo === 'market' ? '返回行情' : '返回'" @click="returnSource">×</button>
+          </header>
+          <div class="source-modal-body">
+            <p class="source-meta">{{ sourceDetail.kind }} · {{ materialProvenanceLabel(sourceDetail) }} · {{ materialVersionLabel(sourceDetail) }}</p>
+            <div class="source-paper"><p>{{ sourceDetail.content }}</p></div>
+            <div class="source-actions">
+              <button class="link" type="button" @click="addMaterial(sourceDetail)">用于本次提问 ↗</button>
+              <button class="link" type="button" @click="saveMaterial(sourceDetail)">保存到工作台</button>
+              <button v-if="sourceDetail.kind === '稿件'" class="link" type="button" @click="editShared(sourceDetail)">编辑为本会话草稿</button>
+              <button v-if="sourceDetail.kind === '稿件' && sourceDetail.originMessageId" class="link" type="button" @click="viewOrigin(sourceDetail.originSessionId, sourceDetail.originMessageId)">查看初稿生成对话 ↗</button>
+              <button v-if="sourceDetail.kind === '公告' && desk.role === 'research'" class="outline" type="button" @click="openMarketFromSource">查看该证券行情 →</button>
+            </div>
+          </div>
+        </section>
+      </div>
       </aside>
     </template>
 
-    <div v-if="modal" class="modal-backdrop" @click.self="modal = null">
-      <section class="modal" role="dialog" aria-modal="true">
+    <div v-if="modal" class="modal-backdrop" :class="{ 'create-backdrop': modal === 'create' || modal === 'settings' || modal === 'materials' }" @click.self="modal === 'materials' ? closeMaterials() : (modal = null)">
+      <section ref="modalDialog" class="modal" :class="{ 'create-modal': modal === 'create' || modal === 'settings' || modal === 'materials', 'settings-modal': modal === 'settings', 'create-dialog': modal === 'create', 'materials-dialog': modal === 'materials' }" role="dialog" aria-modal="true" :aria-labelledby="modal === 'materials' ? 'materials-title' : undefined" @keydown.esc="modal === 'materials' && closeMaterials()" @keydown.tab="modal === 'materials' && trapMaterialsFocus($event)">
         <template v-if="modal === 'create'"
-          ><h2>确认创建工作台</h2>
-          <p>{{ roleChoice ? roleNames[roleChoice] : '' }} · 岗位预设</p>
-          <label>工作台名称<input v-model="deskName" maxlength="30" autofocus /></label>
-          <p class="meta">确认后自动创建专属目录、项目和第一个对话。</p><p v-if="props.createError" class="error" role="alert">{{ props.createError }}</p>
-          <footer>
-            <button type="button" @click="modal = null">取消</button
-            ><button class="primary" type="button" :disabled="props.creatingWorkbench" @click="confirmCreate">
-              {{ props.creatingWorkbench ? '正在创建工作台…' : '确认创建并进入对话 →' }}
-            </button>
-          </footer></template
+          ><header class="create-modal-head"><h2>确认创建工作台</h2><button type="button" aria-label="关闭" @click="modal = null"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6l-12 12" /><path d="M6 6l12 12" /></svg></button></header>
+          <div class="create-modal-body">
+            <div v-if="roleChoice" class="create-role"><span class="create-role-icon">{{ roleDetails[roleChoice].symbol }}</span><div><h3>{{ roleNames[roleChoice] }}</h3><p>{{ roleDetails[roleChoice].description }}</p></div></div>
+            <label>工作台名称<input ref="deskNameInput" v-model="deskName" maxlength="30" /></label>
+            <p class="meta create-note">确认后自动创建专属目录、项目和第一个对话。</p><p v-if="props.createError" class="error" role="alert">{{ props.createError }}</p>
+            <footer>
+              <button type="button" @click="modal = null">取消</button
+              ><button class="primary" type="button" :disabled="props.creatingWorkbench" @click="confirmCreate">
+                {{ props.creatingWorkbench ? '正在创建工作台…' : '确认创建并进入对话 →' }}
+              </button>
+            </footer>
+          </div></template
         ><template v-else-if="modal === 'rename-session'">
           <h2>重命名对话</h2>
           <label>对话名称<input v-model="tempSessionName" maxlength="60" autofocus @keydown.enter.prevent="saveSessionName" /></label>
           <footer><button type="button" @click="modal = null">取消</button><button class="primary" type="button" :disabled="!tempSessionName.trim()" @click="saveSessionName">保存</button></footer>
         </template><template v-else-if="modal === 'settings'"
-          ><h2>布置当前工作台</h2>
-          <label>工作台名称<input v-model="tempName" maxlength="30" /></label
-          ><label v-if="desk?.role === 'research'" class="check"
-            ><input v-model="tempHeatmap" type="checkbox" /> 显示关注组热力图</label
-          >
-          <footer>
-            <button type="button" @click="modal = null">取消</button
-            ><button class="primary" type="button" @click="saveSettings">保存</button>
-          </footer></template
+          ><header class="create-modal-head"><h2>布置工作台</h2><button type="button" aria-label="关闭" @click="modal = null"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6l-12 12" /><path d="M6 6l12 12" /></svg></button></header>
+          <div class="create-modal-body settings-body">
+            <p>为「{{ desk?.name }}」设置常用布局。</p>
+            <label class="settings-name">工作台名称<input v-model="tempName" maxlength="30" /></label>
+            <label v-if="desk?.role === 'research'" class="settings-row"><span><strong>关注组热力图</strong><small>显示各只自选股相对前收的涨跌</small></span><input v-model="tempHeatmap" type="checkbox" /></label>
+            <label class="settings-row"><span><strong>设为默认工作台</strong><small>无法恢复上次会话时，优先进入这张工作台</small></span><input v-model="tempDefault" type="checkbox" /></label>
+            <footer><button class="primary" type="button" @click="saveSettings">保存设置</button></footer>
+          </div></template
         ><template v-else-if="modal === 'conflict'"
           ><h2>工作台已有新版</h2>
           <p>当前草稿保留了你的修改。可以查看新版，或将自己的修改另存为一份稿件。</p>
@@ -1985,11 +2155,12 @@ function visibleShared(item: Material): boolean {
             </button>
           </footer></template
         ><template v-else-if="modal === 'materials'"
-          ><h2>选择资料</h2>
-          <p>选择后用于当前会话；资料来源以条目标签为准。</p>
+          ><header class="create-modal-head"><h2 id="materials-title">选择资料</h2><button type="button" aria-label="关闭" @click="closeMaterials()"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6l-12 12" /><path d="M6 6l12 12" /></svg></button></header>
+          <div class="create-modal-body materials-body"><p>选择后用于当前会话；资料来源以条目标签为准。</p>
           <button class="link" type="button" @click="modal = 'paste-report'">粘贴报告正文</button
           ><input v-model="search" class="search" placeholder="搜索资料" />
           <div class="modal-list">
+            <p v-if="!filteredMaterials.length" class="materials-empty" role="status">没有找到匹配的资料。</p>
             <div v-for="item in filteredMaterials" :key="item.id" class="modal-item">
               <button
                 type="button"
@@ -2003,7 +2174,6 @@ function visibleShared(item: Material): boolean {
                 type="button"
                 @click="
                   addMaterial(item);
-                  modal = null;
                 "
               >
                 选择
@@ -2011,8 +2181,8 @@ function visibleShared(item: Material): boolean {
             </div>
           </div>
           <footer>
-            <button type="button" @click="modal = null">关闭</button>
-          </footer></template
+            <button type="button" @click="closeMaterials()">关闭</button>
+          </footer></div></template
         ><template v-else-if="modal === 'paste-report'"
           ><h2>粘贴报告正文</h2>
           <p>粘贴的内容由用户提供，发送前可调整；请自行核对来源。</p>

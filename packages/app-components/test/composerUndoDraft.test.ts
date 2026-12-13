@@ -334,6 +334,27 @@ describe('undo draft across session switches', () => {
     expect(inputText()).toContain('撤回后必须保留的大段输入');
   });
 
+  it('keeps newly entered text when an older empty editor state was stashed after mounting', async () => {
+    clientState.activeSessionId!.value = 'stale-handoff-session';
+    await nextTick();
+    const staleHost = document.createElement('div');
+    host.append(staleHost);
+    const stale = createComposerEditor(staleHost, { initialText: '', onChange: () => {}, handleKeyDown: () => false });
+    stale.stashState('stale-handoff-session');
+    stale.destroy();
+    staleHost.remove();
+
+    expect(composer.insertPrompt('会话中未发送的新内容')).toBe(true);
+    await nextTick();
+    const probeHost = document.createElement('div');
+    host.append(probeHost);
+    const probe = createComposerEditor(probeHost, { initialText: '', onChange: () => {}, handleKeyDown: () => false });
+    expect(probe.restoreState('stale-handoff-session')).toBe(false);
+    expect(localStorage.getItem('kimi-web.draft-snapshot.stale-handoff-session')).toContain('会话中未发送的新内容');
+    probe.destroy();
+    probeHost.remove();
+  });
+
   it.each([null, 'created-session'])('does not restore an older empty editor stash after a programmatic recall in scope %s', async (firstScope) => {
     const scope = firstScope ?? '__new__';
     clientState.activeSessionId!.value = firstScope;

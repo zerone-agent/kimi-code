@@ -195,6 +195,8 @@ const worktreeHoldsPrompts = computed(() =>
 );
 
 defineSlots<{
+  'transcript-header'?: () => unknown;
+  'assistant-run-header'?: (props: { turn: ChatTurn }) => unknown;
   'assistant-reply-actions'?: (props: { turn: ChatTurn | undefined }) => unknown;
   'assistant-reply-status'?: (props: { turn: ChatTurn | undefined }) => unknown;
 }>();
@@ -1522,6 +1524,7 @@ function streamingTailIndex(turn: ChatTurn): number | null {
     <component :is="historyList.is" ref="historyRef" :key="historyList.key" v-bind="historyList.props">
       <template #default="{ item: turn, index: ti }: { item: ChatTurn; index: number }">
       <div class="chat-row" :data-row-kind="turn.role" :data-row-key="windowHistory ? undefined : turn.id">
+      <slot v-if="ti === 0" name="transcript-header" />
       <SessionContextPrelude v-if="ti === 0 && !hasMoreMessages && contextPrelude" :snapshot="contextPrelude" />
       <div v-if="turn.contextBefore?.length" class="context-cues context-cues--before">
         <ContextCueRow v-for="cue in turn.contextBefore" :key="cue.id" :cue="cue" />
@@ -1705,6 +1708,7 @@ function streamingTailIndex(turn: ChatTurn): number | null {
            the final text block folds into a TurnFold row once the turn
            settles; the final text (and any trailing blocks) stays visible. -->
       <div v-else class="a-msg turn-anchor" :data-turn-id="turn.id">
+        <slot v-if="turn.role === 'assistant' && (ti === 0 || props.turns[ti - 1]?.role !== 'assistant')" name="assistant-run-header" :turn="turn" />
         <TurnFold
           v-if="!inspector && turnFolding && assistantFold(turn).folded.length > 0"
           data-block-key="fold"
