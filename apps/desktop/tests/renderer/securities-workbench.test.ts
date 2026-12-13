@@ -314,7 +314,7 @@ describe('证券工作台前端演示', () => {
     app.mount(host);
     await nextTick();
     await click('准备晨会简报');
-    expect(task).toHaveBeenCalledWith('请根据所选行情和公告准备晨会简报。', securities.sessionId);
+    expect(task).toHaveBeenCalledWith(expect.stringMatching(/^请根据所选行情和公告准备晨会简报。.*原预测/), securities.sessionId);
     await click('宁德时代关于签订重大合同的公告');
     expect(material).not.toHaveBeenCalled();
     await click('用于本次提问');
@@ -452,7 +452,7 @@ describe('证券工作台前端演示', () => {
     await nextTick();
     const customer = desk.sessions.find((item) => item.customer === '王女士')!;
     expect(customer.id).not.toBe(general.id);
-    expect(task).toHaveBeenCalledWith('请解释本期账户变化并列出待核实项。', customer.id);
+    expect(task).toHaveBeenCalledWith(expect.stringMatching(/^请解释本期账户变化并列出待核实项。.*核算单/), customer.id);
   });
 
   it('清空当前草稿后保留编辑器并允许继续输入', async () => {

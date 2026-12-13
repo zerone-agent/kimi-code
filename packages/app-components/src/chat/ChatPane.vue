@@ -121,7 +121,7 @@ onUnmounted(() => {
 const props = withDefaults(
   defineProps<{
     turns: ChatTurn[];
-    workbenchMethods?: readonly { name: string; prompt: string }[];
+    workbenchMethods?: readonly { name: string; prompt: string; legacyPrompts?: readonly string[] }[];
     sessionId?: string | null;
     forkEnabled?: boolean;
     forkPending?: boolean;
@@ -183,7 +183,8 @@ const props = withDefaults(
 );
 
 const skillLabels = computed(() => props.workbenchMethods?.length
-  ? new Map(props.workbenchMethods.map(method => [methodContent(method), method.name]))
+  ? new Map(props.workbenchMethods.flatMap(method => [method.prompt, ...(method.legacyPrompts ?? [])]
+    .map(prompt => [methodContent({ name: method.name, prompt }), method.name] as const)))
   : undefined);
 
 const { debugModeEnabled, showDebugContext } = useDebugContextOverlay();

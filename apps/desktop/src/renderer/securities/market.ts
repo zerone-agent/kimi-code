@@ -1,3 +1,4 @@
+import { dealSources } from './dealMaterials';
 import { parseQuoteLinks, splitQuoteBlocks } from '@moonshot-ai/app-composer/model';
 import type { ChatTurn } from '@moonshot-ai/app-core/client/types';
 import { formatMaterialQuote } from './real-session';
@@ -158,11 +159,32 @@ function restoreMarketQuote(text: string, source: string): Material | undefined 
   return material;
 }
 
+function restoreCase(text: string, source: string): Material | undefined {
+  const first = text.indexOf('\n');
+  if (first < 1) return;
+  const name = text.slice(0, first);
+  const definitions = new Map<string, [string, Material['kind']]>([
+    ['财报', ['case-results', '公告']], ['预测', ['case-forecast', '纪要']],
+    ['跟进', ['case-followup', '纪要']], ['核账', ['case-account', '纪要']],
+    ['主稿', ['case-manuscript', '稿件']],
+  ]);
+  const deal = dealSources.get(name);
+  const entry = deal ? [deal, '文件'] as const : definitions.get(name);
+  if (!entry) return;
+  const suffix = name === '主稿' ? ' · 用户提供' : ' · 演示资料';
+  if (!source.startsWith(name + ' · ') || !source.endsWith(suffix)) return;
+  const version = source.slice(name.length + 3, -suffix.length);
+  if (!version) return;
+  return {
+    name, version, id: entry[0] + (name === '主稿' ? '-' + version : ''), kind: entry[1],
+    content: text.slice(first + 1), provenance: name === '主稿' ? 'user' : 'demo',
+  };
+}
+
 export function marketEvidence(turns: readonly ChatTurn[], sessionId: string, catalog: Material[]) {
   const evidence = new Map<string, Material[]>();
   const known = new Map<string, Material>();
   for (const item of catalog) {
-    if (item.kind !== '行情' || !item.id.startsWith('range-')) continue;
     const quote = formatMaterialQuote(item);
     known.set(JSON.stringify([quote.source, quote.text]), item);
   }
@@ -174,9 +196,9 @@ export function marketEvidence(turns: readonly ChatTurn[], sessionId: string, ca
     ];
     const selected = new Set<Material>();
     for (const entry of quotes) {
-      if (!entry.source?.includes(' · 区间行情 · ')) continue;
+      if (!entry.source) continue;
       const key = JSON.stringify([entry.source, entry.text]);
-      const material = known.get(key) ?? restoreMarketQuote(entry.text, entry.source);
+      const material = known.get(key) ?? (entry.source.includes(' · 区间行情 · ') ? restoreMarketQuote(entry.text, entry.source) : restoreCase(entry.text, entry.source));
       if (!material) continue;
       known.set(key, material);
       selected.add(material);
