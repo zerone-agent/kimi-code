@@ -372,14 +372,12 @@ function prependComposerTaskPrompt(prompt: string): boolean {
 const sharedMaterials = ref<InstanceType<typeof SharedMaterials>>();
 const simpleChat = ref(false);
 const workHome = computed(() => securitiesHome.value && isEmptyDraft.value && !simpleChat.value);
-const composerExtraAddItems = computed(() => [
-  ...(workHome.value
-    ? [{ label: '添加共享资料', icon: 'file-text' as const, action: () => sharedMaterials.value?.open() }]
-    : []),
-  ...(securitiesHome.value
+const addSharedMaterial = { label: '添加共享资料', action: () => sharedMaterials.value?.open() };
+const composerExtraAddItems = computed(() =>
+  securitiesHome.value
     ? [{ label: '添加插件', icon: 'apps-add' as const, action: () => client.openCapabilities() }]
-    : []),
-]);
+    : []
+);
 watch(
   () => workHome.value ? workspaces.value.find(item => item.id === activeWorkspaceId.value) : undefined,
   workspace => {
@@ -1082,6 +1080,7 @@ defineExpose({ loadComposerForEdit, prependComposerTaskPrompt, insertSecuritiesP
               :before-submit="gateSubmit"
               :defer-submit-reset="true"
               :extra-builtin-commands="feedbackCommands"
+              :add-action="workHome ? addSharedMaterial : undefined"
               :extra-add-items="composerExtraAddItems"
               :placeholder-text="securitiesHome ? securitiesPlaceholder : undefined"
               v-bind="screenshotProps"
@@ -1098,7 +1097,7 @@ defineExpose({ loadComposerForEdit, prependComposerTaskPrompt, insertSecuritiesP
                 <SharedMaterials ref="sharedMaterials" :key="activeWorkspaceId ?? ''" :workspace-id="activeWorkspaceId ?? ''" :workspace-name="activeWorkspaceLabel" @create="emit('addWorkspace')" />
               </template>
               <template v-if="workHome" #attachment-summary="{ count }">
-                <button class="attachment-summary" type="button" @click="sharedMaterials?.open()">
+                <button class="attachment-summary" type="button" @click="addSharedMaterial.action">
                   {{ (sharedMaterials?.materials ?? 0) + count }} 份资料 · {{ sharedMaterials?.evidence ?? 0 }} 条证据共享
                 </button>
               </template>
