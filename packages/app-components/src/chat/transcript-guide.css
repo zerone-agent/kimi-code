@@ -1,0 +1,12 @@
+.transcript-guide::before {
+  content: '';
+  position: absolute;
+  inset-block: 0;
+  left: calc((var(--transcript-guide-gutter) - var(--p-hairline)) / 2);
+  width: var(--p-hairline);
+  background-image: repeating-linear-gradient(
+    to bottom,
+    var(--color-line) 0 2px,
+    transparent 2px 4px
+  );
+}

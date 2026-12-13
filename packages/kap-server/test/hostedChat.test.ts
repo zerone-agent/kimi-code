@@ -28,6 +28,11 @@ describe('Hosted Chat', () => {
   let server: RunningServer;
   let origin: string;
   let realFetch: typeof fetch;
+  let sessionUpdatedAt: string;
+  let historyCursor: string;
+  let sessionStatus: 'idle' | 'running';
+  let recordedEvents: Array<{ id: string; type: string; data: Record<string, unknown> }>;
+  let openRecording: (cursor: string) => Response;
   const upstream: Array<{ path: string; method: string; headers: Headers; body?: unknown }> = [];
 
   beforeAll(async () => {
@@ -44,6 +49,14 @@ describe('Hosted Chat', () => {
     vi.stubEnv('KIMI_CODE_EXPERIMENTAL_HOSTED_CHAT', undefined);
     vi.stubEnv('KIMI_HOSTED_AGENTS_API_KEY', 'example-key');
     upstream.length = 0;
+    sessionUpdatedAt = session.updated_at;
+    historyCursor = 'cursor_example';
+    sessionStatus = 'idle';
+    recordedEvents = [
+      { id: 'sevt_user', type: 'user.message', data: { content: [{ type: 'text', text: 'Analyze' }] } },
+      { id: 'sevt_agent', type: 'agent.message', data: { content: [{ type: 'text', text: 'Done' }] } },
+    ];
+    openRecording = () => new Response(new ReadableStream<Uint8Array>());
     let agent = { ...initialAgent };
     vi.stubGlobal('fetch', async (input: string | URL | Request, init?: RequestInit) => {
       const url = new URL(input instanceof Request ? input.url : String(input));
@@ -69,13 +82,13 @@ describe('Hosted Chat', () => {
       if (url.pathname === '/v1/plugins') return Response.json({ items: [{ id: 'plg_extra', display_name: 'Search', description: 'Search data', status: 'active' }] });
       if (url.pathname === '/v1/sessions' && method === 'POST') return Response.json(session, { status: 201 });
       if (url.pathname === '/v1/sessions' && method === 'GET') return Response.json({ items: [session] });
-      if (url.pathname === '/v1/sessions/sesn_example' && method === 'GET') return Response.json(session);
+      if (url.pathname === '/v1/sessions/sesn_example' && method === 'GET') return Response.json({ ...session, status: sessionStatus, updated_at: sessionUpdatedAt });
       if (url.pathname === '/v1/sessions/sesn_other' && method === 'GET') return Response.json({ ...session, id: 'sesn_other', metadata: {} });
       if (url.pathname === '/v1/sessions/sesn_example/events' && method === 'POST') return Response.json({ event_id: 'uevt_example' }, { status: 202 });
-      if (url.pathname === '/v1/sessions/sesn_example/events' && method === 'GET') return Response.json({ items: [
-        { id: 'sevt_user', type: 'user.message', data: { content: [{ type: 'text', text: 'Analyze' }] } },
-        { id: 'sevt_agent', type: 'agent.message', data: { content: [{ type: 'text', text: 'Done' }] } },
-      ], stream_cursor: 'cursor_example' });
+      if (url.pathname === '/v1/sessions/sesn_example/events' && method === 'GET') return Response.json({ items: recordedEvents, stream_cursor: historyCursor });
+      if (url.pathname === '/v1/sessions/sesn_example/events/stream' && url.searchParams.get('include_deltas') !== 'true') {
+        return openRecording(url.searchParams.get('cursor') ?? '');
+      }
       if (url.pathname === '/v1/sessions/sesn_example/events/stream') return new Response('event: control\nid: cursor_example\ndata: {"cursor":"cursor_example"}\n\nid: cursor_next\nevent: agent.message\ndata: {"id":"sevt_next","type":"agent.message","data":{"content":[{"type":"text","text":"Next"}]}}\n\n', { headers: { 'content-type': 'text/event-stream' } });
       if (url.pathname === '/v1/files' && method === 'POST') return Response.json({ id: 'file_example' }, { status: 201 });
       if (url.pathname === '/v1/sessions/sesn_example/resources' && method === 'POST') return Response.json({ id: 'sres_example' }, { status: 201 });
@@ -231,6 +244,97 @@ describe('Hosted Chat', () => {
     expect(await data(await call(path))).toMatchObject({ editable: false, skill_ids: ['skill_default'], plugin_ids: ['document-search', 'plg_project'] });
     expect((await call(path, 'PATCH', { version: '1', skill_ids: [] })).status).toBe(403);
     expect(upstream.some((entry) => entry.method === 'PATCH')).toBe(false);
+  });
+
+  it('reopens history from local storage after restart and separates caches by key', async () => {
+    vi.stubEnv('KIMI_HOSTED_AGENTS_API_KEY', 'example-history');
+    const historyPath = `/sessions/${session.id}/events`;
+    expect(await data(await call('/sessions'))).toMatchObject({ items: [{ id: session.id }] });
+    expect(await data(await call(historyPath))).toMatchObject({ session: { id: session.id }, stream_cursor: 'cursor_example' });
+    expect(upstream.some((entry) => entry.path.startsWith('/v1/sessions/sesn_example/events?'))).toBe(true);
+
+    await server.close();
+    await startHostedServer();
+    vi.stubEnv('KIMI_HOSTED_AGENTS_API_KEY', 'example-history');
+    upstream.length = 0;
+    expect((await call('/sessions')).ok).toBe(true);
+    expect(await data(await call(historyPath))).toMatchObject({ session: { id: session.id }, items: [{ id: 'sevt_user' }, { id: 'sevt_agent' }] });
+    expect(upstream).toHaveLength(0);
+
+    expect((await call(historyPath + '?refresh=1')).ok).toBe(true);
+    expect(upstream.some((entry) => entry.path.startsWith('/v1/sessions/sesn_example/events?'))).toBe(true);
+
+    vi.stubEnv('KIMI_HOSTED_AGENTS_API_KEY', 'example-other-history');
+    upstream.length = 0;
+    expect((await call(historyPath)).ok).toBe(true);
+    expect(upstream.some((entry) => entry.path.startsWith('/v1/sessions/sesn_example/events?') && entry.headers.get('authorization') === 'Bearer example-other-history')).toBe(true);
+  });
+
+  it('records a turn without a browser and resumes at the saved cursor after a restart', async () => {
+    vi.stubEnv('KIMI_HOSTED_AGENTS_API_KEY', 'example-history-turn');
+    const historyPath = `/sessions/${session.id}/events`;
+    const connections: Array<{ cursor: string; controller: ReadableStreamDefaultController<Uint8Array> }> = [];
+    openRecording = (cursor) => new Response(new ReadableStream<Uint8Array>({
+      start: (controller) => { connections.push({ cursor, controller }); },
+    }));
+    const encoder = new TextEncoder();
+    const frame = (cursor: string, id: string, type: string, data: Record<string, unknown>) =>
+      `id: ${cursor}\r\nevent: ${type}\r\ndata: ${JSON.stringify({ id, type, data })}\r\n\r\n`;
+    expect((await call(historyPath)).ok).toBe(true);
+    expect((await call(`/sessions/${session.id}/messages`, 'POST', { text: 'Continue', idempotency_key: '00000000-0000-4000-8000-000000000002' })).ok).toBe(true);
+    await vi.waitFor(() => expect(connections[0]?.cursor).toBe('cursor_example'));
+    connections[0]!.controller.enqueue(encoder.encode(
+      frame('cursor_user', 'sevt_continue', 'user.message', { content: 'Continue' })
+      + frame('cursor_tool', 'sevt_tool', 'agent.tool_result', { tool_result: { content: [{ type: 'text', text: 'Source located' }] } })
+      + frame('cursor_delta', 'sevt_delta', 'agent.delta', { kind: 'text', delta: 'Partial text' }),
+    ));
+    await vi.waitFor(async () => expect(await data(await call(historyPath))).toMatchObject({
+      session: { status: 'running' }, stream_cursor: 'cursor_tool', items: [
+        { id: 'sevt_user' }, { id: 'sevt_agent' }, { id: 'sevt_continue' }, { id: 'sevt_tool' },
+      ],
+    }));
+
+    await server.close();
+    upstream.length = 0;
+    await startHostedServer();
+    vi.stubEnv('KIMI_HOSTED_AGENTS_API_KEY', 'example-history-turn');
+    await vi.waitFor(() => expect(connections[1]?.cursor).toBe('cursor_tool'));
+    expect(upstream.every((entry) => entry.path.includes('/events/stream'))).toBe(true);
+    connections[1]!.controller.enqueue(encoder.encode(
+      frame('cursor_tool', 'sevt_tool', 'agent.tool_result', {})
+      + frame('cursor_answer', 'sevt_answer', 'agent.message', { content: 'Finished' })
+      + frame('cursor_completed', 'sevt_idle', 'session.status', { status: 'idle' }),
+    ));
+    await vi.waitFor(async () => expect(await data(await call(historyPath))).toMatchObject({
+      session: { status: 'idle' }, stream_cursor: 'cursor_completed', items: [
+        { id: 'sevt_user' }, { id: 'sevt_agent' }, { id: 'sevt_continue' }, { id: 'sevt_tool' }, { id: 'sevt_answer' }, { id: 'sevt_idle' },
+      ],
+    }));
+    expect(upstream.filter((entry) => entry.path.includes('/events/stream'))).toHaveLength(1);
+  });
+
+  it('re-reads KHA history once when the recording cursor is rejected', async () => {
+    vi.stubEnv('KIMI_HOSTED_AGENTS_API_KEY', 'example-history-expired');
+    sessionStatus = 'running';
+    const recoveryCursors: string[] = [];
+    openRecording = (cursor) => {
+      recoveryCursors.push(cursor);
+      if (cursor === 'cursor_example') {
+        historyCursor = 'cursor_rebuilt';
+        recordedEvents.push({ id: 'sevt_rebuilt', type: 'user.message', data: { content: 'Recovered' } });
+        return Response.json({ error: { message: 'Invalid cursor' } }, { status: 400 });
+      }
+      return new Response('id: cursor_done\nevent: session.status\ndata: {"id":"sevt_finished","type":"session.status","data":{"status":"idle"}}\n\n');
+    };
+    const historyPath = `/sessions/${session.id}/events`;
+    expect((await call(historyPath)).ok).toBe(true);
+    await vi.waitFor(async () => expect(await data(await call(historyPath))).toMatchObject({
+      session: { status: 'idle' }, stream_cursor: 'cursor_done', items: [
+        { id: 'sevt_user' }, { id: 'sevt_agent' }, { id: 'sevt_rebuilt' }, { id: 'sevt_finished' },
+      ],
+    }));
+    expect(recoveryCursors).toEqual(['cursor_example', 'cursor_rebuilt']);
+    expect(upstream.filter((entry) => entry.path.startsWith('/v1/sessions/sesn_example/events?'))).toHaveLength(2);
   });
 
   it('uses a locally saved KHA key for Chat after a restart and rejects an invalid replacement', async () => {
