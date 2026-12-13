@@ -23,6 +23,8 @@ import WorkspaceHome from './WorkspaceHome.vue';
 import SharedMaterials from '../securities/SharedMaterials.vue';
 import SecuritiesIcon from '../securities/SecuritiesIcon.vue';
 import SecuritiesHome from '../securities/SecuritiesHome.vue';
+import { listZeroneSkills, type ZeroneSkill } from '../securities/zeroneSkills';
+import { workbenchComposerMethods, workbenchSkillCatalog } from '../../securities/skillCatalog';
 import { workbenchRecommendations } from '../../securities/recommendations';
 import { roleNames, type Role as WorkbenchRole } from '../../securities/state';
 import { useSecurities } from '../securities/useSecurities';
@@ -66,13 +68,12 @@ import { feedbackTurnTarget } from '../../composables/useDesktopFeedback';
 import TurnFeedbackActions from '../feedback/TurnFeedbackActions.vue';
 import TurnFeedbackStatus from '../feedback/TurnFeedbackStatus.vue';
 
-const { t } = useI18n();
+const { t, locale } = useI18n();
 
 const props = defineProps<{
   sessionId?: string;
   draftScopeKey?: string;
   workbenchSkillPicker?: boolean;
-  workbenchSkillRole?: 'research' | 'advisor';
   workbenchRole?: WorkbenchRole;
   workbenchName?: string;
   workbenchSessionName?: string;
@@ -147,6 +148,21 @@ const client = useKimiWebClient();
 const { state: pluginsState, probeSupport: probePluginSupport } = usePlugins();
 onMounted(() => { if (props.workbenchRole) void probePluginSupport(); });
 const securities = useSecurities();
+const marketplace = ref<ZeroneSkill[]>([]);
+watch(() => props.workbenchRole && client.skills.value.some((skill) => skill.name.startsWith('zerone-'))
+  ? (locale.value.toLowerCase().startsWith('zh') ? 'zh' : 'en') : null, async (language, _, cleanup) => {
+  if (!language) return;
+  const controller = new AbortController();
+  cleanup(() => controller.abort());
+  const entries = await listZeroneSkills(language, controller.signal).catch(() => []);
+  if (!controller.signal.aborted) marketplace.value = entries;
+}, { immediate: true });
+const workbenchMethods = computed(() => props.workbenchRole
+  ? workbenchComposerMethods(props.workbenchRole, securities.skills.value, securities.installed.value)
+  : []);
+const skillCatalog = computed(() => props.workbenchRole
+  ? workbenchSkillCatalog(props.workbenchRole, securities.skills.value, client.skills.value, marketplace.value)
+  : undefined);
 const workbenchHome = computed(() => Boolean(props.workbenchRole) && !starting.value && !previewChatActive.value);
 const securitiesHome = computed(() => !props.workbenchRole && !starting.value && !previewChatActive.value);
 const brandedHome = computed(() => workbenchHome.value || securitiesHome.value);
@@ -1108,7 +1124,8 @@ defineExpose({ revealWorkbenchTurn, loadComposerForEdit, prependComposerTaskProm
             <Composer
               :draft-scope-key="draftScopeKey"
               :workbench-skill-picker="workbenchSkillPicker"
-              :workbench-skill-role="workbenchSkillRole"
+              :workbench-skill-catalog="skillCatalog"
+              :workbench-methods="workbenchMethods"
               ref="emptyComposerRef"
               :interrupt-armed="escInterruptArmed"
               class="empty-composer"
@@ -1139,19 +1156,21 @@ defineExpose({ revealWorkbenchTurn, loadComposerForEdit, prependComposerTaskProm
                   {{ (sharedMaterials?.materials ?? 0) + count }} 份资料 · {{ sharedMaterials?.evidence ?? 0 }} 条证据共享
                 </button>
               </template>
+              <template v-if="workbenchHome && workbenchRole" #before-quick-skills>
+                <div class="workbench-home-picker">
+                  <label for="workbench-home-select">工作台</label>
+                  <div class="workbench-select-wrap">
+                    <svg class="workbench-select-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9a2 2 0 0 1 2 -2h14a2 2 0 0 1 2 2v9a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-9" /><path d="M8 7v-2a2 2 0 0 1 2 -2h4a2 2 0 0 1 2 2v2" /></svg>
+                    <select id="workbench-home-select" :value="workbenchId" aria-label="选择对话工作台" @change="emit('selectWorkbench', ($event.target as HTMLSelectElement).value)">
+                      <option v-for="option in workbenchOptions" :key="option.id" :value="option.id">{{ option.name }}</option>
+                    </select>
+                    <svg class="workbench-select-arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6l6 -6" /></svg>
+                  </div>
+                  <span class="workbench-picker-hint">{{ roleNames[workbenchRole] }} · 使用本台资料</span>
+                </div>
+              </template>
             </Composer>
             <template v-if="workbenchHome && workbenchRole">
-              <div class="workbench-home-picker">
-                <label for="workbench-home-select">工作台</label>
-                <div class="workbench-select-wrap">
-                  <svg class="workbench-select-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9a2 2 0 0 1 2 -2h14a2 2 0 0 1 2 2v9a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-9" /><path d="M8 7v-2a2 2 0 0 1 2 -2h4a2 2 0 0 1 2 2v2" /></svg>
-                  <select id="workbench-home-select" :value="workbenchId" aria-label="选择对话工作台" @change="emit('selectWorkbench', ($event.target as HTMLSelectElement).value)">
-                    <option v-for="option in workbenchOptions" :key="option.id" :value="option.id">{{ option.name }}</option>
-                  </select>
-                  <svg class="workbench-select-arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6l6 -6" /></svg>
-                </div>
-                <span class="workbench-picker-hint">{{ roleNames[workbenchRole] }} · 使用本台资料</span>
-              </div>
               <section class="workbench-home-recommendations" aria-label="证券工作推荐">
                 <div class="workbench-home-heading"><strong>证券工作推荐</strong><span>{{ workbenchRecommendations[workbenchRole].group }}</span></div>
                 <div class="workbench-home-grid">
@@ -1299,6 +1318,7 @@ defineExpose({ revealWorkbenchTurn, loadComposerForEdit, prependComposerTaskProm
             <ErrorBoundary>
             <ChatPane
               ref="chatPaneRef"
+              :workbench-methods="workbenchSkillPicker ? workbenchMethods : undefined"
               :key="sessionId ?? 'no-session'"
               :session-id="sessionId"
               :fork-enabled="sessionId !== undefined"
@@ -1343,6 +1363,9 @@ defineExpose({ revealWorkbenchTurn, loadComposerForEdit, prependComposerTaskProm
               <template v-if="workbenchRole" #assistant-run-header>
                 <div class="workbench-assistant-name"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 18a2 2 0 0 1 2 2a2 2 0 0 1 2 -2a2 2 0 0 1 -2 -2a2 2 0 0 1 -2 2m0 -12a2 2 0 0 1 2 2a2 2 0 0 1 2 -2a2 2 0 0 1 -2 -2a2 2 0 0 1 -2 2m-7 12a6 6 0 0 1 6 -6a6 6 0 0 1 -6 -6a6 6 0 0 1 -6 6a6 6 0 0 1 6 6" /></svg><span>华泰研序</span></div>
               </template>
+              <template v-if="workbenchRole" #turn-results="{ turn }">
+                <slot v-if="turn" name="workbench-results" :turn-id="turn.id" :role="turn.role" />
+              </template>
               <template v-if="supportsReplyFeedback" #assistant-reply-actions="{ turn }">
                 <TurnFeedbackActions :target="feedbackTurnTarget(sessionId, turn)" />
               </template>
@@ -1356,7 +1379,8 @@ defineExpose({ revealWorkbenchTurn, loadComposerForEdit, prependComposerTaskProm
       </div>
       <ChatDock
         :workbench-skill-picker="workbenchSkillPicker"
-              :workbench-skill-role="workbenchSkillRole"
+        :workbench-skill-catalog="skillCatalog"
+        :workbench-methods="workbenchMethods"
         :draft-scope-key="draftScopeKey"
         v-if="!(turns.length === 0 && !sessionLoading)"
         :ref="bindChatDock"

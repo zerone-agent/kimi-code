@@ -42,7 +42,7 @@ import WorkspaceDashboardView from './components/WorkspaceDashboardView.vue';
 import MeetingView from './components/MeetingView.vue';
 import LibraryView from './components/LibraryView.vue';
 import SecuritiesCapabilities from './components/securities/SecuritiesCapabilities.vue';
-import { useSecurities } from './components/securities/useSecurities';
+import { refreshSecurities, useSecurities } from './components/securities/useSecurities';
 import type { SecuritiesSkill } from './components/securities/catalog';
 import Sidebar from './components/Sidebar.vue';
 import HostedChatView from './hostedChat/HostedChatView.vue';
@@ -51,11 +51,14 @@ import HostedChatPluginsView from './hostedChat/HostedChatPluginsView.vue';
 import HostedChatInspirationView from './hostedChat/HostedChatInspirationView.vue';
 import { hostedSessions, refreshHostedSessions } from './hostedChat/api';
 import { createHostedChatSetup } from './hostedChat/setup';
+import ReplyResults from './securities/ReplyResults.vue';
 import SecuritiesWorkbench from './securities/Workbench.vue';
 import { activeDesk as activeSecuritiesDesk, activeSession as activeSecuritiesSession, bindKimiSession, newSession as newSecuritiesSession, openSession as openSecuritiesSession, createDesk as createSecuritiesDesk, makeId as makeSecuritiesId, securities as workbenchState, type Material as SecuritiesMaterial, type Role as SecuritiesRole, type Session as SecuritiesSession } from './securities/state';
+import { marketEvidence } from './securities/market';
+import { marketBriefPrompt } from './securities/recommendations';
 import { copyWorkbenchDraft, provisionKey, readPendingProvision } from './securities/provisioning';
 import { useWorkbenchProjects } from './securities/useWorkbenchProjects';
-import { activateRealSession, formatMaterialQuote, materialsInComposer, realReplyCandidate, reportReviewReadiness, workbenchDraftScope } from './securities/real-session';
+import { activateRealSession, citedSources, replyDrafts, formatMaterialQuote, materialsInComposer, realReplyCandidate, reportReviewReadiness, workbenchDraftScope } from './securities/real-session';
 import { ResizeHandle } from '@moonshot-ai/app-components';
 import ConversationPane from './components/chat/ConversationPane.vue';
 import PanelTabs from './components/panel/PanelTabs.vue';
@@ -281,8 +284,9 @@ async function openTaskConversation(source: TaskSessionSource, anchor?: { turnNu
   }
 }
 const nonChatViews = new Set(['dashboard', 'taskCenter', 'capabilities', 'meetings', 'library', 'hostedChat']);
-const showChatPanels = computed(() => !workbenchState.active && !nonChatViews.has(client.mainView.value));
+const showChatPanels = computed(() => workbenchState.active ? workbenchPanelReady.value : !nonChatViews.has(client.mainView.value));
 const workbenchSharedRequest = ref(0);
+const workbenchRef = ref<InstanceType<typeof SecuritiesWorkbench> | null>(null);
 const hostedChatSection = client.hostedChatSection;
 const hostedChatSetup = createHostedChatSetup(t);
 const hostedChatSettingsRequested = ref(false);
@@ -291,6 +295,7 @@ function useHostedInspiration(prompt: string): void {
   client.openHostedChat();
 }
 const mobileViewLabel = computed(() => {
+  if (workbenchState.active) return workbenchState.selecting ? '工作台' : activeSecuritiesDesk()?.name ?? '工作台';
   if (showChatPanels.value) return '';
   if (client.mainView.value === 'taskCenter') return t('workspace.taskCenter.title');
   if (client.mainView.value === 'capabilities') return '插件';
@@ -302,10 +307,6 @@ const mobileViewLabel = computed(() => {
 watch(client.initialized, (ready) => { if (ready) void refreshHostedSessions().catch(() => undefined); }, { immediate: true });
 const showNativeWorkbench = computed(() => workbenchState.active && !workbenchState.selecting && Boolean(activeSecuritiesSession()));
 const workbenchOptions = computed(() => workbenchState.desks.map((desk) => ({ id: desk.id, name: desk.name })));
-const workbenchSkillRole = computed(() => {
-  const role = activeSecuritiesDesk()?.role;
-  return role === 'research' || role === 'advisor' ? role : undefined;
-});
 const securitiesDraftScope = computed(() => {
   const session = activeSecuritiesSession();
   return session ? workbenchDraftScope(session) : undefined;
@@ -329,7 +330,10 @@ function removeWorkbenchMaterial(material: SecuritiesMaterial): void {
     client.notify({ severity: 'warning', title: '无法移除资料，请在输入框中重试。' });
   }
 }
-const workbenchProjects = useWorkbenchProjects();
+const workbenchProjects = useWorkbenchProjects(
+  computed(() => !desktopBridge && client.initialized.value && client.connection.value === 'connected'),
+  title => client.notify({ severity: 'warning', title }),
+);
 const creatingWorkbench = ref(false);
 const createWorkbenchError = ref('');
 async function createWorkbench(role: SecuritiesRole, name: string, legacy?: { deskId: string; sessionId: string }): Promise<void> {
@@ -359,12 +363,13 @@ async function createWorkbench(role: SecuritiesRole, name: string, legacy?: { de
           throw new Error('原工作台或草稿已变化，创建记录已保留，请先核对。');
         }
         copyWorkbenchDraft(localStorage, legacySession.id, record.sessionId, legacySession.input);
+        legacyDesk.binding = { workspaceId: record.workspaceId, creationId: record.id, anchorId: record.sessionId };
         legacyDesk.workspaceId = record.workspaceId;
         legacyDesk.workspaceRoot = record.root;
         legacySession.kimiSessionId = record.sessionId;
       } else if (!existingDesk) {
         const prior = { active: workbenchState.active, selecting: workbenchState.selecting, deskId: workbenchState.deskId, sessionId: workbenchState.sessionId };
-        createSecuritiesDesk(record.role, record.name, { workspaceId: record.workspaceId, workspaceRoot: record.root, sessionId: record.sessionId });
+        createSecuritiesDesk(record.role, record.name, { workspaceId: record.workspaceId, workspaceRoot: record.root, sessionId: record.sessionId, creationId: record.id });
         if (!prior.active || !prior.selecting) Object.assign(workbenchState, prior);
       }
       localStorage.setItem('kimi-securities-workbench-demo-v1', JSON.stringify(workbenchState));
@@ -413,13 +418,13 @@ watch(() => [workbenchState.deskId, workbenchState.sessionId], () => { workbench
 let workbenchActivation = 0;
 let pendingWorkbenchSession: SecuritiesSession | undefined;
 watch(
-  () => [showNativeWorkbench.value, workbenchState.deskId, workbenchState.sessionId, client.connection.value, activeSecuritiesDesk()?.workspaceId, activeSecuritiesSession()?.kimiSessionId] as const,
+  () => [showNativeWorkbench.value, workbenchState.deskId, workbenchState.sessionId, client.connection.value, client.initialized.value, activeSecuritiesDesk()?.workspaceId, activeSecuritiesSession()?.kimiSessionId] as const,
   async ([visible, deskId, sessionId]) => {
     const activation = ++workbenchActivation;
     workbenchChatReady.value = false;
     readyWorkbenchSessionId.value = '';
     const session = activeSecuritiesSession();
-    if (!visible || !session || client.connection.value !== 'connected') return;
+    if (!visible || !session || !client.initialized.value || client.connection.value !== 'connected') return;
     if (session.kimiSessionId) {
       const restored = promptStore().restoreWorkbenchQueue(session.kimiSessionId);
       if (restored === 'invalid' || restored === 'conflict' || restored === 'unavailable') {
@@ -647,6 +652,7 @@ onMounted(() => {
   setAppHeight();
   window.visualViewport?.addEventListener('resize', syncAppHeight);
   window.visualViewport?.addEventListener('scroll', syncAppHeight);
+  window.addEventListener('storage', refreshSecurities);
   window.addEventListener('resize', syncAppHeight);
   window.addEventListener('resize', onTerminalWindowResize);
   installImeCompositionLatch();
@@ -769,6 +775,7 @@ onUnmounted(() => {
   }
   window.visualViewport?.removeEventListener('resize', syncAppHeight);
   window.visualViewport?.removeEventListener('scroll', syncAppHeight);
+  window.removeEventListener('storage', refreshSecurities);
   window.removeEventListener('resize', syncAppHeight);
   window.removeEventListener('resize', onTerminalWindowResize);
   if (appHeightRaf) {
@@ -1105,6 +1112,40 @@ const panel = usePanelTabs({
   },
 });
 
+const workbenchPanelReady = computed(() => showNativeWorkbench.value && workbenchChatReady.value &&
+  (activeSecuritiesSession()?.kimiSessionId ?? null) === (client.activeSessionId.value || null));
+const workbenchPanelActive = computed(() => panel.panelVisible.value && panel.activeTab.value?.type === 'workbench');
+
+watch(() => viewportWidth.value <= 980, (narrow) => {
+  if (workbenchPanelReady.value && narrow) panel.hidePanel();
+});
+
+function showWorkbenchPanel(open: boolean): void {
+  if (!workbenchPanelReady.value) return;
+  if (open) panel.openTab('workbench');
+  else if (workbenchPanelActive.value) panel.hidePanel();
+}
+
+watch(
+  () => workbenchPanelReady.value ? workbenchState.sessionId : null,
+  (sessionId) => {
+    const tab = panel.panelTabs.value.find((item) => item.type === 'workbench');
+    if (!sessionId) {
+      if (tab) panel.closeTab(tab.id);
+      return;
+    }
+    const hidden = activeSecuritiesSession()?.view?.panelHidden;
+    const narrow = viewportWidth.value <= 980;
+    const restoreWorkbench = !hidden && !panel.activeTab.value;
+    if (!tab) {
+      if (!narrow && restoreWorkbench) panel.openTab('workbench');
+      else panel.addTabInBackground('workbench');
+    }
+    if (narrow) panel.hidePanel();
+  },
+  { flush: 'post', immediate: true },
+);
+
 let stopBrowserPermissions: (() => void) | undefined;
 onMounted(() => { stopBrowserPermissions = observeBrowserPermissions(); });
 onUnmounted(() => { stopBrowserPermissions?.(); sessionViews.localApprovalCounts = {}; });
@@ -1391,6 +1432,7 @@ watch(deadBtwTabIds, reapPanelTabs);
 const canOpenTermTab = computed(() => terminalStore.available && !isMobile.value);
 const canOpenBrowserTab = computed(() => canUseNativeBrowser() && !isMobile.value);
 const sessionInfoAvailableTabs = computed(() => panelLauncherItems({
+  workbench: workbenchPanelReady.value && !panel.panelTabs.value.some(tab => tab.type === 'workbench'),
   diff: Boolean(client.activeSessionId.value),
   files: Boolean(client.activeWorkspaceId.value),
   dashboard: Boolean(client.activeWorkspaceId.value),
@@ -1503,6 +1545,7 @@ function closeDockWorkPanel(): void {
 function toggleRightPanel(): void {
   track('session_menu_action', { action: 'togglePanel' });
   if (panel.panelVisible.value) panel.hidePanel();
+  else if (workbenchPanelReady.value && !panel.activeTab.value) panel.openTab('workbench');
   else panel.showPanel();
 }
 
@@ -3119,16 +3162,76 @@ function setFontScaleFromSettings(
   track('settings_changed', { key: 'font-size', value: scale, source_panel: sourcePanel });
 }
 
+function prepareMarketBrief(materials: SecuritiesMaterial[]): void {
+  const session = activeSecuritiesSession();
+  const pane = conversationPaneRef.value;
+  if (!session || !pane || !workbenchChatReady.value || session.id !== readyWorkbenchSessionId.value) return;
+  if (!pane.prependComposerTaskPrompt(marketBriefPrompt)) return;
+  for (const old of currentWorkbenchMaterials.value) {
+    if (!old.id.startsWith('range-')) continue;
+    const quote = formatMaterialQuote(old);
+    pane.removeComposerQuote(quote.source, quote.text);
+  }
+  for (const material of materials) handleWorkbenchMaterial(material, () => {});
+}
+const workbenchEvidence = computed(() => {
+  const session = activeSecuritiesSession();
+  if (!showNativeWorkbench.value || !session?.kimiSessionId || session.kimiSessionId !== client.activeSessionId.value) return new Map<string, SecuritiesMaterial[]>();
+  return marketEvidence(client.turns.value, session.kimiSessionId, session.materialCatalog ?? []);
+});
+const sentMarket = computed(() => [...new Set([...workbenchEvidence.value.values()].flat())].toReversed());
+const finishedWorkbenchReply = ref<string>();
+watch([client.turnActive, client.activeSessionId], ([running, id], [wasRunning, previous]) => {
+  finishedWorkbenchReply.value = wasRunning && !running && id && id === previous && workbenchPanelReady.value
+    ? client.turns.value.findLast(turn => turn.role === 'assistant')?.id
+    : undefined;
+});
 const workbenchRealReplies = computed(() => {
   const sessionId = client.activeSessionId.value;
   if (!showNativeWorkbench.value || !sessionId || activeSecuritiesSession()?.kimiSessionId !== sessionId) return [];
   const turns = client.turns.value;
   const lastAssistant = turns.findLastIndex((turn) => turn.role === 'assistant');
+  let request: typeof turns[number] | undefined;
   return turns.flatMap((turn, index) => {
+    if (turn.role === 'user') request = turn;
     const candidate = realReplyCandidate(turn, sessionId, client.turnActive.value && index === lastAssistant);
-    return candidate ? [candidate] : [];
+    if (!candidate) return [];
+    const completed = Date.parse(turn.endedAt ?? turn.createdAt ?? '');
+    if (Number.isFinite(completed)) candidate.completedAt = completed;
+    if (request && !request.steered &&
+        (request.daemonTurnId === undefined || turn.daemonTurnId === undefined || request.daemonTurnId === turn.daemonTurnId)) {
+      const inputs = workbenchEvidence.value.get(request.id);
+      if (inputs?.length) candidate.sentSources = inputs;
+      if (request.text.includes('晨会简报') && inputs && inputs.length >= 2 && candidate.text.includes('晨会') &&
+          inputs.some(item => item.security && candidate.text.includes(item.security))) {
+        candidate.briefSources = inputs;
+      }
+    }
+    request = undefined;
+    return [candidate];
   }).toReversed();
 });
+
+const replyResults = computed(() => {
+  const session = activeSecuritiesSession();
+  const results = new Map<string, { sources: SecuritiesMaterial[]; drafts: SecuritiesSession['drafts'] }>();
+  if (session) {
+    for (const reply of workbenchRealReplies.value) {
+      const drafts = replyDrafts(session, reply.turnId);
+      if (drafts.length || reply.sentSources?.length) {
+        results.set(reply.turnId, { sources: citedSources(reply), drafts });
+      }
+    }
+  }
+  return results;
+});
+
+function openMobileWorkbench(id: string): void {
+  const desk = workbenchState.desks.find(item => item.id === id);
+  const recent = desk?.sessions.filter(item => !item.archived && !item.customer).toSorted((a, b) => b.updated - a.updated)[0];
+  if (desk && recent) openSecuritiesSession(desk, recent);
+  else if (desk) newSecuritiesSession(desk);
+}
 
 function handleSelectWorkbench(id: string): void {
   const target = workbenchState.desks.find((desk) => desk.id === id);
@@ -3348,7 +3451,7 @@ const conversationPaneBindings = computed(() => ({
       @open-settings="runShortcutAction('openSettings', 'button')"
     />
 
-    <SecuritiesWorkbench v-if="workbenchState.active" :open-shared-request="workbenchSharedRequest" :real-session-title="client.sessions.value.find((item) => item.id === activeSecuritiesSession()?.kimiSessionId)?.title" :creating-workbench="creatingWorkbench" :create-error="createWorkbenchError" @create-workbench="createWorkbench" @bind-legacy-workbench="bindLegacyWorkbench" :real-materials="currentWorkbenchMaterials" @remove-material="removeWorkbenchMaterial" :real-replies="workbenchRealReplies" :queue-paused="workbenchQueuePaused" :queue-storage-failed="workbenchQueueStorageFailed" :report-error="workbenchReportError" @resume-queue="handleWorkbenchResumeQueue" @task-prompt="handleWorkbenchTaskPrompt" @select-material="handleWorkbenchMaterial" @rename-session="handleWorkbenchRenameSession" @view-real-origin="handleWorkbenchOrigin" @cancel-real-origin="pendingWorkbenchOrigin = null">
+    <SecuritiesWorkbench ref="workbenchRef" v-if="workbenchState.active" :finished-reply-id="finishedWorkbenchReply" :panel-active="workbenchPanelActive" native-panel :panel-ready="workbenchPanelReady" :panel-visible="panel.panelVisible.value" @toggle-panel="toggleRightPanel" @show-panel="showWorkbenchPanel" :open-shared-request="workbenchSharedRequest" :real-session-title="client.sessions.value.find((item) => item.id === activeSecuritiesSession()?.kimiSessionId)?.title" :creating-workbench="creatingWorkbench" :create-error="createWorkbenchError" @create-workbench="createWorkbench" @bind-legacy-workbench="bindLegacyWorkbench" :real-materials="currentWorkbenchMaterials" :sent-market="sentMarket" @market-brief="prepareMarketBrief" @remove-material="removeWorkbenchMaterial" :real-replies="workbenchRealReplies" :queue-paused="workbenchQueuePaused" :queue-storage-failed="workbenchQueueStorageFailed" :report-error="workbenchReportError" @resume-queue="handleWorkbenchResumeQueue" @task-prompt="handleWorkbenchTaskPrompt" @select-material="handleWorkbenchMaterial" @rename-session="handleWorkbenchRenameSession" @view-real-origin="handleWorkbenchOrigin" @cancel-real-origin="pendingWorkbenchOrigin = null">
       <template #conversation>
         <div v-if="workbenchChatReady" id="securities-native-chat" class="securities-native-chat" />
         <div v-else>正在打开真实会话…</div>
@@ -3359,7 +3462,6 @@ const conversationPaneBindings = computed(() => ({
     <ConversationPane
       :draft-scope-key="securitiesDraftScope"
       workbench-skill-picker
-      :workbench-skill-role="workbenchSkillRole"
       :workbench-role="activeSecuritiesDesk()?.role"
       :workbench-name="activeSecuritiesDesk()?.name"
       :workbench-session-name="activeSecuritiesSession()?.name === '新对话' ? (client.sessions.value.find(item => item.id === activeSecuritiesSession()?.kimiSessionId)?.title || '新对话') : activeSecuritiesSession()?.name"
@@ -3373,7 +3475,18 @@ const conversationPaneBindings = computed(() => ({
       ref="conversationPaneRef"
       v-show="mainView === 'chat'"
       v-bind="conversationPaneBindings"
-    />
+    >
+      <template #workbench-results="{ turnId, role }">
+        <ReplyResults
+          v-if="role === 'user' ? workbenchEvidence.has(turnId) : replyResults.has(turnId)"
+          :sent="role === 'user'"
+          :sources="workbenchEvidence.get(turnId) ?? replyResults.get(turnId)?.sources ?? []"
+          :drafts="replyResults.get(turnId)?.drafts ?? []"
+          @open-source="workbenchRef?.openEvidence($event)"
+          @open-draft="workbenchRef?.openDraft($event)"
+        />
+      </template>
+    </ConversationPane>
     </Teleport>
     <ConversationPane v-else
       ref="conversationPaneRef"
@@ -3428,7 +3541,8 @@ const conversationPaneBindings = computed(() => ({
     />
 
     <PanelTabs
-      v-if="!isMobile || panel.panelVisible.value || panelHasTermTabs || panel.panelTabs.value.some(tab => tab.type === 'file')"
+      :can-open-workbench="workbenchPanelReady"
+      v-if="workbenchState.active || !isMobile || panel.panelVisible.value || panelHasTermTabs || panel.panelTabs.value.some(tab => tab.type === 'file')"
       v-show="showChatPanels"
       :inert="!showChatPanels"
       ref="panelTabsRef"
@@ -3448,7 +3562,7 @@ const conversationPaneBindings = computed(() => ({
     />
 
     <IconButton
-      v-if="!isMobile && showChatPanels"
+      v-if="!isMobile && showChatPanels && !workbenchState.active"
       class="right-panel-toggle"
       size="sm"
       :label="rightPanelToggleLabel"
@@ -3693,6 +3807,8 @@ const conversationPaneBindings = computed(() => ({
       v-if="isMobile"
       v-model="showMobileSwitcher"
       :groups="mobileWorkspaceGroups"
+      :workbenches="workbenchOptions"
+      @open-workbench="openMobileWorkbench"
       :flat-sessions="flatSessions"
       :pinned-sessions="pinnedSessions"
       :area="mainView === 'hostedChat' ? 'chat' : 'work'"
@@ -3700,18 +3816,18 @@ const conversationPaneBindings = computed(() => ({
       :hosted-chat-section="hostedChatSection"
       :flat-has-more="flatSessionsHasMore"
       :flat-loading-more="flatSessionsLoadingMore"
-      @open-task-center="client.openTaskCenter()"
-      @open-dashboard="client.openDashboard"
+      @open-task-center="workbenchState.active = false; client.openTaskCenter()"
+      @open-dashboard="workbenchState.active = false; client.openDashboard()"
       :active-workspace-id="showChatPanels ? activeWorkspaceId : null"
       :active-id="showChatPanels ? activeSessionId : ''"
       :attention-by-session="attentionBySession"
       :attention-by-workspace="attentionByWorkspace"
-      @select="handleSelectSession($event)"
-      @create="runShortcutAction('newSession', 'button')"
-      @open-hosted-chat="client.openHostedChat($event)"
-      @open-hosted-chat-section="client.openHostedChatSection($event)"
-      @switch-area="client.switchSidebarArea($event)"
-      @create-in-workspace="handleCreateSessionInWorkspace($event)"
+      @select="workbenchState.active = false; handleSelectSession($event)"
+      @create="workbenchState.active = false; runShortcutAction('newSession', 'button')"
+      @open-hosted-chat="workbenchState.active = false; client.openHostedChat($event)"
+      @open-hosted-chat-section="workbenchState.active = false; client.openHostedChatSection($event)"
+      @switch-area="workbenchState.active = false; client.switchSidebarArea($event)"
+      @create-in-workspace="workbenchState.active = false; handleCreateSessionInWorkspace($event)"
       @add-workspace="requestWorkspaceDialog()"
       @rename="(id, title) => renameSession(id, title)"
       @archive="void archiveSessionWithToast($event)"
@@ -3858,6 +3974,9 @@ const conversationPaneBindings = computed(() => ({
   overflow: clip;
   box-sizing: border-box;
 }
+@media (max-width: 980px) {
+  .app.right-panel-open:not(.mobile) :deep(.workbench-panel-toggle) { display: none; }
+}
 .app.custom-titlebar > .right-panel-toggle {
   top: calc(var(--titlebar-height) + (var(--panel-head-h, 48px) - var(--icon-button-sm)) / 2);
 }
@@ -3867,6 +3986,7 @@ const conversationPaneBindings = computed(() => ({
 .app.panel-expanded {
   grid-template-columns: auto 0 0 minmax(0, 1fr);
 }
+.app.panel-expanded > .workbench,
 .app.panel-expanded > .con,
 .app.panel-expanded > .terminal-drop-zone,
 .app.panel-expanded > .terminal-panel {
@@ -3882,6 +4002,8 @@ const conversationPaneBindings = computed(() => ({
 
 .app > .side { grid-column: 1; grid-row: 1 / -1; }
 .side-handle { grid-column: 2; grid-row: 1 / -1; }
+.app.mobile > .workbench { grid-column: 1; grid-row: 2; }
+.app:not(.mobile) > .workbench,
 .app:not(.mobile) > .con { grid-column: 3; grid-row: 1; }
 .app:not(.mobile) > .hosted-chat { grid-column: 3; grid-row: 1; }
 .app.mobile > .hosted-chat { grid-column: 1; grid-row: 2; }
@@ -3910,11 +4032,12 @@ const conversationPaneBindings = computed(() => ({
 .app.layout-moving:not(.mobile) :deep(.session-admin .sa-head) {
   transition: padding-left var(--motion-layout), padding-right var(--motion-layout);
 }
+.app:not(.mobile):not(.right-panel-open) :deep(.conversation-head),
 .app:not(.mobile):not(.right-panel-open) :deep(.chat-header),
 .app:not(.mobile):not(.right-panel-open) :deep(.session-admin .sa-head) {
   padding-right: calc(var(--panel-head-inset) + var(--icon-button-sm) + var(--space-2));
 }
-.app:not(.mobile) :deep(.panel-tab-bar) {
+.app:not(.mobile) :deep(.global-preview:not(.with-workbench) .panel-tab-bar) {
   padding-right: calc(var(--panel-head-inset) + var(--icon-button-sm) + var(--space-05));
 }
 

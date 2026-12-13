@@ -24,6 +24,7 @@ const props = withDefaults(
   defineProps<{
     modelValue: boolean;
     groups: WorkspaceGroup[];
+    workbenches?: readonly { id: string; name: string }[];
     flatSessions: Session[];
     pinnedSessions: Session[];
     area?: SidebarArea;
@@ -54,6 +55,7 @@ const emit = defineEmits<{
   openHostedChatSection: [section: HostedChatSection];
   switchArea: [area: SidebarArea];
   openDashboard: [];
+  openWorkbench: [id: string];
   openTaskCenter: [];
   createInWorkspace: [workspaceId: string];
   addWorkspace: [];
@@ -252,6 +254,11 @@ function onDeleteWorkspace(ws: WorkspaceView): void {
       @open-section="onOpenHostedChatSection"
     />
     <template v-else>
+    <div v-if="workbenches?.length" class="actions" role="group" aria-label="我的工作台">
+      <button v-for="desk in workbenches" :key="desk.id" type="button" class="newrow" @click="emit('openWorkbench', desk.id); close()">
+        <Icon name="folder" size="sm" />{{ desk.name }}
+      </button>
+    </div>
     <div class="actions">
       <button type="button" class="newrow secondary" @click="emit('openTaskCenter'); close()">{{ t('workspace.taskCenter.title') }}</button>
       <button type="button" class="newrow secondary" @click="emit('openDashboard'); close()">{{ t('workspace.market.dashboard') }}</button>

@@ -27,6 +27,7 @@ const props = withDefaults(
     openFile?: (target: { path: string }) => void;
     attachments?: TurnAttachment[];
     mediaLabels?: { image: string; video: string };
+    skillLabels?: ReadonlyMap<string, string>;
     pastedTextMeta?: (lineCount: number) => string;
   }>(),
   { interactive: true, openFile: undefined, attachments: undefined, mediaLabels: undefined, pastedTextMeta: undefined },
@@ -226,6 +227,12 @@ function onCopy(event: ClipboardEvent): void {
     :aria-label="segment.attrs.comment ? `${attachmentNameFor(segment.attrs)}\n${segment.attrs.comment}` : undefined"
     v-bind="attachmentPillAttrs(segment.attrs)"
   ><span class="attachment-pill-icon" aria-hidden="true" v-html="attachmentKindIconSvg(attachmentKindFor(segment.attrs))" /><span class="attachment-pill-name">{{ truncateMentionName(attachmentNameFor(segment.attrs)) }}</span><span v-if="segment.attrs.comment" class="quote-pill-comment">{{ quotePillLabel(segment.attrs.comment) }}</span></span><span
+    v-else-if="segment.type === 'pasted-text' && skillLabels?.has(segment.attrs.text)"
+    class="quote-pill pasted-text-pill workbench-method"
+    :tabindex="interactive ? 0 : undefined"
+    :data-pasted-text="segment.attrs.text"
+    :aria-label="skillLabels.get(segment.attrs.text)"
+  ><span class="quote-pill-icon" aria-hidden="true" v-html="iconSvg('skill', 'sm')" /><span class="quote-pill-name">{{ skillLabels.get(segment.attrs.text) }}</span></span><span
     v-else-if="segment.type === 'pasted-text'"
     class="quote-pill pasted-text-pill"
     :tabindex="interactive ? 0 : undefined"

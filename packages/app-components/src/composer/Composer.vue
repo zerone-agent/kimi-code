@@ -62,7 +62,7 @@ import { BrowserScreenshotRecovery } from '@moonshot-ai/app-client/lib';
 import { useComposerBrowserReferenceHost, restoreBrowserCaptureBookmark, browserReferenceAnchor, type BrowserCaptureResource } from './browserReferences';
 import type { BrowserCapture, BrowserReference } from '@moonshot-ai/app-core/browser-reference';
 import { newAttId } from '@moonshot-ai/app-composer/features/attachment';
-import { composerSnapshotDocument, docToText } from '@moonshot-ai/app-composer/model';
+import { composerSnapshotDocument, docToText, parsePastedTextLinks, serializePastedText } from '@moonshot-ai/app-composer/model';
 import type { NativeMenuItem } from '@moonshot-ai/app-core/native-menu';
 import { measureNaturalWidth, prepareWithSegments } from '@chenglou/pretext';
 import { v4 as randomUUID } from 'uuid';
@@ -153,6 +153,8 @@ import { panelApiKey } from '@moonshot-ai/app-client/panel';
 import BottomSheet from '../dialogs/BottomSheet.vue';
 import MediaLightbox from '../chat/MediaLightbox.vue';
 import ComposerMediaRail from './ComposerMediaRail.vue';
+import { methodContent } from './workbenchMethod';
+import WorkbenchSkillMenu from './WorkbenchSkillMenu.vue';
 import ComposerAddMenuItem, { type ComposerAddMenuEntry } from './ComposerAddMenuItem.vue';
 import MentionMenu from './MentionMenu.vue';
 import SlashMenu from './SlashMenu.vue';
@@ -163,7 +165,19 @@ import { clampModelMenuMaxHeight } from './modelMenuLayout';
 const props = defineProps<{
   variant?: 'full' | 'side-chat';
   workbenchSkillPicker?: boolean;
-  workbenchSkillRole?: 'research' | 'advisor';
+  workbenchMethods?: readonly {
+    id: string;
+    name: string;
+    description: string;
+    category: string;
+    origin: string;
+    common: boolean;
+    prompt: string;
+    recommendationPrompt?: string;
+    alternatePrompt?: string;
+    presetOnly?: boolean;
+  }[];
+  workbenchSkillCatalog?: ReadonlyMap<string, { title: string; category: string; common: boolean }>;
   workingOverride?: boolean;
   interruptArmed?: boolean;
   hideContext?: boolean;
@@ -223,38 +237,96 @@ const models = client.models;
 const recentIds = client.recentModelIds;
 const skills = client.skills;
 const skillsLoaded = client.skillsLoaded;
-const workbenchSkillOpen = ref(false);
-const workbenchSkillSearch = ref('');
-const filteredWorkbenchSkills = computed(() => {
-  const query = workbenchSkillSearch.value.trim().toLocaleLowerCase();
-  return skills.value.filter((skill) => !query || `${skill.name} ${skill.description}`.toLocaleLowerCase().includes(query));
+const skillRefreshFailed = ref(false);
+const visibleSkills = computed(() => {
+  const catalog = props.workbenchSkillPicker && props.workbenchSkillCatalog;
+  return catalog ? skills.value.filter((skill) => catalog.has(skill.name)) : skills.value;
 });
-const commonSkillNames: Record<'research' | 'advisor', string[]> = {
-  research: ['准备晨会简报', '每日行业情报', '研究报告检查'],
-  advisor: ['准备客户回访', '解释账户变化', '整理今日待办'],
+type WorkbenchMethod = NonNullable<typeof props.workbenchMethods>[number];
+type PickerSkill = WorkbenchMethod | {
+  name: string;
+  path: string;
+  title: string;
+  description: string;
+  category: string;
+  origin: string;
+  common: boolean;
 };
-const commonWorkbenchSkills = computed(() => {
-  const names = props.workbenchSkillRole ? commonSkillNames[props.workbenchSkillRole] : [];
-  return filteredWorkbenchSkills.value.filter((skill) => names.includes(skill.name));
+const quickSkills = computed(() => props.workbenchSkillPicker
+  ? (props.workbenchMethods ?? []).filter(method => method.recommendationPrompt)
+  : []);
+const quickIcons: Record<string, IconName> = {
+  morning: 'file-text', industry: 'search', review: 'circle-check',
+  followup: 'user', account: 'list', missing: 'folder', crosscheck: 'check-check', roadshow: 'file-text',
+};
+const pickerSkills = computed<PickerSkill[]>(() => {
+  const native = visibleSkills.value.map(skill => {
+    const info = props.workbenchSkillCatalog?.get(skill.name);
+    return {
+      name: skill.name,
+      path: skill.path,
+      title: info?.title ?? skill.name,
+      category: info?.category ?? '',
+      common: info?.common ?? false,
+      description: skill.description,
+      origin: skill.name.includes(':') ? '插件技能' : '本机技能',
+    };
+  });
+  const methods = (props.workbenchMethods ?? []).filter(method => !method.presetOnly && !method.recommendationPrompt);
+  return [...methods, ...native];
 });
-const otherWorkbenchSkills = computed(() => {
-  const names = props.workbenchSkillRole ? commonSkillNames[props.workbenchSkillRole] : [];
-  return filteredWorkbenchSkills.value.filter((skill) => !names.includes(skill.name));
-});
-function isWorkbenchSkillSelected(skill: { name: string; path: string }): boolean {
+const otherSkills = computed(() => pickerSkills.value.map(skill => {
+  const native = 'path' in skill;
+  const tool = native && ['文档资料', '数据与工具'].includes(skill.category);
+  return {
+    key: native ? skill.path : skill.id,
+    title: native ? skill.title : skill.name,
+    name: skill.name,
+    description: skill.description,
+    category: skill.category,
+    origin: native ? skill.origin + ' · ' + skill.name : skill.origin + ' · 发送时带入说明',
+    group: skill.common ? '本岗位常用技能' : tool ? '其他可用技能' : '我的技能',
+    selected: isWorkbenchSkillSelected(skill),
+    choose: () => chooseWorkbenchSkill(skill),
+    remove: () => removeWorkbenchSkill(skill),
+  };
+}));
+const selectedMethods = computed(() => parsePastedTextLinks(text.value));
+function isWorkbenchSkillSelected(skill: PickerSkill): boolean {
+  if ('prompt' in skill) return selectedMethods.value.some(link => link.attrs.text === methodContent(skill));
   void text.value;
   return editor?.getSkillMentions().some((item) => item.name === skill.name && item.path === skill.path) ?? false;
 }
-function removeWorkbenchSkill(skill: { name: string; path: string }): void {
+function removeWorkbenchSkill(skill: PickerSkill): void {
+  if ('prompt' in skill) {
+    const link = selectedMethods.value.find(item => item.attrs.text === methodContent(skill));
+    if (link) editor?.replaceTextRange({ start: link.start, end: link.end }, '');
+    return;
+  }
   editor?.removeSkillMention(skill.name, skill.path);
 }
-function chooseWorkbenchSkill(skill: { name: string; path: string }): void {
+function chooseWorkbenchSkill(skill: PickerSkill): void {
   if (!editor) return;
-  if (!editor.getSkillMentions().some((item) => item.name === skill.name && item.path === skill.path)) {
-    editor.insertMention({ kind: 'skill', name: skill.name, path: skill.path }, { start: 0, end: 0 });
+  if (!isWorkbenchSkillSelected(skill)) {
+    if ('prompt' in skill) {
+      const current = editor.getText();
+      const token = serializePastedText({ text: methodContent(skill) });
+      if (skill.recommendationPrompt) {
+        let offset = 0;
+        for (const link of selectedMethods.value) {
+          if (link.start !== offset || current[link.end] !== ' ' ||
+            !quickSkills.value.some(method => methodContent(method) === link.attrs.text)) break;
+          offset = link.end + 1;
+        }
+        editor.insertTextAt(offset, token + ' ');
+      } else {
+        editor.insertTextAt(current.length, (current.trim() ? '\n' : '') + token);
+      }
+    } else {
+      editor.insertMention({ kind: 'skill', name: skill.name, path: skill.path }, { start: 0, end: 0 });
+    }
   }
-  workbenchSkillOpen.value = false;
-  workbenchSkillSearch.value = '';
+  closeAddMenu();
   editor.focus({ preventScroll: true });
 }
 
@@ -721,6 +793,13 @@ onMounted(() => {
     onWorkModeDismiss: clearWorkMode,
     onCompositionStart: handleCompositionStart,
     onCompositionEnd: handleCompositionEnd,
+    skillPill: (attrs) => {
+      if (!props.workbenchSkillPicker) return;
+      const name = 'text' in attrs
+        ? props.workbenchMethods?.find(method => methodContent(method) === attrs.text)?.name
+        : props.workbenchSkillCatalog?.get(attrs.name)?.title ?? attrs.name;
+      return name ? { name, removeLabel: '移除技能 ' + name } : undefined;
+    },
     pastedTextMeta: (lineCount) => t('composer.pastedTextLines', { n: lineCount }, lineCount),
     sessionLinks: {
       enabled: () => client.sessionMentionsAvailable.value,
@@ -1013,7 +1092,7 @@ const {
 } = useSlashMenu({
   text,
   editorRef,
-  skills: () => skills.value,
+  skills: () => visibleSkills.value,
   currentDir: () => status.value.cwd || client.visibleWorkspace.value?.root,
   inlineSlashEnabled: () => inlineSlashTrigger.value,
   insertSkillMention: insertMentionEntry,
@@ -1075,7 +1154,7 @@ const {
   text,
   editorRef,
   searchFiles: () => searchFiles,
-  skills: () => skills.value,
+  skills: () => visibleSkills.value,
   sessions: () => client.sessionMentionCandidates.value,
   searchSessions: client.searchSessionMentions,
   knowledge: () => {
@@ -1704,7 +1783,38 @@ function focus(): void {
 
 function prependTaskPrompt(prompt: string): void {
   if (!editor || !prompt.trim()) return;
-  editor.insertTextAt(0, prompt + (editor.getText().trim() ? '\n\n' : ''), { reviveMentions: false });
+  const current = editor.getText();
+  const methods = props.workbenchSkillPicker ? props.workbenchMethods : undefined;
+  const selected = methods?.find(method => method.recommendationPrompt === prompt || method.alternatePrompt === prompt);
+  const separator = current.trim() ? '\n\n' : '';
+  if (!selected) {
+    editor.insertTextAt(0, prompt + separator, { reviveMentions: false });
+    editor.focus();
+    return;
+  }
+  const previous = methods?.find(method => method.recommendationPrompt && (
+    current.includes(method.recommendationPrompt) || (method.alternatePrompt && current.includes(method.alternatePrompt)) ||
+    current.includes(serializePastedText({ text: methodContent(method) }) + '\n')
+  ));
+  const token = serializePastedText({ text: methodContent(selected) });
+  if (previous?.id === selected.id && selected.alternatePrompt && selected.recommendationPrompt) {
+    const other = prompt === selected.alternatePrompt ? selected.recommendationPrompt : selected.alternatePrompt;
+    const offset = current.indexOf(other);
+    if (offset !== -1 && !current.includes(prompt)) {
+      editor.replaceTextRange({ start: offset, end: offset + other.length }, prompt);
+      if (!isWorkbenchSkillSelected(selected)) editor.insertTextAt(0, token + '\n');
+      editor.focus();
+      return;
+    }
+  }
+  if (previous && previous.id !== selected.id) {
+    editor.replaceDraft(token + '\n' + prompt);
+    return;
+  }
+  const additions = [];
+  if (!isWorkbenchSkillSelected(selected)) additions.push(token);
+  if (!current.includes(prompt) && (!previous || !isWorkbenchSkillSelected(selected))) additions.push(prompt);
+  if (additions.length) editor.insertTextAt(0, additions.join('\n') + separator);
   editor.focus();
 }
 
@@ -2411,6 +2521,61 @@ const ctxCardStyle = computed<Record<string, string>>(() => {
 let ctxFetchToken = 0;
 
 trackMenuSurface(addMenuOpen, addMenuRef);
+watch([addMenuOpen, isMobile, uiWindow], ([open, mobile, win], _, cleanup) => {
+  if (!open || mobile) return;
+  const menu = addMenuRef.value;
+  const button = toolbarRef.value?.querySelector<HTMLElement>('.composer-attach');
+  if (!menu || !button) return;
+  function positionMenu(): void {
+    if (!menu || !button) return;
+    const anchor = button.getBoundingClientRect();
+    const viewport = win.visualViewport;
+    const x = viewport?.offsetLeft ?? 0;
+    const y = viewport?.offsetTop ?? 0;
+    const right = x + (viewport?.width ?? win.innerWidth);
+    const bottom = y + (viewport?.height ?? win.innerHeight);
+    const width = Math.min(props.workbenchSkillPicker ? 360 : 320, right - x - 24);
+    const below = bottom - anchor.bottom - 20;
+    const above = anchor.top - y - 40;
+    const down = below >= (props.workbenchSkillPicker ? 420 : 220) || below >= above;
+    Object.assign(menu.style, {
+      width: width + 'px',
+      left: Math.max(x + 12, Math.min(anchor.left, right - width - 12)) + 'px',
+      maxHeight: Math.max(0, down ? below : above) + 'px',
+      top: down ? anchor.bottom + 8 + 'px' : 'auto',
+      bottom: down ? 'auto' : win.innerHeight - anchor.top + 8 + 'px',
+      transformOrigin: down ? 'top left' : 'bottom left',
+    });
+  }
+  positionMenu();
+  const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(positionMenu);
+  observer?.observe(button);
+  if (toolbarRef.value) observer?.observe(toolbarRef.value);
+  win.addEventListener('resize', positionMenu);
+  win.addEventListener('scroll', positionMenu, true);
+  win.visualViewport?.addEventListener('resize', positionMenu);
+  cleanup(() => {
+    observer?.disconnect();
+    win.removeEventListener('resize', positionMenu);
+    win.removeEventListener('scroll', positionMenu, true);
+    win.visualViewport?.removeEventListener('resize', positionMenu);
+  });
+}, { flush: 'post' });
+
+watch(() => props.draftScopeKey, closeAddMenu);
+watch(addMenuOpen, (open, _, cleanup) => {
+  if (!open || !props.workbenchSkillPicker) return;
+  skillRefreshFailed.value = false;
+  if (skillsLoaded.value && props.workbenchSkillCatalog) {
+    const sid = client.activeSessionId.value;
+    const wid = client.activeWorkspaceId.value;
+    const refresh = sid ? providerCatalog.loadSkillsForSession(sid)
+      : wid && client.activeWorkspaceTrust?.value === true ? providerCatalog.loadSkillsForWorkspace(wid) : undefined;
+    let current = true;
+    cleanup(() => { current = false; });
+    void refresh?.then(ok => { if (current) skillRefreshFailed.value = !ok; });
+  }
+});
 
 function menuElement(menu: MenuHandle | null): HTMLElement | null {
   return menu?.el ?? null;
@@ -2460,16 +2625,21 @@ onUnmounted(() => {
   addScrollObserver?.disconnect();
   addScrollObserver = null;
 });
+const modelMenuDown = ref(false);
 const modelMenuRight = ref('');
 const modelMenuStyle = computed<Record<string, string>>(() => {
   const style: Record<string, string> = {};
   if (modelMenuRight.value) style.right = modelMenuRight.value;
+  if (modelMenuDown.value) {
+    style.top = 'calc(100% + var(--space-2))';
+    style.bottom = 'auto';
+    style.transformOrigin = 'top right';
+  }
   return style;
 });
 
 const anyPopupOpen = computed(
   () =>
-    workbenchSkillOpen.value ||
     dropdownOpen.value ||
     permDropdownOpen.value ||
     ctxCardOpen.value ||
@@ -2479,7 +2649,6 @@ const anyPopupOpen = computed(
 );
 
 function closeOverlays(): void {
-  workbenchSkillOpen.value = false;
   closeSlashMenu();
   closeMentionMenu();
   closeAddMenu();
@@ -2608,7 +2777,7 @@ function toggleAddMenu(): void {
     uiDocument.value.addEventListener('click', onDocClick, true);
     void nextTick(() => {
       const root = isMobile.value ? addSheetRef.value : addMenuRef.value;
-      root?.querySelector<HTMLElement>('.am-row')?.focus();
+      root?.querySelector<HTMLElement>('.am-row')?.focus({ preventScroll: true });
     });
   } else if (!hasAnyToolbarMenuOpen()) {
     uiDocument.value.removeEventListener('click', onDocClick, true);
@@ -2623,7 +2792,7 @@ function closeAddMenu(): void {
 }
 
 const addItems = computed(() => {
-  const items: ComposerAddMenuEntry[] = [];
+  const items: (ComposerAddMenuEntry | { id: 'skills'; skills: true })[] = [];
   props.extraAddItems?.forEach((extra, index) => {
     items.push({ id: `extra-${index}`, icon: extra.icon ?? 'file-text', nameKey: 'composer.addMenu', label: extra.label, action: () => {
       closeAddMenu();
@@ -2652,6 +2821,7 @@ const addItems = computed(() => {
     items.push({ id: 'slash', icon: 'terminal', nameKey: 'composer.addSlash', descKey: 'composer.addSlashDesc', action: onAddSlashMenu });
     items.push({ id: 'mention', icon: 'at', nameKey: 'composer.addMention', descKey: 'composer.addMentionDesc', action: onAddMentionMenu });
   }
+  if (props.workbenchSkillPicker) items.push({ id: 'skills', skills: true });
   items.push({ id: 'goal', icon: 'target', nameKey: 'status.goalLabel', descKey: 'composer.addGoalDesc', action: onAddGoalMode });
   items.push({ id: 'plan', icon: 'file-edit', nameKey: 'status.planLabel', descKey: 'composer.addPlanDesc', action: onAddPlanMode });
   items.push({ id: 'swarm', icon: 'sparkles', nameKey: 'status.swarmLabel', descKey: 'composer.addSwarmDesc', action: onAddSwarmMode });
@@ -2678,13 +2848,14 @@ function onAddMenuKeydown(e: KeyboardEvent): void {
     return;
   }
   if (e.key === 'Tab') {
+    if (props.workbenchSkillPicker) return;
     closeAddMenu();
     return;
   }
   if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
   e.preventDefault();
   const root = isMobile.value ? addSheetRef.value : addMenuRef.value;
-  const items = Array.from(root?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? []);
+  const items = Array.from(root?.querySelectorAll<HTMLElement>('[role="menuitem"]:not(:disabled), .skill-search input, .skill-search select') ?? []);
   if (items.length === 0) return;
   const index = items.indexOf(uiDocument.value.activeElement as HTMLElement);
   const next = e.key === 'ArrowDown' ? (index + 1) % items.length : (index - 1 + items.length) % items.length;
@@ -2764,7 +2935,7 @@ function onAddTowerMode(): void {
 function onDocClick(e: MouseEvent): void {
   const target = e.target as Node;
   const insideToolbar = toolbarRef.value?.contains(target) ?? false;
-  const insideAddMenu = addMenuRef.value?.contains(target) ?? false;
+  const insideAddMenu = addMenuRef.value?.contains(target) || addSheetRef.value?.contains(target);
   if (!insideToolbar && !insideAddMenu) {
     closeDropdown();
     closePermDropdown();
@@ -2947,7 +3118,12 @@ function updateModelMenuPosition(): void {
   const anchorRect = anchor.getBoundingClientRect();
   modelMenuRight.value = `${Math.max(0, Math.round(toolbar.getBoundingClientRect().right - anchorRect.right))}px`;
   const viewportTop = uiWindow.value.visualViewport?.offsetTop ?? 0;
-  webModelMenuMaxHeight.value = clampModelMenuMaxHeight(anchorRect.top - viewportTop);
+  const viewportBottom = viewportTop + (uiWindow.value.visualViewport?.height ?? uiWindow.value.innerHeight);
+  const rect = toolbar.getBoundingClientRect();
+  const above = rect.top - viewportTop;
+  const below = viewportBottom - rect.bottom;
+  modelMenuDown.value = below > above && above < 496;
+  webModelMenuMaxHeight.value = clampModelMenuMaxHeight(modelMenuDown.value ? below : above);
 }
 let menuMeasureFrame: number | null = null;
 
@@ -3610,29 +3786,6 @@ watch(() => client.activeSessionId.value, () => { closeDropdown(); closePermDrop
         @reorder="reorderMediaAttachment"
       />
       <div class="cin-wrap">
-        <section v-if="workbenchSkillPicker && workbenchSkillOpen" class="workbench-skill-menu" aria-label="选择技能" @keydown.esc.stop="workbenchSkillOpen = false">
-          <div class="workbench-skill-heading"><strong>选择技能</strong><button type="button" aria-label="关闭技能选择" @click="workbenchSkillOpen = false">×</button></div>
-          <input v-model="workbenchSkillSearch" aria-label="搜索可用技能" placeholder="搜索当前会话可用技能" />
-          <p v-if="!skillsLoaded">正在加载技能…</p>
-          <p v-else-if="filteredWorkbenchSkills.length === 0">没有匹配的可用技能</p>
-          <div v-else class="workbench-skill-list">
-            <section aria-label="本岗位常用技能">
-              <strong>本岗位常用技能</strong>
-              <p v-if="commonWorkbenchSkills.length === 0">暂无匹配的岗位常用技能</p>
-              <div v-for="skill in commonWorkbenchSkills" :key="skill.path" class="workbench-skill-row">
-                <button type="button" @click="chooseWorkbenchSkill(skill)"><strong>{{ skill.name }}</strong><span>{{ skill.description }}</span></button>
-                <button v-if="isWorkbenchSkillSelected(skill)" type="button" class="workbench-skill-remove" :aria-label="`移除技能 ${skill.name}`" @click="removeWorkbenchSkill(skill)">移除</button>
-              </div>
-            </section>
-            <section aria-label="其他可用技能">
-              <strong>其他可用技能</strong>
-              <div v-for="skill in otherWorkbenchSkills" :key="skill.path" class="workbench-skill-row">
-                <button type="button" @click="chooseWorkbenchSkill(skill)"><strong>{{ skill.name }}</strong><span>{{ skill.description }}</span></button>
-                <button v-if="isWorkbenchSkillSelected(skill)" type="button" class="workbench-skill-remove" :aria-label="`移除技能 ${skill.name}`" @click="removeWorkbenchSkill(skill)">移除</button>
-              </div>
-            </section>
-          </div>
-        </section>
         <SlashMenu
           v-if="slashOpen && !isMobile"
           ref="slashMenuRef"
@@ -3657,20 +3810,29 @@ watch(() => client.activeSessionId.value, () => { closeDropdown(); closePermDrop
           @back="leaveMentionSessionMenu"
         />
 
-        <Transition name="ui-menu-pop">
-          <div v-if="addMenuOpen && !isMobile" ref="addMenuRef" class="add-menu" @click.stop @keydown="onAddMenuKeydown">
-            <div ref="addScrollRef" class="am-scroll" role="menu" @scroll="onAddMenuScroll">
-              <ComposerAddMenuItem
-                v-for="item in addItems"
-                :key="item.id"
-                :item="item"
-                preserve-focus
-                @select="selectAddItem(item)"
-              />
+        <Teleport :to="uiDocument.body">
+          <Transition name="ui-menu-pop">
+            <div v-if="addMenuOpen && !isMobile" ref="addMenuRef" class="add-menu" :class="{ 'with-skills': workbenchSkillPicker }" @click.stop @keydown="onAddMenuKeydown">
+              <div ref="addScrollRef" class="am-scroll" role="menu" @scroll="onAddMenuScroll">
+                <template v-for="item in addItems" :key="item.id">
+                  <WorkbenchSkillMenu
+                    v-if="'skills' in item"
+                    :skills="otherSkills"
+                    :loading="!skillsLoaded"
+                    :refresh-failed="skillRefreshFailed"
+                  />
+                  <ComposerAddMenuItem
+                    v-else
+                    :item="item"
+                    preserve-focus
+                    @select="selectAddItem(item)"
+                  />
+                </template>
+              </div>
+              <div v-if="addThumb" class="scroll-thumb" :style="{ top: `${addThumb.top}px`, height: `${addThumb.height}px` }" />
             </div>
-            <div v-if="addThumb" class="scroll-thumb" :style="{ top: `${addThumb.top}px`, height: `${addThumb.height}px` }" />
-          </div>
-        </Transition>
+          </Transition>
+        </Teleport>
 
         <div class="input-row">
           <div
@@ -3711,7 +3873,6 @@ watch(() => client.activeSessionId.value, () => { closeDropdown(); closePermDrop
         </div>
 
         <div class="toolbar-left">
-          <button v-if="workbenchSkillPicker" type="button" class="workbench-skill-trigger" :aria-expanded="workbenchSkillOpen" @click.stop="workbenchSkillOpen = !workbenchSkillOpen">选技能</button>
           <IconButton
             v-if="isSideChat && hasUpload"
             class="composer-attach"
@@ -4026,6 +4187,21 @@ watch(() => client.activeSessionId.value, () => { closeDropdown(); closePermDrop
   <div v-if="$slots.footer" class="composer-footer">
     <slot name="footer" />
   </div>
+  <slot name="before-quick-skills" />
+  <div v-if="quickSkills.length" class="workbench-quick-skills" role="group" aria-label="岗位快捷技能" :inert="composerStatusNote !== undefined || undefined">
+    <button
+      v-for="skill in quickSkills"
+      :key="skill.id"
+      type="button"
+      :aria-pressed="isWorkbenchSkillSelected(skill)"
+      :title="skill.description"
+      @mousedown.prevent
+      @click="chooseWorkbenchSkill(skill)"
+    >
+      <Icon :name="isWorkbenchSkillSelected(skill) ? 'check' : quickIcons[skill.id] ?? 'skill'" size="sm" />
+      <span>{{ skill.name }}</span>
+    </button>
+  </div>
   <!-- Full-window drop target affordance: shown while files are dragged anywhere
        over the app (document-level listeners in useAttachmentUpload). Pure CSS
        show/hide — a Vue <Transition> can strand an invisible node when the drag
@@ -4131,12 +4307,19 @@ watch(() => client.activeSessionId.value, () => { closeDropdown(); closePermDrop
       @update:model-value="onAddSheetClose"
     >
       <div ref="addSheetRef" class="msheet-add" role="menu" @keydown="onAddMenuKeydown">
-        <ComposerAddMenuItem
-          v-for="item in addItems"
-          :key="item.id"
-          :item="item"
-          @select="selectAddItem(item)"
-        />
+        <template v-for="item in addItems" :key="item.id">
+          <WorkbenchSkillMenu
+            v-if="'skills' in item"
+            :skills="otherSkills"
+            :loading="!skillsLoaded"
+            :refresh-failed="skillRefreshFailed"
+          />
+          <ComposerAddMenuItem
+            v-else
+            :item="item"
+            @select="selectAddItem(item)"
+          />
+        </template>
       </div>
     </BottomSheet>
   </Teleport>
@@ -4365,6 +4548,37 @@ watch(() => client.activeSessionId.value, () => { closeDropdown(); closePermDrop
   text-indent: 0;
 }
 
+.ph :deep(.mention-pill.selected-skill) {
+  max-width: 100%;
+  align-items: center;
+  vertical-align: middle;
+  padding: 2px 4px 2px 8px;
+  gap: 4px;
+  border-radius: 6px;
+  color: var(--color-text);
+  background: color-mix(in srgb, currentColor 7%, transparent);
+  cursor: default;
+  text-decoration: none;
+}
+.ph :deep(.selected-skill-remove) {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  border-radius: 4px;
+  color: var(--color-text-muted);
+  cursor: pointer;
+}
+.ph :deep(.selected-skill-remove:is(:hover, :focus-visible)) {
+  background: color-mix(in srgb, currentColor 12%, transparent);
+  color: var(--color-text);
+}
+
 .ph :deep(img.ProseMirror-separator) {
   display: inline !important;
   border: none !important;
@@ -4520,11 +4734,9 @@ watch(() => client.activeSessionId.value, () => { closeDropdown(); closePermDrop
 }
 
 .add-menu {
-  position: absolute;
-  bottom: calc(100% + var(--space-2));
-  left: 0;
-  right: 0;
-  z-index: var(--z-dropdown);
+  position: fixed;
+  box-sizing: border-box;
+  z-index: var(--z-popover, 500);
   background: var(--color-menu-bg-frost);
   -webkit-backdrop-filter: var(--p-menu-backdrop);
   backdrop-filter: var(--p-menu-backdrop);
@@ -4752,18 +4964,36 @@ watch(() => client.activeSessionId.value, () => { closeDropdown(); closePermDrop
   gap: var(--space-1);
   min-width: 0;
 }
- .workbench-skill-trigger { border: 1px solid var(--color-border, #ccc); border-radius: 6px; padding: 4px 8px; background: transparent; color: inherit; white-space: nowrap; cursor: pointer; }
-.workbench-skill-menu { position: absolute; bottom: 100%; left: 0; z-index: 20; width: min(360px, 90%); padding: 12px; border: 1px solid var(--color-border, #ccc); border-radius: 10px; background: var(--color-background, #fff); color: var(--color-text, #222); box-shadow: 0 8px 24px #0003; }
-.workbench-skill-heading { display: flex; justify-content: space-between; align-items: center; }
-.workbench-skill-heading button { border: 0; background: transparent; color: inherit; font-size: 20px; cursor: pointer; }
-.workbench-skill-menu input { box-sizing: border-box; width: 100%; margin: 8px 0; padding: 7px; background: transparent; color: inherit; border: 1px solid var(--color-border, #ccc); border-radius: 6px; }
-.workbench-skill-list { max-height: 240px; overflow-y: auto; }
-.workbench-skill-row { display: flex; align-items: center; }
-.workbench-skill-list .workbench-skill-remove { width: auto; flex: none; }
-.workbench-skill-list button { display: flex; flex-direction: column; text-align: left; width: 100%; padding: 8px; border: 0; background: transparent; color: inherit; cursor: pointer; }
-.workbench-skill-list button:hover { background: #8882; }
-.workbench-skill-list span { font-size: 12px; opacity: .75; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-.toolbar-left { flex: none; overflow: hidden; }
+.add-menu.with-skills .am-scroll { max-height: 440px; scrollbar-width: thin; }
+.add-menu.with-skills .am-scroll > * { flex-shrink: 0; }
+.workbench-quick-skills {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+  padding-top: 12px;
+}
+.workbench-quick-skills button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  max-width: 100%;
+  padding: 6px 12px;
+  border: 1px solid var(--color-line);
+  border-radius: 999px;
+  background: var(--color-bg);
+  color: var(--color-text-secondary, var(--color-text));
+  font-size: 13px;
+  line-height: 18px;
+  cursor: pointer;
+}
+.workbench-quick-skills button:hover { background: var(--color-hover); }
+.workbench-quick-skills button[aria-pressed="true"] {
+  color: var(--color-accent);
+  background: var(--color-accent-soft);
+  border-color: color-mix(in srgb, currentColor 35%, transparent);
+}
 .toolbar-right {
   flex: 1 1 auto;
   justify-content: flex-end;

@@ -171,6 +171,7 @@ export interface AppSession {
   messageCount: number;
   workspaceId?: string;
   workbenchCreationId?: string;
+  metadata?: Record<string, unknown>;
   parentSessionId?: string;
   pullRequest?: { number: number; state: 'open' | 'closed' | 'merged'; url: string } | null;
   hostId?: string;
@@ -825,6 +826,7 @@ export interface AppSessionProfileUpdate {
 }
 
 export interface UpdateSessionInput {
+  metadata?: Record<string, unknown>;
   title?: string;
   cwd?: string;
   model?: string;

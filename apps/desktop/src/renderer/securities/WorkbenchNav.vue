@@ -2,7 +2,7 @@
 import { computed, ref, watch } from 'vue';
 import type { SessionDisplayStatus } from '@moonshot-ai/app-core/lib';
 import { Icon } from '@moonshot-ai/app-ui';
-import { newSession, openSession, securities, type Desk, type Session } from './state';
+import { newSession, openSession, workbenchSessionTitle, securities, type Desk, type Session } from './state';
 import WorkbenchSessionRow from './WorkbenchSessionRow.vue';
 
 const props = withDefaults(defineProps<{ realStatuses?: Record<string, SessionDisplayStatus>; realTitles?: Record<string, string> }>(), { realStatuses: () => ({}), realTitles: () => ({}) });
@@ -37,7 +37,7 @@ function sessions(desk: Desk, customer: string): Session[] {
     .filter((session) => session.customer === customer && session.archived === showArchived.value)
     .toSorted(
       (a, b) =>
-        Number(Boolean(b.isGeneralHome)) - Number(Boolean(a.isGeneralHome)) || b.updated - a.updated
+        Number(Boolean(b.isGeneralHome)) - Number(Boolean(a.isGeneralHome))
     );
 }
 function customers(desk: Desk): string[] {
@@ -50,7 +50,7 @@ function customers(desk: Desk): string[] {
   ];
 }
 function sessionTitle(session: Session): string {
-  return session.name === '新对话' && session.kimiSessionId ? props.realTitles[session.kimiSessionId] || session.name : session.name;
+  return workbenchSessionTitle(session, session.kimiSessionId ? props.realTitles[session.kimiSessionId] : undefined);
 }
 function sessionStatusLabel(session: Session): string {
   if (session.kimiSessionId) {

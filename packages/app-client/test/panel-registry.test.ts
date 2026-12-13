@@ -36,6 +36,7 @@ describe('panel registry', () => {
         'inspector',
         'term',
         'turn-diff',
+        'workbench',
       ].sort(),
     );
     for (const [type, def] of Object.entries(panelRegistry)) {
@@ -47,6 +48,7 @@ describe('panel registry', () => {
 
   it('declares the expected policy and restorability per type', () => {
     const expected: Record<PanelTabType, { policy: string; restorable: boolean }> = {
+      workbench: { policy: 'singleton', restorable: false },
       diff: { policy: 'singleton', restorable: true },
       file: { policy: 'keyed', restorable: true },
       files: { policy: 'singleton', restorable: true },
@@ -92,6 +94,7 @@ describe('panel registry', () => {
 
   it('titles singleton / generic tabs from their i18n keys', () => {
     expect(panelRegistry.diff.title(undefined, t)).toBe('panel.tabs.diff');
+    expect(panelRegistry.workbench.title(undefined, t)).toBe('panel.tabs.workbench');
     expect(panelRegistry.dashboard.title(undefined, t)).toBe('panel.tabs.dashboard');
     expect(panelRegistry.agent.title(undefined, t)).toBe('panel.tabs.agent');
     expect(panelRegistry['turn-diff'].title({ turnId: 't1', change: editChange }, t)).toBe(
@@ -122,8 +125,8 @@ describe('panel registry', () => {
     expect(panelRegistry.term.title(undefined, t)).toBe('panel.tabs.term');
   });
 
-  it('orders launcher entries as diff, browser, term, files, dashboard, btw, inspector with registry metadata', () => {
-    expect([...panelLauncherOrder]).toEqual(['diff', 'browser', 'term', 'files', 'dashboard', 'btw', 'inspector']);
+  it('lists workbench before the original launcher entries without changing their relative order', () => {
+    expect([...panelLauncherOrder]).toEqual(['workbench', 'diff', 'browser', 'term', 'files', 'dashboard', 'btw', 'inspector']);
     for (const type of panelLauncherOrder) {
       expect(panelRegistry[type].icon, `${type} icon`).toBeTruthy();
       expect(panelRegistry[type].i18nKey, `${type} i18nKey`).toBeTruthy();

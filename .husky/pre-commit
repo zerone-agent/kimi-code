@@ -1,3 +1,23 @@
 set -e
 
+node_satisfies_requirement() {
+  command -v node >/dev/null 2>&1 && node -e "const [major, minor, patch] = process.versions.node.split('.').map(Number); process.exit(major > 24 || (major === 24 && (minor > 16 || (minor === 16 && patch >= 0))) ? 0 : 1)"
+}
+
+if ! node_satisfies_requirement; then
+  required_node=$(cat .nvmrc)
+  for node_bin in "${FNM_DIR:-$HOME/.local/share/fnm}/node-versions/v$required_node/installation/bin" "$HOME/.nvm/versions/node/v$required_node/bin"; do
+    if [ -x "$node_bin/node" ]; then
+      PATH="$node_bin:$PATH"
+      export PATH
+      break
+    fi
+  done
+  if ! node_satisfies_requirement; then
+    printf 'Commit requires Node.js >=24.16.0. Install Node %s with fnm or nvm, or put a supported Node on PATH.\n' "$required_node" >&2
+    exit 1
+  fi
+  printf 'Commit hook selected Node.js %s.\n' "$(node -v)"
+fi
+
 pnpm lint-staged

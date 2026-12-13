@@ -253,11 +253,18 @@ const visibleSkills = computed(() =>
         .includes(query.value.trim().toLocaleLowerCase()),
   ),
 );
+const installedMatches = computed(() => visibleSkills.value.filter(skillReady));
+const catalogGroups = computed(() => scope.value === 'mine'
+  ? [
+      { title: '', items: installedMatches.value },
+      { title: '其他目录技能 · 未启用', items: visibleSkills.value.filter(skill => !skillReady(skill)) },
+    ]
+  : [{ title: '', items: visibleSkills.value }]);
 const featured = computed(() => {
   if (scope.value !== 'mine') return visibleSkills.value.filter(skill => skill.featured);
-  return visibleSkills.value
+  return (installedMatches.value.length ? installedMatches.value : visibleSkills.value)
     .filter(skill => skill.source !== 'mine')
-    .toSorted((a, b) => Number(skillReady(b)) - Number(skillReady(a)) || Number(!!b.featured) - Number(!!a.featured))
+    .toSorted((a, b) => Number(!!b.featured) - Number(!!a.featured))
     .slice(0, 3);
 });
 function matchesPluginFilters(plugin: { title: string; description: string | undefined; category: string }): boolean {
@@ -873,7 +880,7 @@ function saveUpload(): void {
                 id: 'catalog',
                 title: scopeLabel,
                 description: scopeDescription,
-                items: visibleSkills,
+                items: scope === 'mine' ? installedMatches : visibleSkills,
               },
             ]"
             v-show="section.id !== 'featured' || section.items.length"
@@ -889,60 +896,64 @@ function saveUpload(): void {
               </div>
               <span class="skill-result-count" role="status"
                 >{{ section.items.length }}
-                {{ section.id === 'featured' ? '项推荐' : '个技能' }}</span
+                {{ section.id === 'featured' ? '项推荐' : scope === 'mine' ? '个已启用技能' : '个技能' }}</span
               >
             </div>
-            <div class="skill-grid">
-              <article
-                v-for="skill in section.items"
-                :key="skill.id"
-                class="skill-card"
-                :class="{ 'skill-card-featured': section.id === 'featured' }"
-              >
-                <button
-                  class="skill-card-main"
-                  type="button"
-                  :aria-label="`查看${skill.title}详情`"
-                  @click="selectedSkill = skill"
+            <p v-if="section.id === 'catalog' && scope === 'mine' && !installedMatches.length" class="notice">当前没有匹配的已启用技能。</p>
+            <template v-for="group in section.id === 'featured' ? [{ title: '', items: section.items }] : catalogGroups" :key="group.title">
+              <h3 v-if="group.title && group.items.length" class="skill-more-heading">{{ group.title }}（{{ group.items.length }}）</h3>
+              <div v-if="group.items.length" class="skill-grid">
+                <article
+                  v-for="skill in group.items"
+                  :key="skill.id"
+                  class="skill-card"
+                  :class="{ 'skill-card-featured': section.id === 'featured' }"
                 >
-                  <div class="skill-card-title">
-                    <span class="skill-symbol">{{ skill.symbol }}</span>
-                    <h3>{{ skill.title }}</h3>
-                    <span v-if="section.id === 'featured'" class="skill-badge"
-                      >精选</span
-                    >
-                  </div>
-                  <p>{{ skill.description }}</p>
-                  <div class="skill-meta">
-                    <span>{{ skill.publisher }}</span
-                    ><span class="skill-meta-date">{{ skillTime(skill) }}</span>
-                  </div>
-                </button>
-                <div class="skill-card-footer">
-                  <span class="skill-category-label">{{ skill.category }}</span
-                  ><template v-if="skillReady(skill)"
-                    ><span class="skill-installed status-success">已安装</span
-                    ><button
-                      class="skill-use"
-                      type="button"
-                      @click="useSkill(skill)"
-                    >
-                      使用技能 ↗
-                    </button></template
-                  ><button
-                    v-else
-                    class="skill-install"
-                    :disabled="installingSkill?.id === skill.id"
+                  <button
+                    class="skill-card-main"
                     type="button"
-                    @click="selectSkillAction(skill)"
+                    :aria-label="`查看${skill.title}详情`"
+                    @click="selectedSkill = skill"
                   >
-                    <template v-if="installingSkill?.id === skill.id">正在安装…</template>
-                    <template v-else><Icon name="plus" size="sm" aria-hidden="true" /> 安装</template>
+                    <div class="skill-card-title">
+                      <span class="skill-symbol">{{ skill.symbol }}</span>
+                      <h3>{{ skill.title }}</h3>
+                      <span v-if="section.id === 'featured'" class="skill-badge"
+                        >精选</span
+                      >
+                    </div>
+                    <p>{{ skill.description }}</p>
+                    <div class="skill-meta">
+                      <span>{{ skill.publisher }}</span
+                      ><span class="skill-meta-date">{{ skillTime(skill) }}</span>
+                    </div>
                   </button>
-                </div>
-                <p v-if="installFailures.has(skill.id)" class="error" role="alert">{{ installFailures.get(skill.id) }}</p>
-              </article>
-            </div>
+                  <div class="skill-card-footer">
+                    <span class="skill-category-label">{{ skill.category }}</span
+                    ><template v-if="skillReady(skill)"
+                      ><span class="skill-installed status-success">{{ skill.nativeSkill || skill.zeroneName ? '已安装 · 插件技能' : '已安装 · 工作方法' }}</span
+                      ><button
+                        class="skill-use"
+                        type="button"
+                        @click="useSkill(skill)"
+                      >
+                        使用技能 ↗
+                      </button></template
+                    ><button
+                      v-else
+                      class="skill-install"
+                      :disabled="installingSkill?.id === skill.id"
+                      type="button"
+                      @click="selectSkillAction(skill)"
+                    >
+                      <template v-if="installingSkill?.id === skill.id">正在安装…</template>
+                      <template v-else><Icon name="plus" size="sm" aria-hidden="true" /> 安装</template>
+                    </button>
+                  </div>
+                  <p v-if="installFailures.has(skill.id)" class="error" role="alert">{{ installFailures.get(skill.id) }}</p>
+                </article>
+              </div>
+            </template>
           </section>
           <div v-if="!visibleSkills.length" class="skill-empty">
             <h3>

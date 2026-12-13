@@ -28,6 +28,12 @@ describe('真实会话发送前检查报告', () => {
   it('附加普通文字无法判断是否正文时要求确认', () => {
     expect(evaluate({ text: `${prompt}\n补充说明` })).toBe('confirm');
   });
+  it('报告检查的预设技能不能作为报告正文', () => {
+    const nodes = [{ type: 'pasted_text', attrs: { text: '技能 · 研究报告检查\n核对报告中的数字。' } }, { type: 'text', text: prompt }];
+    expect(evaluate({ text: prompt, snapshot: snapshot(nodes) })).toBe('missing');
+    expect(evaluate({ text: prompt, snapshot: snapshot(nodes), hasFile: true })).toBe('confirm-file');
+    expect(evaluate({ text: prompt, snapshot: snapshot([...nodes, { type: 'pasted_text', attrs: { text: '实际报告正文' } }]) })).toBe('ready');
+  });
   it('普通对话不触发报告校验', () => {
     expect(evaluate({ text: '请总结这份公告。' })).toBe('not-review');
   });

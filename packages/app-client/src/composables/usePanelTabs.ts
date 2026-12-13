@@ -223,7 +223,7 @@ export function usePanelTabs({ client, fileRoot, sideWidth, t, locale, onTabRemo
 
   function createTab(type: PanelTabType, payload?: unknown): PanelTab {
     const tab = makeTab(type, payload);
-    panelTabs.value = [...panelTabs.value, tab];
+    panelTabs.value = type === 'workbench' ? [tab, ...panelTabs.value] : [...panelTabs.value, tab];
     return tab;
   }
 

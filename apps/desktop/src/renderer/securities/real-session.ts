@@ -27,6 +27,7 @@ export function materialVersionLabel(material: Material): string {
 }
 
 export function materialProvenanceLabel(material: Pick<Material, 'provenance'>): string {
+  if (material.provenance === 'market') return '市场行情';
   if (material.provenance === 'demo') return '演示资料';
   if (material.provenance === 'user') return '用户提供';
   if (material.provenance === 'model') return '模型生成';
@@ -69,6 +70,9 @@ export function materialsInComposer(
 
 export interface RealReplyCandidate {
   turnId: string;
+  briefSources?: Material[];
+  sentSources?: Material[];
+  completedAt?: number;
   sessionId: string;
   text: string;
 }
@@ -85,13 +89,26 @@ export function realReplyCandidate(
   return text.trim() ? { turnId: turn.id, sessionId, text } : null;
 }
 
+export function replyDrafts(session: Session, turnId: string): Draft[] {
+  return session.drafts.filter(draft => draft.sourceKind === 'model' && !draft.fromShared &&
+    draft.originSessionId === session.id && draft.originMessageId === turnId);
+}
+
+export function citedSources(reply: RealReplyCandidate): Material[] {
+  return (reply.sentSources ?? reply.briefSources ?? []).filter(item => {
+    const code = item.id.split('-')[1];
+    return code && (reply.text.includes('[' + code + ']') || reply.text.includes('【' + code + '】'));
+  });
+}
+
 export function createRealReplyDraft(session: Session, reply: RealReplyCandidate): Draft | null {
   if (session.kimiSessionId !== reply.sessionId || !reply.text.trim()) return null;
-  const existing = session.drafts.find((draft) => draft.sourceKind === 'model' && draft.originMessageId === reply.turnId);
+  const existing = replyDrafts(session, reply.turnId)[0];
   if (existing) return existing;
   session.drafts.push({
-    id: randomUUID(), name: '模型回复草稿', content: reply.text, created: Date.now(),
-    sourceKind: 'model', originSessionId: session.id, originMessageId: reply.turnId, sources: [],
+    id: randomUUID(), name: reply.briefSources ? '晨会简报 · ' + reply.briefSources.map(item => item.security).join('、') : '模型回复草稿', content: reply.text, created: reply.completedAt ?? Date.now(),
+    sourceKind: 'model', originSessionId: session.id, originMessageId: reply.turnId,
+    sources: citedSources(reply).map(item => ({ ...item })),
   });
   return session.drafts.at(-1) ?? null;
 }
@@ -106,7 +123,7 @@ export function reportReviewReadiness(input: {
   const nodes = input.snapshot?.doc.content?.flatMap((paragraph) => paragraph.content ?? []) ?? [];
   const text = nodes.filter((node) => node.type === 'text').map((node) => node.text ?? '').join(' ') || input.text;
   if (!reviewPattern.test(text)) return 'not-review';
-  if (nodes.some((node) => node.type === 'pasted_text' && typeof node.attrs?.text === 'string' && node.attrs.text.trim())) return 'ready';
+  if (nodes.some((node) => node.type === 'pasted_text' && typeof node.attrs?.text === 'string' && node.attrs.text.trim() && !/^技能 · [^\n]+\n/.test(node.attrs.text))) return 'ready';
   if (nodes.some((node) => node.type === 'quote' && typeof node.attrs?.source === 'string' && input.reportSources?.includes(node.attrs.source))) return 'ready';
   if (input.hasFile) return 'confirm-file';
   const rest = text.replace(/(?:请)?(?:检查|核查|核对).{0,12}(?:报告|研报)(?:中的数字、日期和出处)?[。.!！]?|(?:报告|研报).{0,12}(?:检查|核查|核对)[。.!！]?/g, '').trim();

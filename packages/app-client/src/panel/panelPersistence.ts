@@ -125,6 +125,7 @@ function payloadOf(type: PanelTabType, value: unknown): Record<string, unknown> 
   if (!object(value)) return null;
   const string = (key: string): boolean => typeof value[key] === 'string';
   switch (type) {
+    case 'workbench': return null;
     case 'diff': return {};
     case 'files': return {};
     case 'dashboard': {

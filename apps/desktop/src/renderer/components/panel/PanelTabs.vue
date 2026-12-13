@@ -42,6 +42,7 @@ const props = defineProps<{
   onOpenMedia: (payload: OpenMediaRequest) => void;
   onOpenBtw: () => Promise<unknown> | void;
   onOpenTerm: () => Promise<unknown> | void;
+  canOpenWorkbench?: boolean;
   canOpenTerm: boolean;
   canOpenBrowser: boolean;
   browserOccluded: boolean;
@@ -138,6 +139,7 @@ const activeBinding = computed(() => {
   const tab = props.panel.activeTab.value;
   if (
     !tab ||
+    tab.type === 'workbench' ||
     tab.type === 'file' ||
     tab.type === 'term' ||
     tab.type === 'browser'
@@ -306,6 +308,10 @@ watch(
 );
 
 async function onAddTab(type: PanelLauncherType): Promise<void> {
+  if (type === 'workbench') {
+    if (props.canOpenWorkbench) props.panel.openTab('workbench');
+    return;
+  }
   if (type === 'dashboard' && !client.activeWorkspaceId.value) return;
   const launcherHadFocus =
     document.activeElement instanceof HTMLElement &&
@@ -453,7 +459,7 @@ watch(
   <aside
     ref="rootEl"
     class="global-preview"
-    :class="{ open: panel.panelVisible.value, mobile: isMobile, expanded: panel.panelExpanded.value, moving: layoutMoving && !panel.panelDragging.value }"
+    :class="{ 'with-workbench': canOpenWorkbench, open: panel.panelVisible.value, mobile: isMobile, expanded: panel.panelExpanded.value, moving: layoutMoving && !panel.panelDragging.value }"
     role="complementary"
     :aria-label="t('layout.detailPanelAria')"
     :aria-hidden="!panel.panelVisible.value"
@@ -481,6 +487,7 @@ watch(
         :visible="panel.panelVisible.value"
         :can-expand="!isMobile && props.panel.panelCanExpand.value"
         :can-open-diff="Boolean(client.activeSessionId.value)"
+        :can-open-workbench="canOpenWorkbench"
         :can-open-files="Boolean(client.activeWorkspaceId.value)"
         :can-open-dashboard="Boolean(client.activeWorkspaceId.value)"
         :can-open-term="canOpenTerm"
@@ -501,6 +508,7 @@ watch(
         @hide="panel.hidePanel()"
       />
       <div class="pt-body">
+        <div v-show="canOpenWorkbench && panel.panelVisible.value && panel.activeTab.value?.type === 'workbench'" id="workbench-panel-target" />
         <FilePreviewTab
           v-for="tab in fileTabs"
           v-show="contentVisible && tab.id === panel.activeTabId.value"
@@ -564,6 +572,7 @@ watch(
         <PanelLauncher
           v-if="!activeBinding && panel.panelTabs.value.length === 0"
           :can-open-diff="Boolean(client.activeSessionId.value)"
+          :can-open-workbench="canOpenWorkbench"
           :can-open-files="Boolean(client.activeWorkspaceId.value)"
           :can-open-dashboard="Boolean(client.activeWorkspaceId.value)"
           :can-open-term="canOpenTerm"
@@ -677,5 +686,18 @@ watch(
 .pt-body > * {
   height: 100%;
   box-sizing: border-box;
+}
+@media (max-width: 980px) {
+  .global-preview.with-workbench.open:not(.mobile):not(.expanded) {
+    position: fixed;
+    inset: 0 0 0 auto;
+    width: min(410px, 100vw);
+    z-index: var(--z-sticky);
+    box-shadow: var(--shadow-menu);
+  }
+  .global-preview.with-workbench.open:not(.mobile):not(.expanded) .pt-shell {
+    width: 100%;
+  }
+  .with-workbench .panel-resize { display: none; }
 }
 </style>

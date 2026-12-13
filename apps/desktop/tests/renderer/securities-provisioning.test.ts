@@ -30,7 +30,7 @@ describe('工作台创建与恢复', () => {
     expect(result).toMatchObject({ stage: 'ready', root, workspaceId: workspace.id, sessionId: session.id });
     expect(api.mkdirFs.mock.calls.map(([path]) => path)).toEqual(['/home/example/Kimi证券工作台', root]);
     expect(api.addWorkspace).toHaveBeenCalledWith({ root, name: input.name, idempotencyKey: input.id });
-    expect(api.createSession).toHaveBeenCalledWith({ workspaceId: workspace.id, cwd: root, metadata: { workbench_creation_id: input.id } });
+    expect(api.createSession).toHaveBeenCalledWith({ workspaceId: workspace.id, cwd: root, metadata: { workbench_creation_id: input.id, securities_workbench: { version: 1, role: input.role } } });
     expect(readPendingProvision(localStorage)).toMatchObject({ stage: 'ready', sessionId: session.id });
   });
 

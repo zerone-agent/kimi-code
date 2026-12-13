@@ -27,7 +27,16 @@ async function click(label: string): Promise<void> {
   await nextTick();
 }
 
+async function editArtifact(): Promise<HTMLTextAreaElement> {
+  const field = host.querySelector<HTMLTextAreaElement>('[aria-label="编辑产物"]')!;
+  if (field.style.display === 'none') await click('编辑');
+  expect(field.style.display).not.toBe('none');
+  return field;
+}
+
 beforeEach(() => {
+  vi.stubGlobal('ResizeObserver', class { observe(): void {} unobserve(): void {} disconnect(): void {} });
+  vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
   securities.active = true;
   securities.selecting = true;
   securities.deskId = '';
@@ -50,6 +59,94 @@ afterEach(() => {
 });
 
 describe('证券工作台前端演示', () => {
+  it('证据按当前会话分页，删除末页唯一一条后回到有效页', async () => {
+    const desk = createDesk('research', '证据分页');
+    const first = activeSession()!;
+    first.tab = 'evidence';
+    first.materials = Array.from({ length: 11 }, (_, i) => ({
+      id: String(i), name: '资料' + i, version: 'v1', content: '证据内容' + i, kind: '文件',
+    }));
+    await nextTick();
+    expect(host.querySelectorAll('.evidence-card')).toHaveLength(5);
+    expect(host.querySelector<HTMLButtonElement>('.list-pager button')!.disabled).toBe(true);
+    await click('下一页');
+    await click('下一页');
+    expect(host.querySelectorAll('.evidence-card')).toHaveLength(1);
+    expect(host.querySelector<HTMLButtonElement>('.list-pager button:last-child')!.disabled).toBe(true);
+    const second = newSession(desk);
+    second.tab = 'evidence';
+    await nextTick();
+    expect(host.querySelector('.list-pager')).toBeNull();
+    openSession(desk, first);
+    await nextTick();
+    expect(host.querySelector('.list-pager')?.textContent).toContain('3 / 3');
+    host.querySelector<HTMLButtonElement>('.evidence-remove')!.click();
+    await nextTick();
+    expect(host.querySelector('.list-pager')?.textContent).toContain('2 / 2');
+    expect(host.querySelectorAll('.evidence-card')).toHaveLength(5);
+    await click('上一页');
+    expect(host.querySelector('.list-pager')?.textContent).toContain('1 / 2');
+  });
+
+  it('产物在过滤和版本分组后分页，搜索回到首页，编辑返回仍在原页', async () => {
+    const desk = createDesk('research', '产物分页');
+    const current = activeSession()!;
+    current.tab = 'artifacts';
+    current.drafts = Array.from({ length: 6 }, (_, i) => ({
+      id: String(i), name: '草稿' + i, created: i, content: '正文' + i,
+    }));
+    for (const revision of [1, 2]) {
+      securities.desks[0]!.shared.push({ id: 's' + revision, artifactId: 'shared', revision, kind: '稿件', name: '共享稿', version: 'v' + revision, content: '历史' });
+    }
+    expect(desk.id).toBe(securities.deskId);
+    await nextTick();
+    expect(host.querySelector('button[aria-label="产物"] .tab-count')?.textContent).toBe('7');
+    expect(host.querySelector('.list-pager')?.textContent).toContain('共 7 项');
+    expect(host.querySelectorAll('.artifact-panel .list-card')).toHaveLength(5);
+    await click('下一页');
+    expect(host.querySelector('.past-versions')).not.toBeNull();
+    await click('草稿5');
+    expect(host.querySelector('.list-pager')).toBeNull();
+    expect(current.draft).toBe('正文5');
+    await click('返回列表');
+    expect(host.querySelector('.list-pager')?.textContent).toContain('2 / 2');
+    const input = host.querySelector<HTMLInputElement>('.artifact-panel .search')!;
+    input.value = '草稿';
+    input.dispatchEvent(new Event('input'));
+    await nextTick();
+    expect(host.querySelector('.list-pager')?.textContent).toContain('1 / 2');
+    input.value = '共享稿';
+    input.dispatchEvent(new Event('input'));
+    await nextTick();
+    expect(host.querySelector('.list-pager')).toBeNull();
+    expect(host.querySelector('.past-versions')).not.toBeNull();
+    expect(current.draft).toBe('正文5');
+  });
+
+  it('工作台文字开关跟随整个原生右栏，切换开关不强制激活工作台标签', async () => {
+    app.unmount();
+    createDesk('research', '研究工作台');
+    const target = document.createElement('div');
+    target.id = 'workbench-panel-target';
+    document.body.append(target);
+    const onTogglePanel = vi.fn();
+    const onShowPanel = vi.fn();
+    app = createApp({
+      render: () => h(Workbench, {
+        nativePanel: true, panelReady: true, panelVisible: true, onTogglePanel, onShowPanel,
+      }, { conversation: () => h('div', '真实会话') }),
+    });
+    try {
+      app.mount(host);
+      await nextTick();
+      expect(host.querySelector('.workbench-panel-toggle')?.getAttribute('aria-expanded')).toBe('true');
+      await click('收起工作台');
+      expect(onTogglePanel).toHaveBeenCalledOnce();
+      expect(onShowPanel).not.toHaveBeenCalled();
+    } finally {
+      target.remove();
+    }
+  });
   it('真实会话顶部可重命名当前会话并将当前工作台设为默认', async () => {
     app.unmount();
     const renamed = vi.fn();
@@ -366,7 +463,7 @@ describe('证券工作台前端演示', () => {
     current.activeDraftId = 'draft-1';
     current.drafts = [{ id: 'draft-1', name: '测试稿', content: '原始正文', created: 1 }];
     await nextTick();
-    const editor = host.querySelector<HTMLTextAreaElement>('[aria-label="编辑产物"]')!;
+    const editor = await editArtifact();
     editor.value = '';
     editor.dispatchEvent(new Event('input'));
     await nextTick();
@@ -734,6 +831,30 @@ describe('证券工作台前端演示', () => {
     expect(host.querySelector('.point')?.textContent).toContain(label?.replace('查看 ', '').replace(' 行情', ''));
   });
 
+  it('行业情报逐家打开对应行情，保留公告位置且不自动选材', async () => {
+    createDesk('research', '分析师台');
+    await nextTick();
+    const codes = ['002594.SZ', '300750.SZ', '300014.SZ', '002074.SZ', '300207.SZ', '002460.SZ', '002466.SZ', '603799.SH', '002812.SZ', '300568.SZ'];
+    for (const [index, code] of codes.entries()) {
+      const item = host.querySelectorAll<HTMLButtonElement>('.industry-card')[index]!;
+      const panel = host.querySelector<HTMLElement>('.panel-body')!;
+      panel.scrollTop = 180;
+      item.click();
+      await nextTick();
+      const title = host.querySelector('.source-modal h2')!.textContent;
+      await click('查看该证券行情');
+      expect(host.querySelector('.stock-head small')?.textContent).toContain(code);
+      expect(host.querySelector('.stock-tabs .chosen')?.textContent).toBe(host.querySelector('.stock-head h2')?.textContent);
+      expect(panel.scrollTop).toBe(0);
+      await click('返回公告');
+      expect(host.querySelector('.source-modal h2')?.textContent).toBe(title);
+      host.querySelector<HTMLButtonElement>('.source-modal [aria-label="返回"]')!.click();
+      await nextTick();
+      expect(panel.scrollTop).toBe(180);
+      expect(activeSession()?.materials).toHaveLength(0);
+    }
+  });
+
   it('关注列表有摘要但缺少日K样例时说明两者范围', async () => {
     createDesk('research', '分析师台');
     await nextTick();
@@ -835,7 +956,7 @@ describe('证券工作台前端演示', () => {
     current.tab = 'artifacts';
     current.input = '请按要求处理';
     await nextTick();
-    const editor = host.querySelector<HTMLTextAreaElement>('[aria-label="编辑产物"]')!;
+    const editor = await editArtifact();
     editor.setSelectionRange(4, 9);
     editor.dispatchEvent(new Event('select'));
     await nextTick();
@@ -849,6 +970,7 @@ describe('证券工作台前端演示', () => {
     expect(document.activeElement).toBe(input);
     expect(input.selectionStart).toBe(input.value.length);
     await click('打开工作台');
+    await click('返回列表');
     await click('晨会乙稿');
     expect(current.activeDraftId).toBe('b');
     const quote = host.querySelector<HTMLButtonElement>('.chip button')!;
@@ -872,7 +994,7 @@ describe('证券工作台前端演示', () => {
     current.draft = current.drafts[0]!.content;
     current.tab = 'artifacts';
     await nextTick();
-    const editor = host.querySelector<HTMLTextAreaElement>('[aria-label="编辑产物"]')!;
+    const editor = await editArtifact();
     editor.setSelectionRange(4, 9);
     editor.dispatchEvent(new Event('select'));
     await nextTick();
@@ -883,13 +1005,16 @@ describe('证券工作台前端演示', () => {
     vi.advanceTimersByTime(4000);
     await nextTick();
     await click('打开工作台');
+    await click('返回列表');
     await click('乙稿');
     await click('采用这段');
     expect(current.activeDraftId).toBe('a');
     expect(current.draft).toContain('【演示改写】第二段原文');
     expect(current.drafts.find((item) => item.id === 'b')!.content).toBe('另一篇内容');
+    await click('返回列表');
     await click('乙稿');
     expect(host.textContent).not.toContain('撤销采用');
+    await click('返回列表');
     const sourceDraft = [...host.querySelectorAll<HTMLButtonElement>('.list-card')].find((button) =>
       button.textContent?.includes('甲稿')
     );
@@ -909,7 +1034,7 @@ describe('证券工作台前端演示', () => {
     current.draft = '第一段内容\n第二段原文';
     current.tab = 'artifacts';
     await nextTick();
-    const editor = host.querySelector<HTMLTextAreaElement>('[aria-label="编辑产物"]')!;
+    const editor = await editArtifact();
     editor.setSelectionRange(6, 11);
     editor.dispatchEvent(new Event('select'));
     await nextTick();
@@ -935,7 +1060,7 @@ describe('证券工作台前端演示', () => {
     current.draft = '相同内容\n相同内容\n末段';
     current.tab = 'artifacts';
     await nextTick();
-    let editor = host.querySelector<HTMLTextAreaElement>('[aria-label="编辑产物"]')!;
+    let editor = await editArtifact();
     editor.setSelectionRange(5, 9);
     editor.dispatchEvent(new Event('select'));
     await nextTick();
@@ -969,7 +1094,7 @@ describe('证券工作台前端演示', () => {
     current.draft = '第一段\n待改段\n第三段';
     current.tab = 'artifacts';
     await nextTick();
-    let editor = host.querySelector<HTMLTextAreaElement>('[aria-label="编辑产物"]')!;
+    let editor = await editArtifact();
     editor.setSelectionRange(4, 7);
     editor.dispatchEvent(new Event('select'));
     await nextTick();
@@ -1235,6 +1360,7 @@ describe('证券工作台前端演示', () => {
     await nextTick();
     await click('保存到工作台');
     const savedVersion = desk.shared[0]!.version;
+    await click('返回列表');
     const localCard = host.querySelector<HTMLButtonElement>('.artifact-panel .list-card')!;
     expect(localCard.textContent).toContain(`最近保存 ${savedVersion}`);
     current.draft = '后续未共享的修改';
@@ -1253,7 +1379,7 @@ describe('证券工作台前端演示', () => {
     await click('发送');
     vi.advanceTimersByTime(4000);
     await nextTick();
-    const editor = host.querySelector<HTMLTextAreaElement>('[aria-label="编辑产物"]')!;
+    const editor = await editArtifact();
     editor.value = '人工修订的原稿';
     editor.dispatchEvent(new Event('input'));
     await nextTick();
@@ -1287,7 +1413,7 @@ describe('证券工作台前端演示', () => {
     ];
     await nextTick();
     expect(host.querySelector('.draft-update')?.textContent).toContain('工作台已有新版');
-    const editor = host.querySelector<HTMLTextAreaElement>('[aria-label="编辑产物"]')!;
+    const editor = await editArtifact();
     editor.focus(); editor.setSelectionRange(3, 3);
     await click('查看新版');
     expect(host.querySelector('[role="dialog"]')?.textContent).toContain('乙会话新版');
@@ -1338,7 +1464,7 @@ describe('证券工作台前端演示', () => {
     await click('发送');
     vi.advanceTimersByTime(4000);
     await nextTick();
-    const editor = host.querySelector<HTMLTextAreaElement>('[aria-label="编辑产物"]')!;
+    const editor = await editArtifact();
     editor.value = '尚未共享的人工修改';
     editor.dispatchEvent(new Event('input'));
     editor.setSelectionRange(4, 4);
@@ -1388,18 +1514,22 @@ describe('证券工作台前端演示', () => {
     vi.advanceTimersByTime(4000);
     await nextTick();
     expect(current.drafts).toHaveLength(1);
-    const editor = host.querySelector<HTMLTextAreaElement>('[aria-label="编辑产物"]')!;
+    const editor = await editArtifact();
     editor.value = '尚未保存的演示文字';
     editor.dispatchEvent(new Event('input'));
+    await click('返回列表');
+    expect(host.querySelector('[aria-label="编辑产物"]')).toBeNull();
     const search = host.querySelector<HTMLInputElement>('[aria-label="搜索稿件"]')!;
     search.value = '不存在的稿名';
     search.dispatchEvent(new Event('input'));
     await nextTick();
-    expect(host.textContent).toContain('当前打开的稿件不符合搜索条件');
+    expect(host.textContent).toContain('没有匹配的本会话草稿');
     expect(host.textContent).toContain('没有匹配的共享稿件');
     expect(host.textContent).not.toContain('本会话还没有稿件');
     search.value = '';
     search.dispatchEvent(new Event('input'));
+    await nextTick();
+    host.querySelector<HTMLButtonElement>('.artifact-panel .list-card')!.click();
     await nextTick();
     expect(host.querySelector<HTMLTextAreaElement>('[aria-label="编辑产物"]')?.value).toBe(
       '尚未保存的演示文字'
@@ -1508,9 +1638,13 @@ describe('证券工作台前端演示', () => {
     expect(current.status).toBe('failed');
     expect(current.drafts.map((item) => item.name)).toEqual(['报告核查清单']);
     await click('报告核查清单');
+    await click('返回列表');
+    expect(host.querySelector('[aria-label="编辑产物"]')).toBeNull();
     const search = host.querySelector<HTMLInputElement>('[aria-label="搜索稿件"]')!;
     search.value = '报告核查';
     search.dispatchEvent(new Event('input'));
+    await nextTick();
+    host.querySelector<HTMLButtonElement>('.artifact-panel .list-card')!.click();
     await nextTick();
     expect(host.querySelector<HTMLTextAreaElement>('[aria-label="编辑产物"]')?.value).toContain(
       '报告核查清单'
@@ -1600,7 +1734,7 @@ describe('证券工作台前端演示', () => {
     navApp.unmount();
   });
 
-  it('投顾通用会话固定在顶部并按客户分组最近会话', async () => {
+  it('投顾通用会话固定在顶部，切换客户会话只改变选中项不重排', async () => {
     createDesk('advisor', '客户服务');
     const desk = securities.desks[0]!;
     const general = desk.sessions[0]!;
@@ -1633,6 +1767,11 @@ describe('证券工作台前端演示', () => {
     expect(wangRows).toHaveLength(2);
     expect(wangRows.every((row) => row.style.display !== 'none')).toBe(true);
     expect(liGroup.querySelector<HTMLElement>('.customer-session')!.style.display).toBe('none');
+    expect(wangRows[1]!.classList.contains('selected')).toBe(true);
+    wangRows[0]!.querySelector<HTMLButtonElement>('button.session')!.click();
+    await nextTick();
+    expect(securities.sessionId).toBe(wangNew.id);
+    expect(wangGroup.querySelector('.customer-session')).toBe(wangRows[0]);
     expect(wangRows[0]!.classList.contains('selected')).toBe(true);
     wangGroup.querySelector<HTMLButtonElement>('[aria-label="为王女士新建会话"]')!.click();
     await nextTick();

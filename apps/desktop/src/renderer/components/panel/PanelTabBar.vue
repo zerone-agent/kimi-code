@@ -22,6 +22,7 @@ const props = defineProps<{
   visible: boolean;
   canExpand: boolean;
   canOpenDiff: boolean;
+  canOpenWorkbench?: boolean;
   canOpenFiles: boolean;
   canOpenDashboard: boolean;
   canOpenTerm: boolean;
@@ -437,6 +438,7 @@ const addItems = computed(() =>
   panelLauncherItems(
     {
       diff: props.canOpenDiff,
+      workbench: props.canOpenWorkbench ?? false,
       files: props.canOpenFiles,
       dashboard: props.canOpenDashboard,
       browser: props.canOpenBrowser,
@@ -548,7 +550,16 @@ const addMenuItems = computed(() =>
       >
         <Icon :name="expanded ? 'collapse' : 'expand'" />
       </IconButton>
+      <button
+        v-if="canOpenWorkbench && !isMobile"
+        type="button"
+        class="ptb-workbench-hide"
+        :class="{ expanded }"
+        aria-expanded="true"
+        @click="onHide"
+      >收起工作台</button>
       <IconButton
+        v-else
         class="ptb-hide"
         size="sm"
         :label="t('panel.hide')"
@@ -764,6 +775,21 @@ const addMenuItems = computed(() =>
 .ptb-x:focus-visible {
   outline: none;
   box-shadow: var(--p-focus-ring);
+}
+.ptb-workbench-hide {
+  display: none;
+  padding: 4px 8px;
+  border-radius: 6px;
+  color: var(--color-text);
+  font-size: 13px;
+  white-space: nowrap;
+  cursor: pointer;
+  -webkit-app-region: no-drag;
+}
+.ptb-workbench-hide:hover { background: var(--color-bg-hover); }
+.ptb-workbench-hide.expanded { display: block; }
+@media (max-width: 980px) {
+  .ptb-workbench-hide { display: block; }
 }
 .ptb-tail {
   flex: none;

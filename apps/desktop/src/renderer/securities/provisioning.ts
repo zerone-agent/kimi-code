@@ -75,7 +75,7 @@ export async function provisionWorkbench(port: ProvisionPort, input: { id: strin
     if (!record.workspaceId || !record.root) throw new Error('工作台创建记录缺少项目。');
     record.stage = 'session-pending';
     persist(port.storage, record);
-    const session = await port.api.createSession({ workspaceId: record.workspaceId, cwd: record.root, metadata: { workbench_creation_id: record.id } });
+    const session = await port.api.createSession({ workspaceId: record.workspaceId, cwd: record.root, metadata: { workbench_creation_id: record.id, securities_workbench: { version: 1, role: record.role } } });
     if (session.workspaceId !== record.workspaceId) throw new Error('新会话项目与工作台不一致，已保留会话供检查。');
     record.sessionId = session.id;
     port.onSession(session);

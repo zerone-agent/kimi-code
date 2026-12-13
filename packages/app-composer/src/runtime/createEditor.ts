@@ -13,6 +13,7 @@ import {
   activateAttachmentStep,
   attachmentInventory,
   attachmentInventoryKey,
+  deactivateAttachmentStep,
   deactivateAttachmentTransaction,
   insertAttachmentsTransaction,
   reorderAttachmentStep,
@@ -21,6 +22,7 @@ import {
 import { buildAttachmentClipboardPaste, COMPOSER_CLIPBOARD_MIME, resolveComposerClipboardMime } from '../features/attachment/clipboard';
 import { kindSourceFor, type AttachmentEntry } from '../features/attachment/entry';
 import { truncateMentionName, buildMentionPill } from '../features/mention/pill';
+import { iconSvg } from '../shared/icons';
 import { buildAttachmentPill } from '../features/attachment/pill';
 import { buildQuotePill } from '../features/quote/pill';
 import { setAttachmentTooltipResolver } from '../features/attachment/tooltipResolver';
@@ -71,6 +73,33 @@ class BrowserReferenceNodeView {
 
   destroy(): void {
     this.onDestroy(this);
+  }
+}
+
+class SkillPillNodeView {
+  readonly dom: HTMLElement;
+  private readonly remove = document.createElement('button');
+
+  constructor(node: PMNode, view: EditorView, getPos: () => number | undefined, skill: { name: string; removeLabel: string }) {
+    this.dom = buildMentionPill({ kind: 'skill', name: skill.name, path: typeof node.attrs.path === 'string' ? node.attrs.path : '' });
+    this.dom.classList.add('selected-skill');
+    this.remove.type = 'button';
+    this.remove.className = 'selected-skill-remove';
+    this.remove.setAttribute('aria-label', skill.removeLabel);
+    this.remove.innerHTML = iconSvg('close', 'sm');
+    this.remove.addEventListener('mousedown', event => event.preventDefault());
+    this.remove.addEventListener('click', event => {
+      event.stopPropagation();
+      const pos = getPos();
+      if (pos === undefined || view.isDestroyed) return;
+      view.dispatch(view.state.tr.delete(pos, pos + node.nodeSize));
+      view.focus();
+    });
+    this.dom.append(this.remove);
+  }
+
+  stopEvent(event: Event): boolean {
+    return event.target instanceof Node && this.remove.contains(event.target);
   }
 }
 
@@ -425,14 +454,20 @@ export function createComposerEditor(host: HTMLElement, options: ComposerEditorO
         browserReferenceViews.add(nodeView);
         return nodeView;
       },
-      mention: (node) => new MentionNodeView(node),
+      mention: (node, editorView, getPos) => {
+        const skill = node.attrs.kind === 'skill' ? options.skillPill?.(node.attrs as MentionAttrs) : undefined;
+        return skill ? new SkillPillNodeView(node, editorView, getPos, skill) : new MentionNodeView(node);
+      },
       attachment: (node) => {
         const nodeView = new AttachmentNodeView(node, displayAttachmentName, (instance) => attachmentViews.delete(instance));
         attachmentViews.add(nodeView);
         return nodeView;
       },
       quote: (node) => new QuoteNodeView(node),
-      pasted_text: (node) => new PastedTextNodeView(node, options.pastedTextMeta),
+      pasted_text: (node, editorView, getPos) => {
+        const skill = options.skillPill?.(node.attrs as PastedTextAttrs);
+        return skill ? new SkillPillNodeView(node, editorView, getPos, skill) : new PastedTextNodeView(node, options.pastedTextMeta);
+      },
     },
     handleKeyDown: (_view, event) => options.handleKeyDown(event),
     handleDOMEvents: {
@@ -700,6 +735,20 @@ export function createComposerEditor(host: HTMLElement, options: ComposerEditorO
 
     insertMention(attrs: MentionAttrs, range: { start: number; end: number }): void {
       view.dispatch(buildMentionInsertion(view.state, attrs, range));
+      view.focus();
+    },
+
+    replaceDraft(text: string): void {
+      const state = view.state;
+      const doc = textToDoc(text, { reviveMentions: true });
+      const tr = closeHistory(state.tr).replaceWith(0, state.doc.content.size, doc.content);
+      for (const id of attachmentInventory(state).orderedIds.toReversed()) {
+        const step = deactivateAttachmentStep(state, id);
+        if (step) tr.step(step);
+      }
+      bookmarks.clear();
+      view.dispatch(tr.setSelection(TextSelection.atEnd(tr.doc)).scrollIntoView());
+      view.dispatch(closeHistory(view.state.tr));
       view.focus();
     },
 

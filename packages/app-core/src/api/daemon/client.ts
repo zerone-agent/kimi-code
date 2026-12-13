@@ -723,7 +723,9 @@ export class DaemonKimiWebApi implements KimiWebApi {
   async updateSession(sessionId: string, input: UpdateSessionInput): Promise<AppSessionProfileUpdate> {
     const body: Record<string, unknown> = {};
     if (input.title !== undefined) body['title'] = input.title;
-    if (input.cwd !== undefined) body['metadata'] = { cwd: input.cwd };
+    if (input.metadata !== undefined || input.cwd !== undefined) {
+      body['metadata'] = { ...input.metadata, ...(input.cwd !== undefined ? { cwd: input.cwd } : {}) };
+    }
     const agentConfig: Record<string, unknown> = {};
     if (input.model !== undefined) agentConfig['model'] = input.model;
     if (input.permissionMode !== undefined) agentConfig['permission_mode'] = input.permissionMode;

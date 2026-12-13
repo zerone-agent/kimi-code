@@ -323,6 +323,15 @@ describe('DaemonKimiWebApi.updateSession', () => {
     });
   });
 
+  it('round-trips custom session metadata alongside the work directory', async () => {
+    const metadata = { workbench_creation_id: 'operation', securities_workbench: { version: 1, role: 'advisor' } };
+    vi.mocked(fetch).mockResolvedValue(envelope({ session: { ...wireSession, metadata } }));
+    const updated = await createApi().updateSession('session-1', { metadata, cwd: '/work' });
+    expect(vi.mocked(fetch).mock.calls[0]?.[1]?.body).toBe(JSON.stringify({ metadata: { ...metadata, cwd: '/work' } }));
+    expect(updated.session.metadata).toEqual(metadata);
+    expect(updated.session.workbenchCreationId).toBe('operation');
+  });
+
   it('returns no agent state when the server answers with the session only', async () => {
     vi.mocked(fetch).mockResolvedValue(envelope({ session: wireSession }));
 

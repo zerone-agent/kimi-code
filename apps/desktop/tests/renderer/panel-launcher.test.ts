@@ -18,6 +18,13 @@ afterEach(() => {
 const t = (key: string) => key;
 const allOpen = { diff: true, browser: true, term: true, btw: true, files: true, dashboard: true };
 
+it('only offers the workbench in a bound conversation', () => {
+  expect(panelLauncherItems(allOpen, t).some(item => item.type === 'workbench')).toBe(false);
+  const items = panelLauncherItems({ ...allOpen, workbench: true }, t);
+  expect(items.filter(item => item.type === 'workbench')).toMatchObject([{ disabled: false, label: 'panel.tabs.workbench' }]);
+  expect(items.some(item => item.type === 'files')).toBe(true);
+});
+
 describe('panelLauncherShortcutKeys', () => {
   it('renders the resolved macOS glyphs for each launcher entry', () => {
     stubPlatform('MacIntel');
@@ -48,6 +55,20 @@ describe('panelLauncherShortcutKeys', () => {
 });
 
 describe('panelLauncherItems', () => {
+  it('prepends the workbench and preserves every native desktop action and shortcut', () => {
+    vi.stubGlobal('kimiDesktop', {});
+    const original = panelLauncherItems(allOpen, t);
+    const bound = panelLauncherItems({ ...allOpen, workbench: true }, t);
+    expect(bound.map(item => item.type)).toEqual(['workbench', 'diff', 'browser', 'term', 'files', 'dashboard', 'btw']);
+    expect(bound.slice(1)).toEqual(original);
+  });
+
+  it('prepends the workbench to the same web actions without claiming desktop capabilities', () => {
+    const bound = panelLauncherItems({ ...allOpen, workbench: true }, t);
+    expect(bound.map(item => item.type)).toEqual(['workbench', 'diff', 'files', 'dashboard', 'btw']);
+    expect(bound.slice(1)).toEqual(panelLauncherItems(allOpen, t));
+  });
+
   it('orders dashboard with the other launcher entries and applies availability', () => {
     vi.stubGlobal('kimiDesktop', {});
     const items = panelLauncherItems({ ...allOpen, term: false }, t);

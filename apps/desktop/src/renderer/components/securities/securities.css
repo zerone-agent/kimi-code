@@ -363,6 +363,10 @@
 .skill-featured .skill-section-heading h2 {
   color: #2b3f94;
 }
+.skill-more-heading {
+  margin: 28px 0 14px;
+  font-size: 16px;
+}
 .skill-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
