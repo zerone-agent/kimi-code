@@ -1,6 +1,5 @@
 export default {
   title: 'Meetings',
-  preview: 'Content preview',
   import: 'Import meeting',
   connect: 'Connect meeting service',
   syncNow: 'Sync now',
@@ -10,7 +9,6 @@ export default {
   recent: 'Recent meetings',
   savedInLibrary: 'Saved to library',
   noMatch: 'No matching meetings',
-  localNote: 'Synced meetings are saved to the library as one record. Use refresh to sync manually.',
   emptyTitle: 'Every discussion, within reach',
   emptyDesc: 'Import a meeting file or connect the meeting service to fetch minutes and transcripts.',
   content: 'Meeting content',

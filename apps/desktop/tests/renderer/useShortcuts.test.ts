@@ -91,23 +91,28 @@ describe('useShortcuts persisted-override migration', () => {
     expect(resolvedBinding('newSession')).toBe('mod+b');
   });
 
-  it('a saved rebind of ctrl+` keeps the chord when the toggleTerminal default moves onto it', async () => {
+  it('ignores saved Changes and Terminal shortcuts and frees their old chords', async () => {
     vi.stubGlobal('localStorage', {
       getItem: (key: string) =>
         key === 'kimi-web.shortcut-overrides'
-          ? JSON.stringify({ openDiffTab: 'ctrl+`' })
+          ? JSON.stringify({ openDiffTab: 'ctrl+shift+j', toggleTerminal: 'ctrl+shift+k' })
           : null,
       setItem: vi.fn(),
       removeItem: vi.fn(),
     });
-    const { resolvedBinding, matchShortcutAction, resetShortcutBinding } = await importUseShortcuts();
-    expect(resolvedBinding('openDiffTab')).toBe('ctrl+`');
+    const { resolvedBinding, matchShortcutAction } = await importUseShortcuts();
+    expect(resolvedBinding('openDiffTab')).toBeNull();
     expect(resolvedBinding('toggleTerminal')).toBeNull();
-    const event = { key: '`', code: 'Backquote', ctrlKey: true, metaKey: false, altKey: false, shiftKey: false } as KeyboardEvent;
-    expect(matchShortcutAction(event, 'global')).toBe('openDiffTab');
-    resetShortcutBinding('openDiffTab');
-    expect(resolvedBinding('toggleTerminal')).toBe('ctrl+`');
-    expect(matchShortcutAction(event, 'global')).toBe('toggleTerminal');
+    const chords = [
+      { key: '`', code: 'Backquote', shiftKey: false },
+      { key: 'G', code: 'KeyG', shiftKey: true },
+      { key: 'J', code: 'KeyJ', shiftKey: true },
+      { key: 'K', code: 'KeyK', shiftKey: true },
+    ];
+    for (const chord of chords) {
+      const event = { ...chord, ctrlKey: true, metaKey: false, altKey: false } as KeyboardEvent;
+      expect(matchShortcutAction(event, 'global')).toBeNull();
+    }
   });
 });
 

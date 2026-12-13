@@ -696,7 +696,9 @@ function saveUpload(): void {
               aria-label="搜索插件"
               placeholder="搜索插件名称或用途"
           /></label>
-
+          <button class="btn primary" type="button" @click="openPluginImport()">
+            <Icon name="plus" size="sm" aria-hidden="true" /> 新增
+          </button>
         </div>
       </header>
       <div
@@ -812,36 +814,36 @@ function saveUpload(): void {
                 class="plugin-catalog-card"
               >
                 <span class="plugin-catalog-icon" aria-hidden="true"><SecuritiesIcon :name="'row' in plugin ? plugin.icon : 'href' in plugin ? plugin.title : plugin.id" /></span>
-                <div>
-                  <div class="plugin-catalog-title">
-                    <h3>{{ plugin.title }}</h3>
+                <div class="plugin-catalog-body">
+                  <h3 :title="plugin.title">{{ plugin.title }}</h3>
+                  <p v-if="plugin.description" :title="plugin.description">{{ plugin.description }}</p>
+                  <div class="plugin-catalog-meta">
                     <span class="plugin-category-label">{{ plugin.category }}</span>
+                    <span v-if="'row' in plugin" class="plugin-connection" :class="{ 'status-success': plugin.row.installedPlugin || plugin.status.startsWith('已') }">{{ plugin.row.installedPlugin ? '已安装' : plugin.status }}</span>
                   </div>
-                  <p v-if="plugin.description">{{ plugin.description }}</p>
-                  <div class="plugin-catalog-footer">
-                    <template v-if="'row' in plugin">
-                      <span class="plugin-connection" :class="{ 'status-success': plugin.row.installedPlugin || plugin.status.startsWith('已') }">{{ plugin.row.installedPlugin ? '已安装' : plugin.status }}</span>
-                      <div class="plugin-card-actions">
-                        <button v-if="!plugin.row.installedPlugin || plugin.row.updateAvailable" class="btn" type="button" :disabled="!pluginRowShowsInstall(plugin.row) || pluginInstallBusy(plugin.row) || plugin.row.capabilityUnavailable || plugin.row.cloudOnly || plugin.row.capability?.supported === false" @click="installPluginCard(plugin.row)">{{ pluginInstallBusy(plugin.row) ? '正在安装…' : plugin.row.installedPlugin ? '更新' : '安装' }}</button>
-                        <span v-if="plugin.row.installedPlugin" class="plugin-toggle"><Switch :model-value="plugin.row.installedPlugin.enabled" :disabled="pluginToggleBusy(plugin.row) || plugin.row.installedPlugin.managed" :label="`启用${plugin.title}`" @update:model-value="plugin.row.installedPlugin && setEnabled(plugin.row.installedPlugin.id, $event)" /></span>
-                        <button class="link-button" type="button" @click="selectedPluginKey = plugin.key">查看详情 ↗</button>
-                      </div>
-                    </template>
-                    <template v-else>
-                      <button
-                        v-if="'href' in plugin && plugin.datasource && datasourcePlugin"
-                        class="link-button"
-                        type="button"
-                        @click="useDatasource(plugin.datasource)"
-                      >{{ datasourcePlugin.row.installedPlugin?.enabled ? '用 Datasource 查询 ↗' : '配置 Datasource ↗' }}</button>
-                      <div class="plugin-card-actions">
-                        <a v-if="'href' in plugin" class="btn" :href="plugin.href" :aria-label="`在 Kimi 市场安装${plugin.title}`" target="_blank" rel="noopener noreferrer">安装</a>
-                        <button v-else class="btn" type="button" :aria-label="`安装${plugin.title}`" @click="openPluginImport(plugin)">安装</button>
-                        <a v-if="'href' in plugin" class="link-button" :href="plugin.href" :aria-label="`在 Kimi 市场查看${plugin.title}`" target="_blank" rel="noopener noreferrer">查看详情 ↗</a>
-                        <a v-else class="link-button" :href="plugin.repository" target="_blank" rel="noopener noreferrer">查看详情 ↗</a>
-                      </div>
-                    </template>
-                  </div>
+                </div>
+                <div class="plugin-card-actions">
+                  <template v-if="'row' in plugin">
+                    <div class="plugin-card-primary">
+                      <span v-if="plugin.row.installedPlugin" class="plugin-toggle"><Switch :model-value="plugin.row.installedPlugin.enabled" :disabled="pluginToggleBusy(plugin.row) || plugin.row.installedPlugin.managed" :label="`启用${plugin.title}`" @update:model-value="plugin.row.installedPlugin && setEnabled(plugin.row.installedPlugin.id, $event)" /></span>
+                      <button v-if="!plugin.row.installedPlugin || plugin.row.updateAvailable" class="btn" type="button" :disabled="!pluginRowShowsInstall(plugin.row) || pluginInstallBusy(plugin.row) || plugin.row.capabilityUnavailable || plugin.row.cloudOnly || plugin.row.capability?.supported === false" @click="installPluginCard(plugin.row)">{{ pluginInstallBusy(plugin.row) ? '正在安装…' : plugin.row.installedPlugin ? '更新' : '安装' }}</button>
+                    </div>
+                    <button class="link-button" type="button" @click="selectedPluginKey = plugin.key">查看详情 ↗</button>
+                  </template>
+                  <template v-else-if="'href' in plugin">
+                    <a class="btn" :href="plugin.href" :aria-label="`在 Kimi 市场安装${plugin.title}`" target="_blank" rel="noopener noreferrer">安装</a>
+                    <a class="link-button" :href="plugin.href" :aria-label="`在 Kimi 市场查看${plugin.title}`" target="_blank" rel="noopener noreferrer">查看详情 ↗</a>
+                    <button
+                      v-if="plugin.datasource && datasourcePlugin"
+                      class="link-button"
+                      type="button"
+                      @click="useDatasource(plugin.datasource)"
+                    >{{ datasourcePlugin.row.installedPlugin?.enabled ? '用 Datasource 查询 ↗' : '配置 Datasource ↗' }}</button>
+                  </template>
+                  <template v-else>
+                    <button class="btn" type="button" :aria-label="`安装${plugin.title}`" @click="openPluginImport(plugin)">安装</button>
+                    <a class="link-button" :href="plugin.repository" target="_blank" rel="noopener noreferrer">查看详情 ↗</a>
+                  </template>
                 </div>
               </article>
             </div>
@@ -861,9 +863,6 @@ function saveUpload(): void {
               查看所有插件
             </button>
           </div>
-          <button class="btn primary plugin-add" type="button" @click="openPluginImport()">
-            <Icon name="plus" size="sm" aria-hidden="true" /> 新增
-          </button>
           <p class="skills-page-note">
             真实数据与账号权限需单独接入。<button
               class="link-button"
@@ -916,7 +915,6 @@ function saveUpload(): void {
                 v-for="skill in section.items"
                 :key="skill.id"
                 class="skill-card"
-                :class="{ 'skill-card-featured': section.id === 'featured' }"
               >
                 <button
                   class="skill-card-main"
@@ -925,41 +923,35 @@ function saveUpload(): void {
                   @click="selectedSkill = skill"
                 >
                   <div class="skill-card-title">
-                    <span class="skill-symbol">{{ skill.symbol }}</span>
-                    <h3>{{ skill.title }}</h3>
-                    <span v-if="section.id === 'featured'" class="skill-badge"
-                      >精选</span
-                    >
+                    <span class="skill-symbol" aria-hidden="true">{{ skill.symbol }}</span>
+                    <div class="skill-card-heading">
+                      <h3 :title="skill.title">{{ skill.title }}</h3>
+                      <div class="skill-meta" :title="[skill.publisher, skillTime(skill), skill.category].join(' · ')">
+                        <span>{{ skill.publisher }}</span>
+                        <span class="skill-meta-date">{{ skillTime(skill) }}</span>
+                        <span>{{ skill.category }}</span>
+                        <span v-if="section.id === 'featured'">精选</span>
+                        <span v-if="skillReady(skill)" class="status-success">已安装</span>
+                      </div>
+                    </div>
                   </div>
-                  <p>{{ skill.description }}</p>
-                  <div class="skill-meta">
-                    <span>{{ skill.publisher }}</span
-                    ><span class="skill-meta-date">{{ skillTime(skill) }}</span>
-                  </div>
+                  <p class="skill-description" :title="skill.description">{{ skill.description }}</p>
                 </button>
-                <div class="skill-card-footer">
-                  <span class="skill-category-label">{{ skill.category }}</span
-                  ><template v-if="skillReady(skill)"
-                    ><span class="skill-installed status-success">已安装</span
-                    ><button
-                      class="skill-use"
-                      type="button"
-                      @click="useSkill(skill)"
-                    >
-                      使用技能 ↗
-                    </button></template
-                  ><button
+                <div class="skill-card-actions">
+                  <button v-if="skillReady(skill)" class="skill-use" type="button" @click="useSkill(skill)">
+                    使用技能 ↗
+                  </button>
+                  <button
                     v-else
                     class="skill-install"
                     :disabled="installingSkill?.id === skill.id"
                     type="button"
                     @click="selectSkillAction(skill)"
                   >
-                    <template v-if="installingSkill?.id === skill.id">正在安装…</template>
-                    <template v-else><Icon name="plus" size="sm" aria-hidden="true" /> 安装</template>
+                    {{ installingSkill?.id === skill.id ? '正在安装…' : '安装' }}
                   </button>
                 </div>
-                <p v-if="installFailures.has(skill.id)" class="error" role="alert">{{ installFailures.get(skill.id) }}</p>
+                <p v-if="installFailures.has(skill.id)" class="skill-card-error error" role="alert" :title="installFailures.get(skill.id)">{{ installFailures.get(skill.id) }}</p>
               </article>
             </div>
           </section>

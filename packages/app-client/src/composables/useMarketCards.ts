@@ -1,9 +1,11 @@
 import { getClientApi } from '../client/api';
 import { v4 as uuid } from 'uuid';
 import { onScopeDispose, ref, shallowRef, watch, type Ref } from 'vue';
-import type { AppMarketArtifactKind, AppMarketCard, KimiWebApi } from '@moonshot-ai/app-core/api';
+import { isDaemonApiError, type AppMarketArtifactKind, type AppMarketCard, type KimiWebApi } from '@moonshot-ai/app-core/api';
 
 export type MarketApi = Pick<KimiWebApi, 'listMarketCards' | 'getMarketCard' | 'refreshMarketCard' | 'getMarketCardRun' | 'readMarketCardArtifact'>;
+
+const WORKSPACE_NOT_FOUND_CODE = 40410;
 
 type WorkspaceRef = Readonly<Ref<string | null | undefined>>;
 
@@ -12,6 +14,7 @@ export function useMarketCards(...args: [workspaceId: WorkspaceRef] | [api: Mark
   const cards = shallowRef<AppMarketCard[]>([]);
   const loading = ref(false);
   const error = ref('');
+  const workspaceMissing = ref(false);
   const refreshing = ref(new Set<string>());
   const cardErrors = ref<Record<string, string>>({});
   let scope = new AbortController();
@@ -32,6 +35,7 @@ export function useMarketCards(...args: [workspaceId: WorkspaceRef] | [api: Mark
     try {
       const result = await api.listMarketCards(workspace, { signal });
       if (!signal.aborted && version === listVersion) {
+        workspaceMissing.value = false;
         lastListApplied = version;
         const current = new Map(cards.value.map(card => [card.cardId, card]));
         const returnedIds = new Set(result.map(card => card.cardId));
@@ -42,7 +46,10 @@ export function useMarketCards(...args: [workspaceId: WorkspaceRef] | [api: Mark
         ];
       }
     } catch (cause) {
-      if (!signal.aborted && version === listVersion) error.value = cause instanceof Error ? cause.message : String(cause);
+      if (!signal.aborted && version === listVersion) {
+        workspaceMissing.value = isDaemonApiError(cause) && cause.code === WORKSPACE_NOT_FOUND_CODE;
+        error.value = cause instanceof Error ? cause.message : String(cause);
+      }
     } finally {
       if (!signal.aborted && version === listVersion) loading.value = false;
     }
@@ -96,6 +103,7 @@ export function useMarketCards(...args: [workspaceId: WorkspaceRef] | [api: Mark
     scope = new AbortController();
     cards.value = [];
     error.value = '';
+    workspaceMissing.value = false;
     loading.value = false;
     refreshing.value.clear();
     cardVersions.clear();
@@ -104,7 +112,7 @@ export function useMarketCards(...args: [workspaceId: WorkspaceRef] | [api: Mark
     void reload();
   }, { immediate: true, flush: 'sync' });
   onScopeDispose(() => scope.abort());
-  return { cards, error, loading, refreshing, cardErrors, reload, getRun, readArtifact,
+  return { cards, error, workspaceMissing, loading, refreshing, cardErrors, reload, getRun, readArtifact,
     refresh: (cardId: string) => updateCard(cardId, true),
     readCard: (cardId: string, cancel?: AbortSignal) => updateCard(cardId, false, cancel),
   };

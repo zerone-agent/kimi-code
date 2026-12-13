@@ -81,7 +81,6 @@ vi.mock('@moonshot-ai/app-ui', async (importOriginal) => ({
 interface RootsSeen {
   fileTree: { root: string; cwd: string; roots: readonly string[] };
   diffPicker: { cwd: string; roots: readonly string[] };
-  terminal: unknown;
   openIn: string | null | undefined;
 }
 
@@ -230,12 +229,9 @@ function rootsSeen(): RootsSeen {
   const diffTab = { id: 'diff-1', type: 'diff', payload: {} } as PanelTab;
   const { tree } = filePreviewPanelProps(fileTab, ctx) as { tree: RootsSeen['fileTree'] };
   const diff = panelTabProps(diffTab, ctx) as RootsSeen['diffPicker'];
-  mocks.terminalToggle.mockClear();
-  host.querySelector<HTMLButtonElement>('.ch-terminal')!.click();
   return {
     fileTree: { root: tree.root, cwd: tree.cwd, roots: tree.roots },
     diffPicker: { cwd: diff.cwd, roots: diff.roots },
-    terminal: mocks.terminalToggle.mock.lastCall?.[0],
     openIn: host.querySelector('.open-in')?.getAttribute('data-work-dir'),
   };
 }
@@ -244,7 +240,6 @@ function sameRootEverywhere(root: string, roots: readonly string[]): RootsSeen {
   return {
     fileTree: { root, cwd: root, roots },
     diffPicker: { cwd: root, roots },
-    terminal: root,
     openIn: root,
   };
 }
@@ -282,7 +277,14 @@ afterEach(() => {
 });
 
 describe('session panel roots', () => {
-  it('gives the file tree, diff picker, terminal and Open In the same root for each session', async () => {
+  it('omits the terminal shortcut from the conversation header', async () => {
+    sessionsStore().setActiveSessionId('wt');
+    mountHeader();
+    await nextTick();
+    expect(host.querySelector('.ch-terminal')).toBeNull();
+  });
+
+  it('gives the file tree, diff picker and Open In the same root for each session', async () => {
     sessionsStore().setActiveSessionId('wt');
     mountHeader();
     await nextTick();

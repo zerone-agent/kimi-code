@@ -122,6 +122,29 @@ it('keeps successful project tasks visible when another project cannot be read',
   } finally { app.unmount(); api.listWorkspaceTasks.mockReset(); }
 });
 
+it('hides confirmed empty projects and shows a project again when its first task arrives', async () => {
+  vi.useFakeTimers();
+  client.openTaskCenter();
+  extraProjects.value = [{ id: 'second', name: 'Project Two', hostId: 'remote-two' }];
+  api.getMeta.mockResolvedValue({ capabilities: { workspace_task_center: true } });
+  api.listSessions.mockResolvedValue({ items: [] });
+  api.listWorkspaceTasks.mockResolvedValue({ items: [], incompleteSessionIds: [] });
+  const { host, app } = await mount();
+  try {
+    expect(host.querySelectorAll('.task-project')).toHaveLength(0);
+    expect(host.querySelector('.empty-projects')?.textContent).toContain('No scheduled tasks');
+
+    api.listWorkspaceTasks.mockImplementation(async (workspaceId: string) => ({
+      items: workspaceId === 'second' ? [{ workspaceId, sessionId: 's', taskId: 't', task: { prompt: 'First task', cron: '* * * * *' }, planState: 'active', timeZone: 'UTC' }] : [],
+      incompleteSessionIds: [],
+    }));
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(host.querySelector('[data-workspace-id="w"]')).toBeNull();
+    expect(host.querySelector('[data-workspace-id="second"]')?.textContent).toContain('First task');
+    expect(host.querySelector('.empty-projects')).toBeNull();
+  } finally { app.unmount(); api.listWorkspaceTasks.mockReset(); }
+});
+
 it('preserves an in-flight run and its confirmation when a project is renamed in the overview', async () => {
   vi.useFakeTimers();
   client.openTaskCenter();

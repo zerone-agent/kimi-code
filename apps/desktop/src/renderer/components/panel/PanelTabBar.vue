@@ -21,10 +21,8 @@ const props = defineProps<{
   expanded: boolean;
   visible: boolean;
   canExpand: boolean;
-  canOpenDiff: boolean;
   canOpenFiles: boolean;
   canOpenDashboard: boolean;
-  canOpenTerm: boolean;
   canOpenBrowser: boolean;
   canForkBrowser: boolean;
   browserStates: Record<string, { url: string; muted?: boolean }>;
@@ -436,11 +434,9 @@ const openSingletonTypes = computed(
 const addItems = computed(() =>
   panelLauncherItems(
     {
-      diff: props.canOpenDiff,
       files: props.canOpenFiles,
       dashboard: props.canOpenDashboard,
       browser: props.canOpenBrowser,
-      term: props.canOpenTerm,
       btw: props.canOpenBtw,
     },
     t,

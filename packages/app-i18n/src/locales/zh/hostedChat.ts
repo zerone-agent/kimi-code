@@ -4,9 +4,9 @@ export default {
   sidebarArea: '侧边栏分区',
   workTab: 'Work',
   chatTab: 'Chat',
-  sections: { plugins: '插件', inspiration: '灵感库', research: '深度研究' },
+  sections: { plugins: '插件', inspiration: '投研模板', research: '深度研究' },
   inspiration: {
-    intro: '从一个证券工作问题开始，把灵感带进对话。',
+    intro: '选择模板，将提示词带入新会话。',
     back: '回到对话',
     use: '带入新对话',
     cards: {

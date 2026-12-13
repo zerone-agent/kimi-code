@@ -56,11 +56,9 @@ function date(value: number, timeZone: string, compact = false) {
         <button class="instruction" :aria-label="row.task.prompt" @click="emit('open', { workspaceId: row.workspaceId, sessionId: row.sessionId, taskId: row.taskId })">{{ taskHeading(row.task.prompt).title }}</button>
         <IconButton :label="t('workspace.taskCenter.actions', { task: taskHeading(row.task.prompt).title })" aria-haspopup="menu" :aria-expanded="open && menuRow === row" @click="menu(row, $event)"><Icon name="dots-horizontal" /></IconButton>
       </div>
-      <p class="task-summary">{{ taskHeading(row.task.prompt).summary || t('workspace.taskCenter.conversationResult') }}</p>
+      <p v-if="taskHeading(row.task.prompt).summary" class="task-summary">{{ taskHeading(row.task.prompt).summary }}</p>
       <button class="source-link" :disabled="!available" @click="emit('session', row.sessionId)"><Icon name="chat" size="sm" /><span>{{ names.get(row.sessionId) || row.sessionId }}</span><Icon name="arrow-up-right" size="sm" /></button>
-      <p v-if="row.historyIncomplete" class="task-warning">{{ t('workspace.taskCenter.gap') }}</p>
-      <p v-if="row.runCondition !== 'idle'" class="task-warning">{{ t('workspace.taskCenter.' + (row.runCondition === 'disabled' ? 'schedulingDisabled' : row.runCondition)) }}</p>
-      <p v-if="row.planState === 'active' && !row.sourceLoaded" class="task-warning">{{ t('workspace.taskCenter.openSource') }}</p>
+      <p v-if="row.runCondition !== 'idle' && row.runCondition !== 'unloaded'" class="task-warning">{{ t('workspace.taskCenter.' + (row.runCondition === 'disabled' ? 'schedulingDisabled' : row.runCondition)) }}</p>
       <p v-if="row.latestExecution && !['finished', 'cancelled'].includes(row.latestExecution.state)" class="task-warning">{{ runStateText(t, row.latestExecution.state, available && row.sourceLoaded) }}</p>
       <div class="task-card-footer">
         <span class="task-time" :title="row.nextFireAt != null ? date(row.nextFireAt, row.timeZone) + ' · ' + row.timeZone : row.timeZone"><Icon name="clock" size="sm" /><span>{{ t('workspace.taskCenter.' + (row.task.recurring === false ? 'oneTime' : 'recurring')) }}<template v-if="row.nextFireAt != null"> · {{ date(row.nextFireAt, row.timeZone, true) }}</template></span></span>
@@ -111,8 +109,9 @@ function date(value: number, timeZone: string, compact = false) {
 .task-summary { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; min-height: 48px; margin: 22px 0 12px; color: var(--color-text-muted); font-size: 14px; line-height: 1.75; overflow-wrap: anywhere; }
 .source-link { display: inline-flex; align-items: center; gap: 7px; align-self: flex-start; max-width: 100%; background: none; border: 0; padding: 0; color: var(--color-text-muted); font: inherit; font-size: 12px; cursor: pointer; }
 .source-link { margin-bottom: 24px; }
-.source-link span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.source-link:hover { color: var(--color-text); }
+.task-card-heading + .source-link { margin-top: 6px; }
+.source-link span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-decoration: underline; text-underline-offset: 2px; }
+.source-link:not(:disabled):is(:hover, :focus-visible) { color: var(--color-accent); }
 .source-link :deep(svg) { flex: none; }
 .task-warning { margin: 12px 0 0; font-size: 12px; line-height: 1.6; color: var(--color-text-muted); overflow-wrap: anywhere; }
 .task-card-footer { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: auto; padding-top: 20px; border-top: 1px solid var(--color-line);  color: var(--color-text-muted); font-size: 12px; }

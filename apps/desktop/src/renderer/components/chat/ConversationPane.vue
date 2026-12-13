@@ -6,7 +6,7 @@ import type { ChatTurn, ConversationStatus, OpenMediaRequest, QueuedPromptView, 
 import type { QuestionResponse } from '../../api/types';
 import { useSidebarTabs } from '@moonshot-ai/app-core/composables';
 import { ChatPane, JumpToBottomPill } from '@moonshot-ai/app-components';
-import { HostNotice, resolveCompactPhase, WorkspaceIcon } from '@moonshot-ai/app-components/support';
+import { HostNotice, WorkspaceIcon } from '@moonshot-ai/app-components/support';
 import { hostsStore } from '@moonshot-ai/app-client/stores';
 import { ErrorBoundary } from '@moonshot-ai/app-components';
 import ChatHeader from './ChatHeader.vue';
@@ -15,8 +15,6 @@ import { Composer } from '@moonshot-ai/app-components';
 import { WorkspaceTrustDialog } from '@moonshot-ai/app-components';
 import ChatDock from './ChatDock.vue';
 import PreviewChatOverlay from './PreviewChatOverlay.vue';
-import SessionInfoPanel from './SessionInfoPanel.vue';
-import { useSessionInfoLayout, useSessionInfoMotion } from '../../composables/useSessionInfoLayout';
 import { toHtmlEl, useTranscriptScrollBinding } from '../../composables/useTranscriptScroll';
 import { useTranscriptStabilityProbe } from '../../composables/useTranscriptStabilityProbe';
 import WorkspaceHome from './WorkspaceHome.vue';
@@ -48,10 +46,7 @@ import { useKimiWebClient } from '@moonshot-ai/app-client/client';
 import { workspacesStore, sessionRuntimeStore } from '@moonshot-ai/app-client/stores';
 import { useAppDialogs } from '@moonshot-ai/app-client/composables';
 import type { SelectionActionPayload } from '@moonshot-ai/app-client/lib';
-import type { PanelTab } from '@moonshot-ai/app-client/composables';
-import type { PanelLauncherType } from '@moonshot-ai/app-client/panel';
 import { panelApiKey } from '@moonshot-ai/app-client/panel';
-import type { PanelLauncherItem } from '../../lib/panelLauncher';
 import { turnHasOutput, turnTocTitle } from '@moonshot-ai/app-components';
 import type {
   ComposerCommandPayload,
@@ -78,12 +73,7 @@ const props = defineProps<{
   working?: boolean;
   mobile?: boolean;
   loadingMoreError?: boolean;
-  rightPanelOpen?: boolean;
-  conversationWidth?: number;
-  layoutMoving?: boolean;
   mainView?: import('@moonshot-ai/app-client/client').MainView;
-  panelTabs?: PanelTab[];
-  availableTabs?: PanelLauncherItem[];
 }>();
 
 const feedbackCommands: readonly SlashCommand[] = [{ name: '/feedback', desc: 'feedback.send', noArgs: true }];
@@ -105,11 +95,6 @@ const emit = defineEmits<{
   addWorkspace: [];
   openWorkspaceFiles: [];
   openWorkspaceFile: [path: string];
-  openPr: [url: string];
-  openDiff: [root: string];
-  activateTab: [id: string];
-  openTab: [type: PanelLauncherType];
-  showTabs: [];
   togglePin: [id: string];
 }>();
 
@@ -143,8 +128,7 @@ const previewChatActive = computed(() =>
   panelApi?.isVisible() === true &&
   panelApi.isExpanded() &&
   panelApi.activeTabType() !== null &&
-  panelApi.activeTabType() !== 'btw' &&
-  panelApi.activeTabType() !== 'dashboard',
+  panelApi.activeTabType() !== 'btw',
 );
 const previewChatHost = computed(() => panelApi?.pfcHost() ?? null);
 const uiDocument = computed(() => previewChatActive.value ? previewChatHost.value?.ownerDocument ?? document : document);
@@ -165,7 +149,6 @@ const turnActive = client.turnActive;
 const starting = client.isStartingFirstPrompt;
 const sessionLoading = client.sessionLoading;
 const compaction = client.compaction;
-const compactPhase = computed(() => resolveCompactPhase(compaction.value, props.queued));
 const hasMoreMessages = client.hasMoreMessages;
 const loadingMore = client.loadingMoreMessages;
 const workspaces = client.workspacesView;
@@ -211,24 +194,6 @@ const isEmptyDraft = computed(() => turns.value.length === 0 && !sessionLoading.
 const showTrustDialog = computed(
   () => chatActive.value && trustDenied.value && (trustGateOpen.value || (isEmptyDraft.value && !trustRejected.value)),
 );
-
-const sessionInfoSessionId = computed(() => props.sessionId ?? '');
-const sessionInfoEligible = computed(() =>
-  !props.mobile && chatActive.value && !isEmptyDraft.value,
-);
-const conversationWidth = computed(() => props.conversationWidth ?? 0);
-const activeSessionId = computed(() => props.sessionId);
-const rightPanelOpen = computed(() => props.rightPanelOpen === true);
-const {
-  mode: sessionInfoMode,
-  visible: sessionInfoVisible,
-  toggle: toggleSessionInfo,
-} = useSessionInfoLayout({
-  conversationWidth,
-  activeSessionId,
-  rightPanelOpen,
-  eligible: sessionInfoEligible,
-});
 
 function onRejectTrust(): void {
   trustGateOpen.value = false;
@@ -368,10 +333,12 @@ function prependComposerTaskPrompt(prompt: string): boolean {
 const sharedMaterials = ref<InstanceType<typeof SharedMaterials>>();
 const simpleChat = ref(false);
 const workHome = computed(() => securitiesHome.value && isEmptyDraft.value && !simpleChat.value);
-const addSharedMaterial = { label: '添加共享资料', action: () => sharedMaterials.value?.open() };
 const composerExtraAddItems = computed(() =>
   securitiesHome.value
-    ? [{ label: '添加插件', icon: 'apps-add' as const, action: () => client.openCapabilities() }]
+    ? [
+        { label: '添加插件', icon: 'apps-add' as const, action: () => client.openCapabilities() },
+        ...(workHome.value ? [{ label: '添加共享资料', action: () => sharedMaterials.value?.open() }] : []),
+      ]
     : []
 );
 watch(
@@ -579,15 +546,6 @@ const conversationTocItems = computed<ConversationTocItem[]>(() =>
       title: tocTitle(turn),
     })),
 );
-
-const sessionInfoAnimated = useSessionInfoMotion({
-  shown: sessionInfoVisible,
-  mode: sessionInfoMode,
-  activeSessionId,
-  eligible: sessionInfoEligible,
-  rightPanelOpen,
-  layoutMoving: computed(() => props.layoutMoving === true),
-});
 
 const pendingQuestion = computed<UIQuestion | undefined>(() =>
   questions.value.length > 0 ? questions.value[0] : undefined,
@@ -990,13 +948,11 @@ defineExpose({ loadComposerForEdit, prependComposerTaskPrompt, insertSecuritiesP
   <section class="con conversation-layout" :class="{ mobile }">
     <ChatHeader
       v-if="chatActive && !mobile && !(turns.length === 0 && !sessionLoading)"
-      :session-info-enabled="sessionInfoVisible"
       :debug-context-enabled="debugModeEnabled && Boolean(sessionId)"
       :debug-context-active="showDebugContext"
       @copy-all="(onCopied) => chatPaneRef?.copyConversation(onCopied)"
       @copy-final-summary="(onCopied) => chatPaneRef?.copyFinalSummary(onCopied)"
       @toggle-pin="(id) => emit('togglePin', id)"
-      @toggle-session-info="toggleSessionInfo"
       @toggle-debug-context="toggleDebugContext"
     />
     <div
@@ -1037,6 +993,7 @@ defineExpose({ loadComposerForEdit, prependComposerTaskPrompt, insertSecuritiesP
         class="panes chat-scroll conversation-scroll"
         :class="{
           'is-transcript': !isEmptyDraft,
+          'is-work-home': workHome,
           'is-following': following,
           scrolling: panesScrolling,
         }"
@@ -1046,10 +1003,10 @@ defineExpose({ loadComposerForEdit, prependComposerTaskPrompt, insertSecuritiesP
         @touchstart.passive="onPanesTouchStart"
         @touchmove.passive="onPanesTouchMove"
       >
-        <div class="content-wrap" :class="[mobile ? 'align-mobile' : 'align-center', { 'securities-start': securitiesHome && isEmptyDraft }]" :style="previewChatActive && turns.length === 0 && !sessionLoading ? { paddingBottom: '0px' } : contentWrapStyle">
+        <div class="content-wrap" :class="[mobile ? 'align-mobile' : 'align-center', { 'securities-start': securitiesHome && isEmptyDraft, 'work-start': workHome }]" :style="workHome ? undefined : previewChatActive && isEmptyDraft ? { paddingBottom: '0px' } : contentWrapStyle">
           <template v-if="turns.length === 0 && !sessionLoading">
             <div v-if="!previewChatActive && !securitiesHome" class="empty-spacer" />
-            <div v-if="securitiesHome" class="securities-brand"><h1>华泰证券 · 研序</h1><p>让专业有据，让工作有序。</p></div>
+            <div v-if="securitiesHome" class="securities-brand yanxu-start-brand"><h1>华泰证券 · 研序</h1><p>让专业有据，让工作有序。</p></div>
             <div v-if="!previewChatActive && !securitiesHome" class="empty-hint">
               <h1 v-if="!starting" class="empty-logo"><YanxuBrandMark :size="34" />华泰研序</h1>
               <span v-else class="empty-hint-title is-starting">
@@ -1069,13 +1026,13 @@ defineExpose({ loadComposerForEdit, prependComposerTaskPrompt, insertSecuritiesP
               ref="emptyComposerRef"
               :interrupt-armed="escInterruptArmed"
               class="empty-composer"
+              :class="{ 'securities-composer': securitiesHome }"
               hide-context
               :session-submit-blocked-reason="trustSubmitBlockedReason"
               :session-submit-blocked-tooltip="trustSubmitBlockedTooltip"
               :before-submit="gateSubmit"
               :defer-submit-reset="true"
               :extra-builtin-commands="feedbackCommands"
-              :add-action="workHome ? addSharedMaterial : undefined"
               :extra-add-items="composerExtraAddItems"
               :placeholder-text="securitiesHome ? securitiesPlaceholder : undefined"
               v-bind="screenshotProps"
@@ -1090,11 +1047,6 @@ defineExpose({ loadComposerForEdit, prependComposerTaskPrompt, insertSecuritiesP
             >
               <template v-if="workHome" #before-input>
                 <SharedMaterials ref="sharedMaterials" :key="activeWorkspaceId ?? ''" :workspace-id="activeWorkspaceId ?? ''" :workspace-name="activeWorkspaceLabel" @create="emit('addWorkspace')" />
-              </template>
-              <template v-if="workHome" #attachment-summary="{ count }">
-                <button class="attachment-summary" type="button" @click="addSharedMaterial.action">
-                  {{ (sharedMaterials?.materials ?? 0) + count }} 份资料 · {{ sharedMaterials?.evidence ?? 0 }} 条证据共享
-                </button>
               </template>
             </Composer>
             <template v-if="securitiesHome">
@@ -1285,6 +1237,7 @@ defineExpose({ loadComposerForEdit, prependComposerTaskPrompt, insertSecuritiesP
         :draft-scope-key="draftScopeKey"
         v-if="!(turns.length === 0 && !sessionLoading)"
         :ref="bindChatDock"
+        :class="{ 'securities-composer': !mobile && !previewChatActive }"
         :inactive="!chatActive"
         :interrupt-armed="escInterruptArmed"
         :style="chatDockStyle"
@@ -1334,28 +1287,6 @@ defineExpose({ loadComposerForEdit, prependComposerTaskPrompt, insertSecuritiesP
         @click="scrollToBottom(true)"
       />
       </div>
-      <Transition name="session-info-slide" :css="sessionInfoAnimated">
-      <SessionInfoPanel
-        v-if="sessionInfoVisible && !previewChatActive"
-        :key="sessionInfoMode"
-        :session-id="sessionInfoSessionId"
-        :mode="sessionInfoMode"
-        :ctx-used="status.ctxUsed"
-        :ctx-max="status.ctxMax"
-        :model-id="status.modelId"
-        :running="client.activity.value !== 'idle'"
-        :has-messages="turns.length > 0 || Boolean(working)"
-        :compact-phase="compactPhase"
-        :tabs="panelTabs ?? []"
-        :available="availableTabs ?? []"
-        @open-pr="(url) => emit('openPr', url)"
-        @open-diff="(root) => emit('openDiff', root)"
-        @activate="(id) => emit('activateTab', id)"
-        @open="(type) => emit('openTab', type)"
-        @show-tabs="emit('showTabs')"
-        @compact="handleComposerCommand({ cmd: '/compact', attachments: [], preserveDraft: true })"
-      />
-      </Transition>
     </div>
     </PreviewChatOverlay>
 
@@ -1401,6 +1332,7 @@ defineExpose({ loadComposerForEdit, prependComposerTaskPrompt, insertSecuritiesP
   overflow-anchor: none;
   scrollbar-gutter: stable;
 }
+.panes.is-work-home { scrollbar-gutter: stable both-edges; }
 .panes.is-transcript {
   container-type: inline-size;
 }
@@ -1464,15 +1396,6 @@ defineExpose({ loadComposerForEdit, prependComposerTaskPrompt, insertSecuritiesP
   display: flex;
   flex-direction: column;
   position: relative;
-}
-.chat-layout > .session-info-slide-enter-active.is-sidebar,
-.chat-layout > .session-info-slide-leave-active.is-sidebar {
-  overflow: hidden;
-  transition: width var(--motion-layout);
-}
-.chat-layout > .session-info-slide-enter-from.is-sidebar,
-.chat-layout > .session-info-slide-leave-to.is-sidebar {
-  width: 0;
 }
 .chat-scroll {
   flex: 1;
@@ -1541,12 +1464,11 @@ defineExpose({ loadComposerForEdit, prependComposerTaskPrompt, insertSecuritiesP
   font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
   color: #202938;
 }
+.content-wrap.work-start { justify-content: safe center; padding-block: 44px; }
+.work-start .securities-brand { padding-top: 0; }
 .securities-brand { flex: none; padding: 17px 0 46px; text-align: center; }
-.securities-brand h1 { display: flex; align-items: center; justify-content: center; gap: 14px; margin: 0; font-size: 32px; font-weight: 600; line-height: 1.4; letter-spacing: .5px; }
-.securities-brand h1::before { content: ''; width: 5px; height: 29px; border-radius: 1px; background: #ab392a; }
-.securities-brand p { margin: 12px 0 0; color: #5f6b7c; font-size: 14px; letter-spacing: 1px; }
 .securities-start .empty-composer { width: 100%; padding: 0; }
-.securities-start .empty-composer :deep(.composer-card) {
+.securities-composer :deep(.composer-card) {
   --radius-composer: 14px;
   --composer-send-size: 34px;
   --color-composer-focus-line: #2b3f94;
@@ -1556,11 +1478,12 @@ defineExpose({ loadComposerForEdit, prependComposerTaskPrompt, insertSecuritiesP
   padding: 4px 10px 6px;
 }
 .securities-start .empty-composer:not(.expanded) :deep(.ph) { min-height: 62px; font-size: 15px; line-height: 1.8; color: #202938; }
-.securities-start .empty-composer :deep(.send) { background: #2b3f94; color: #fff; border-radius: 8px; }
+.securities-composer :deep(.send) { border-radius: 8px; }
+.securities-composer :deep(.send:enabled) { background: #2b3f94; color: #fff; }
 .securities-context, .context-actions { display: flex; align-items: center; justify-content: center; gap: 14px; padding: 4px 14px; color: #5f6b7c; font-size: 12px; }
-.chat-context { width: 100%; min-height: 42px; border: 0; border-radius: 0 0 10px 10px; background: #f5f7fa; cursor: pointer; }
+.chat-context { width: 100%; min-height: 36px; border: 0; border-radius: 0 0 10px 10px; background: #f5f7fa; cursor: pointer; }
 .securities-context > svg { width: 16px; height: 16px; }
-.context-actions button { display: inline-flex; align-items: center; gap: 6px; padding: 8px 0; cursor: pointer; }
+.context-actions button { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 6px 8px; border-radius: 10px; cursor: pointer; }
 .securities-context:hover, .context-actions button:hover { color: #2b3f94; }
 .chat-suggestions { width: 100%; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 32px; }
 .chat-suggestions button { display: flex; flex-direction: column; gap: 4px; padding: 15px 16px; border: 1px solid #e0e5ee; border-radius: 10px; background: #fff; color: #202938; text-align: left; cursor: pointer; font: inherit; }
@@ -1574,37 +1497,35 @@ defineExpose({ loadComposerForEdit, prependComposerTaskPrompt, insertSecuritiesP
   --color-text-secondary: #5f6b7c;
   --color-text: #202938;
 }
-.securities-start :deep(.model-pill.login-pill .mp-name) { color: #2b3f94; }
-.securities-start :deep(.composer-placeholder-overlay) { color: #657287; }
-.securities-start :deep(.composer-card .perm-pill) { color: #5f6b7c; }
-.securities-start :deep(.composer-card .perm-pill:hover) { color: #2b3f94; }
-.securities-start :deep(.composer-card .perm-pill-label) { font-size: 12px; }
-.securities-start :deep(.composer-attach) { width: 30px; height: 30px; border: 1px solid #e0e5ee; border-radius: 6px; color: #5f6b7c; }
-.securities-start :deep(.toolbar) { padding: 6px 10px 8px; gap: 10px; }
-.securities-start :deep(.toolbar-left), .securities-start :deep(.toolbar-right) { gap: 10px; }
-.securities-start :deep(.perm-pill), .securities-start :deep(.model-pill) { background: transparent; color: #5f6b7c; font-size: 12px; border-radius: 6px; }
-.securities-start :deep(.perm-pill:hover), .securities-start :deep(.model-pill:hover), .securities-start :deep(.composer-attach:hover) { background: #eef1fb; color: #2b3f94; }
-.securities-start :deep(.composer-card:focus-within) { border-color: #2b3f94; box-shadow: 0 0 0 3px #2b3f9414; }
-.securities-start :deep(.send svg) { width: 19px; height: 19px; }
-.securities-start :deep(.send:enabled:hover) { background: #23347c; }
-.attachment-summary { cursor: pointer; background: transparent; border: 0; padding: 0; color: #5f6b7c; font-size: 12px; white-space: nowrap; }
-.workspace-picker { display: flex; align-items: center; gap: 12px; width: 100%; padding-top: 18px; font-size: 13px; color: #5f6b7c; }
+.securities-composer :deep(.model-pill.login-pill .mp-name) { color: #2b3f94; }
+.securities-composer :deep(.composer-placeholder-overlay) { color: #657287; }
+.securities-composer :deep(.composer-card .perm-pill) { color: #5f6b7c; }
+.securities-composer :deep(.composer-card .perm-pill:hover) { color: #2b3f94; }
+.securities-composer :deep(.composer-card .perm-pill-label) { font-size: 12px; }
+.securities-composer :deep(.composer-attach) { width: 30px; height: 30px; border: 1px solid #e0e5ee; border-radius: 6px; color: #5f6b7c; }
+.securities-composer :deep(.toolbar) { padding: 6px 10px 8px; gap: 10px; }
+.securities-composer :deep(.toolbar-left), .securities-composer :deep(.toolbar-right) { gap: 10px; }
+.securities-composer :deep(.perm-pill), .securities-composer :deep(.model-pill) { background: transparent; color: #5f6b7c; font-size: 12px; border-radius: 6px; }
+.securities-composer :deep(.perm-pill:hover), .securities-composer :deep(.model-pill:hover), .securities-composer :deep(.composer-attach:hover) { background: #eef1fb; color: #2b3f94; }
+.securities-composer :deep(.composer-card:focus-within) { border-color: #2b3f94; box-shadow: 0 0 0 3px #2b3f9414; }
+.securities-composer :deep(.send svg) { width: 19px; height: 19px; }
+.securities-composer :deep(.send:enabled:hover) { background: #23347c; }
+.workspace-picker { display: flex; align-items: center; gap: 8px; width: 100%; padding-top: 18px; font-size: 13px; color: #5f6b7c; }
 .workspace-select-wrap { position: relative; min-width: 210px; max-width: 330px; color: #2b3f94; }
 .workspace-select-wrap .ws-anchor { width: 100%; }
-.workspace-select-wrap .ws-chip { width: 100%; min-height: 42px; padding: 8px 12px; gap: 9px; border: 1px solid #e0e5ee; border-radius: 7px; font: inherit; font-weight: 500; color: inherit; background: #f5f7fa; cursor: pointer; }
+.workspace-select-wrap .ws-chip { width: 100%; min-height: 36px; box-sizing: border-box; padding: 6px 12px; gap: 6px; border: 1px solid #e0e5ee; border-radius: 10px; font: inherit; font-weight: 500; color: inherit; background: #f5f7fa; cursor: pointer; }
 .workspace-select-wrap .ws-chip :deep(.kw-icon) { width: 17px; height: 17px; }
 .workspace-select-wrap .chip-trigger-chev { margin-left: auto; }
-.workspace-picker .securities-context { padding: 0; border: 0; color: #657287; background: transparent; cursor: pointer; }
+.workspace-picker .securities-context { min-height: 36px; padding: 4px 8px; border: 0; border-radius: 10px; color: #657287; background: transparent; cursor: pointer; }
 .workspace-picker .securities-context:hover { color: #2b3f94; }
-.mode-switch { display: flex; padding: 4px; gap: 4px; background: #f5f7fa; border-radius: 9px; }
-.mode-switch button { flex: 1; display: flex; align-items: center; justify-content: center; gap: 8px; padding: 9px; background: transparent; border: 0; border-radius: 6px; font-size: 13px; color: #5f6b7c; cursor: pointer; }
+.mode-switch { display: flex; padding: 4px; gap: 4px; background: #f5f7fa; border-radius: 14px; }
+.mode-switch button { flex: 1; display: flex; align-items: center; justify-content: center; gap: 6px; min-height: 36px; padding: 6px 10px; background: transparent; border: 0; border-radius: 10px; font-size: 13px; color: #5f6b7c; cursor: pointer; }
 .mode-switch button[aria-pressed='true'] { background: white; color: #2b3f94; font-weight: 600; }
 .context-actions button { background: transparent; border: 0; color: #5f6b7c; font-size: 13px; }
 @container (max-width: 580px) {
   .workspace-picker { flex-wrap: wrap; }
   .workspace-select-wrap { min-width: 0; max-width: calc(100% - 56px); }
   .securities-start :deep(.perm-pill-label) { display: none; }
-  .attachment-summary { font-size: 10px; white-space: normal; }
 }
 .securities-context-details { display: grid; gap: 20px; color: #202938; }
 .securities-context-details label { display: grid; grid-template-columns: 72px minmax(0, 1fr); align-items: start; gap: 14px; font-size: 12px; line-height: 1.7; }
@@ -1614,7 +1535,6 @@ defineExpose({ loadComposerForEdit, prependComposerTaskPrompt, insertSecuritiesP
 .securities-context-confirm { padding: 8px 20px; border: 1px solid #2b3f94; border-radius: 6px; background: #2b3f94; color: #fff; font: inherit; cursor: pointer; }
 @media (max-width: 650px) {
   .content-wrap.securities-start { padding: 30px 16px; }
-  .securities-brand h1 { font-size: 26px; }
   .chat-suggestions { grid-template-columns: 1fr; }
   .securities-context-details label { grid-template-columns: 60px minmax(0, 1fr); }
 }

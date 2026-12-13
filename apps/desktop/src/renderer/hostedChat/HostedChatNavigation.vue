@@ -15,13 +15,14 @@ const icons = { plugins: 'apps', inspiration: 'sparkles', research: 'chart-line'
 <template>
   <nav class="hosted-chat-nav" :class="{ 'is-mobile': mobile }" :aria-label="t('hostedChat.chatTab')">
     <div class="hosted-chat-nav-actions">
-      <button type="button" :aria-current="!sessionId && !section ? 'page' : undefined" @click="emit('openSession')">
+      <button class="hosted-chat-new" :class="{ 'btn-new-chat': !mobile }" type="button" :aria-current="!sessionId && !section ? 'page' : undefined" @click="emit('openSession')">
         <Icon name="plus" />
         <span>{{ t('sidebar.newChat') }}</span>
       </button>
       <button
         v-for="entry in HOSTED_CHAT_SECTIONS"
         :key="entry"
+        :class="{ 'dashboard-entry': !mobile }"
         type="button"
         :aria-current="section === entry ? 'page' : undefined"
         @click="emit('openSection', entry)"
@@ -46,6 +47,8 @@ const icons = { plugins: 'apps', inspiration: 'sparkles', research: 'chart-line'
     </section>
   </nav>
 </template>
+
+<style scoped src="@moonshot-ai/app-components/sidebar-row-button.css"></style>
 
 <style scoped>
 .hosted-chat-nav {
@@ -90,26 +93,37 @@ const icons = { plugins: 'apps', inspiration: 'sparkles', research: 'chart-line'
 .is-mobile button { min-height: 44px; font-size: var(--text-base); }
 .is-mobile .hosted-chat-nav-sessions { overflow: visible; }
 
-.hosted-chat-nav:not(.is-mobile) { padding-inline: 16px; }
-.hosted-chat-nav:not(.is-mobile) .hosted-chat-nav-actions { display: grid; gap: 3px; }
+.hosted-chat-nav:not(.is-mobile) { padding-inline: var(--sb-inset, 16px); }
+.hosted-chat-nav:not(.is-mobile) .hosted-chat-nav-actions { display: grid; gap: var(--sb-button-row-gap, 1px); }
 .hosted-chat-nav:not(.is-mobile) .hosted-chat-nav-actions button {
-  min-height: 42px;
-  padding: 10px 12px;
-  gap: 11px;
-  border-radius: 7px;
+  box-sizing: border-box;
+  min-height: var(--sb-button-height, 36px);
+  padding: 6px 12px;
+  gap: var(--sb-gap, 11px);
+  border-radius: var(--sb-button-radius, 10px);
   color: var(--color-text-muted);
   font-size: 14px;
 }
 .hosted-chat-nav:not(.is-mobile) .hosted-chat-nav-actions svg { width: 20px; height: 20px; }
 .hosted-chat-nav button[aria-current="page"] { background: var(--color-accent-soft); color: var(--color-accent); font-weight: 600; }
-.hosted-chat-nav:not(.is-mobile) .hosted-chat-nav-actions button[aria-current="page"] { color: var(--color-accent); }
-.hosted-chat-nav:not(.is-mobile) .hosted-chat-nav-actions button:first-child {
-  margin-bottom: 9px;
+.hosted-chat-nav:not(.is-mobile) .hosted-chat-nav-actions .dashboard-entry[aria-current="page"] { color: var(--color-accent); }
+.hosted-chat-nav:not(.is-mobile) .hosted-chat-nav-actions .hosted-chat-new {
+  margin-bottom: 7px;
+  font-weight: 400;
   background: var(--color-accent);
   color: var(--color-text-on-accent);
 }
-.hosted-chat-nav:not(.is-mobile) .hosted-chat-nav-actions button:first-child:hover { background: var(--color-accent-hover); }
+.hosted-chat-nav:not(.is-mobile) .hosted-chat-nav-actions .hosted-chat-new:hover { background: var(--color-accent-hover); }
 .hosted-chat-nav:not(.is-mobile) .hosted-chat-nav-history { margin-top: 20px; }
 .hosted-chat-nav-history h2 { margin: 0 0 8px; font-size: 12px; font-weight: 400; }
-.hosted-chat-nav:not(.is-mobile) .hosted-chat-nav-sessions button { min-height: 38px; padding: 8px 10px; font-size: 13px; }
+.hosted-chat-nav:not(.is-mobile) .hosted-chat-nav-history h2 { margin: 0; padding: 0 8px 8px; }
+.hosted-chat-nav:not(.is-mobile) .hosted-chat-nav-sessions button {
+  min-height: var(--sb-button-height, 36px);
+  padding: 6px 8px;
+  border-radius: var(--sb-button-radius, 10px);
+  font-size: 13px;
+}
+.hosted-chat-nav:not(.is-mobile) .hosted-chat-nav-sessions button + button {
+  margin-top: var(--sb-button-row-gap, 1px);
+}
 </style>

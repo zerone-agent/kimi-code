@@ -315,21 +315,19 @@ describe('findConflict', () => {
   });
 
   it('an explicit override shadows a colliding default of another action', () => {
-    const toggle = shortcutActionById('toggleTerminal')!;
-    expect(effectiveBinding(toggle, {})).toBe('ctrl+`');
-    expect(effectiveBinding(toggle, { openDiffTab: 'ctrl+`' })).toBeNull();
-    expect(effectiveBinding(toggle, { searchSessions: 'ctrl+`' })).toBeNull();
-    expect(effectiveBinding(toggle, { toggleTerminal: 'ctrl+shift+j' })).toBe('ctrl+shift+j');
-    expect(findConflict({}, 'global', 'ctrl+`', 'openDiffTab')).toBe('toggleTerminal');
-    expect(findConflict({ openDiffTab: 'ctrl+`' }, 'global', 'ctrl+`', 'newSession')).toBe('openDiffTab');
-    expect(findConflict({ searchSessions: 'ctrl+`' }, 'global', 'ctrl+`', 'openDiffTab')).toBe('searchSessions');
+    const files = shortcutActionById('toggleFilesPanel')!;
+    expect(effectiveBinding(files, {})).toBe('shift+mod+e');
+    expect(effectiveBinding(files, { searchSessions: 'shift+mod+e' })).toBeNull();
+    expect(effectiveBinding(files, { toggleFilesPanel: 'ctrl+shift+j' })).toBe('ctrl+shift+j');
+    expect(findConflict({}, 'global', 'shift+mod+e', 'newSession')).toBe('toggleFilesPanel');
+    expect(findConflict({ searchSessions: 'shift+mod+e' }, 'global', 'shift+mod+e', 'newSession')).toBe('searchSessions');
   });
 
   it('only shadows defaults when the override actually competes for the same event', () => {
     const search = shortcutActionById('searchSessions')!;
     expect(effectiveBinding(search, { 'composer.newline': 'mod+k' })).toBe('mod+k');
     const newline = shortcutActionById('composer.newline')!;
-    expect(effectiveBinding(newline, { toggleTerminal: 'shift+enter' })).toBeNull();
+    expect(effectiveBinding(newline, { openSettings: 'shift+enter' })).toBeNull();
   });
 });
 
@@ -454,28 +452,6 @@ describe('history navigation registration', () => {
     expect(matchBinding(keyEvent({ key: 'ArrowLeft', code: 'ArrowLeft', altKey: true }), 'alt+arrowleft')).toBe(true);
     expect(MENU_SYNCED_ACTIONS).not.toContain('navigateBack');
     expect(MENU_SYNCED_ACTIONS).not.toContain('navigateForward');
-  });
-});
-
-describe('openDiffTab registration', () => {
-  it('defaults to ctrl+shift+g, global and session-scoped, renderer-dispatched', () => {
-    const action = shortcutActionById('openDiffTab');
-    expect(action).toMatchObject({
-      scope: 'global',
-      defaultBinding: 'ctrl+shift+g',
-      requiresSession: true,
-    });
-    expect(MENU_SYNCED_ACTIONS).not.toContain('openDiffTab');
-    expect(OS_GLOBAL_ACTIONS).not.toContain('openDiffTab');
-  });
-
-  it('matches the physical chord on both platforms', () => {
-    stubPlatform('MacIntel');
-    expect(matchBinding(keyEvent({ key: 'G', code: 'KeyG', ctrlKey: true, shiftKey: true }), 'ctrl+shift+g')).toBe(true);
-    expect(matchBinding(keyEvent({ key: 'g', code: 'KeyG', ctrlKey: true }), 'ctrl+shift+g')).toBe(false);
-    expect(matchBinding(keyEvent({ key: 'G', code: 'KeyG', metaKey: true, shiftKey: true }), 'ctrl+shift+g')).toBe(false);
-    stubPlatform('Win32');
-    expect(matchBinding(keyEvent({ key: 'G', code: 'KeyG', ctrlKey: true, shiftKey: true }), 'ctrl+shift+g')).toBe(true);
   });
 });
 
@@ -694,11 +670,9 @@ describe('isBrowserReservedBinding', () => {
   });
 });
 
-it('binds ctrl+` to the bottom terminal toggle and offers no new-terminal-tab shortcut action', () => {
-  const binding = shortcutActionById('toggleTerminal')!.defaultBinding!;
-  expect(binding).toBe('ctrl+`');
-  expect(MENU_SYNCED_ACTIONS).toContain('toggleTerminal');
-  expect(matchBinding(keyEvent({ key: '`', code: 'Backquote', ctrlKey: true }), binding)).toBe(true);
-  expect(matchBinding(keyEvent({ key: "'", code: 'Quote', ctrlKey: true }), binding)).toBe(false);
-  expect(shortcutActionById('newTerminalTab')).toBeUndefined();
+it('offers no shortcut setting for Changes or Terminal', () => {
+  for (const id of ['openDiffTab', 'toggleTerminal', 'newTerminalTab']) {
+    expect(shortcutActionById(id)).toBeUndefined();
+    expect(MENU_SYNCED_ACTIONS).not.toContain(id);
+  }
 });
