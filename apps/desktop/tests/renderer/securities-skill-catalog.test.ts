@@ -4,6 +4,7 @@ import { installedWorkbenchMethods, workbenchComposerMethods, workbenchSkillCata
 
 it('matches the plugin catalog by native key, namespace and role', () => {
   const research = workbenchSkillCatalog('research', securitiesSkills);
+  expect(research.get('work-account:account')?.title).toBe('客户账户解释');
   expect(research.get('finance-sector-overview:sector-overview')).toMatchObject({ title: '行业深度概览', common: true });
   expect(research.get('stock-technical-analysis')?.category).toBe('公司研究');
   expect(research.get('研究报告检查')?.common).toBe(true);
