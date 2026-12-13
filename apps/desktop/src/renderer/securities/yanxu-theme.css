@@ -1,3 +1,24 @@
+:root {
+  --yanxu-page-width: 832px;
+  --yanxu-page-gutter: 16px;
+  --yanxu-card-radius: 14px;
+  --yanxu-control-radius: 10px;
+  --yanxu-control-height: 32px;
+  --yanxu-card-gap: 12px;
+}
+
+.yanxu-compact-page .ui-button:not(.ui-button--text) {
+  box-sizing: border-box;
+  height: var(--yanxu-control-height);
+  padding-inline: 10px;
+  border-radius: var(--yanxu-control-radius);
+  font-size: 13px;
+}
+
+.yanxu-compact-page .ui-button__content {
+  gap: 6px;
+}
+
 .yanxu-theme {
   --color-bg: light-dark(#fff, #181d29);
   --color-surface: light-dark(#f5f7fa, #1e2534);

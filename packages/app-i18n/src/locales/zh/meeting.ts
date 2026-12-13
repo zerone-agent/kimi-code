@@ -1,6 +1,5 @@
 export default {
   title: '会议',
-  preview: '内容预览',
   import: '导入会议',
   connect: '连接会议服务',
   syncNow: '立即同步',
@@ -10,7 +9,6 @@ export default {
   recent: '最近会议',
   savedInLibrary: '已入库',
   noMatch: '没有匹配的会议',
-  localNote: '同步后的会议记录会合并存入资料库。请使用刷新按钮手动同步。',
   emptyTitle: '让每一次讨论，都有迹可循',
   emptyDesc: '导入会议文件，或连接会议服务获取纪要与转录。',
   content: '会议内容',

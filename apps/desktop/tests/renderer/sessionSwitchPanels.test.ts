@@ -326,7 +326,6 @@ function mountShell(options: { withPanelTabs?: boolean; fetchContent?: (turnId: 
           ? h(PanelTabs, {
               panel,
               layoutMoving: motion.layoutMoving.value,
-              canOpenTerm: false,
               canOpenBrowser: false,
               browserOccluded: false,
               onOpenMedia: vi.fn(),
@@ -534,74 +533,19 @@ describe('session switch panel transitions', () => {
     expect(client.readFileContent).toHaveBeenCalledTimes(3);
   });
 
-  it('snaps session info across session switches and slides it with same-session panel toggles', async () => {
+  it('keeps the file panel available without showing session info', async () => {
     const { panel, host } = mountShell({});
-    panel.openFilesPanel();
     await nextTick();
-    expect(host.querySelector('.session-info-slide-leave-active')).not.toBeNull();
-    await settleTransitions();
+    expect(host.querySelector('.ch-session-info')).toBeNull();
     expect(host.querySelector('.session-info')).toBeNull();
-
-    activeSessionId.value = 'session-b';
-    await nextTick();
-    expect(panel.panelVisible.value).toBe(false);
-    expect(host.querySelector('.session-info.is-sidebar')).not.toBeNull();
-    expect(host.querySelector('.session-info-slide-enter-active')).toBeNull();
-    expect(host.querySelector('.session-info-slide-enter-from')).toBeNull();
-
-    activeSessionId.value = 'session-a';
+    panel.openFilesPanel();
     await nextTick();
     expect(panel.panelVisible.value).toBe(true);
     expect(host.querySelector('.session-info')).toBeNull();
-    expect(host.querySelector('.session-info-slide-leave-active')).toBeNull();
 
     activeSessionId.value = 'session-b';
     await nextTick();
-    panel.openFilesPanel();
-    await nextTick();
-    expect(host.querySelector('.session-info-slide-leave-active')).not.toBeNull();
-  });
-
-  it('keeps one beside-the-panel session info choice across sessions', async () => {
-    const { panel, host } = mountShell({});
-    panel.openFilesPanel();
-    await nextTick();
-    await settleTransitions();
     expect(host.querySelector('.session-info')).toBeNull();
-    host.querySelector<HTMLButtonElement>('.ch-session-info')!.click();
-    await nextTick();
-    expect(host.querySelector('.session-info.is-sidebar')).not.toBeNull();
-    await settleTransitions();
-
-    activeSessionId.value = 'session-b';
-    await nextTick();
-    expect(host.querySelector('.session-info.is-sidebar')).not.toBeNull();
-    panel.openFilesPanel();
-    await nextTick();
-    await settleTransitions();
-    expect(host.querySelector('.session-info.is-sidebar')).not.toBeNull();
-
-    activeSessionId.value = 'session-a';
-    await nextTick();
-    expect(panel.panelVisible.value).toBe(true);
-    expect(host.querySelector('.session-info.is-sidebar')).not.toBeNull();
-    expect(host.querySelector('.session-info-slide-enter-active')).toBeNull();
-  });
-
-  it('keeps the floating session info open across session switches', async () => {
-    setViewportWidth(1000);
-    const { host } = mountShell({});
-    await nextTick();
-    host.querySelector<HTMLButtonElement>('.ch-session-info')!.click();
-    await nextTick();
-    expect(host.querySelector('.session-info.is-floating')).not.toBeNull();
-
-    activeSessionId.value = 'session-b';
-    await nextTick();
-    expect(host.querySelector('.session-info.is-floating')).not.toBeNull();
-    activeSessionId.value = 'session-a';
-    await nextTick();
-    expect(host.querySelector('.session-info.is-floating')).not.toBeNull();
   });
 
   it('keeps a closing panel’s content until its slide ends and drops it at once on a session switch', async () => {

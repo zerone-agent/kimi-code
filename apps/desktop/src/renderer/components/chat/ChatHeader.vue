@@ -24,11 +24,9 @@ const client = useKimiWebClient();
 const sessionViews = sessionViewsStore();
 
 const props = withDefaults(defineProps<{
-  sessionInfoEnabled?: boolean;
   debugContextEnabled?: boolean;
   debugContextActive?: boolean;
 }>(), {
-  sessionInfoEnabled: true,
   debugContextEnabled: false,
   debugContextActive: false,
 });
@@ -37,7 +35,6 @@ const emit = defineEmits<{
   copyAll: [onCopied: (ok: boolean) => void];
   copyFinalSummary: [onCopied: (ok: boolean) => void];
   togglePin: [id: string];
-  toggleSessionInfo: [];
   toggleDebugContext: [];
 }>();
 
@@ -47,9 +44,6 @@ const panelRoot = computed(() => workspacesStore().activePanelRoot);
 const sessionTitle = computed(() => sessionViews.activeSessionTitle);
 const archived = client.activeSessionArchived;
 const pinned = computed(() => sessionViews.activeSessionPinned);
-const sessionInfoTooltip = computed(() =>
-  props.sessionInfoEnabled ? t('header.hideSessionInfo') : t('header.showSessionInfo'),
-);
 const debugContextShortcutKeys = computed(() => resolvedBindingKeys('toggleDebugContext'));
 
 const menuOpen = ref(false);
@@ -457,17 +451,6 @@ const isDev = import.meta.env.DEV;
       :work-dir="panelRoot"
     />
 
-    <IconButton
-      class="ch-session-info"
-      :class="{ open: sessionInfoEnabled }"
-      :label="sessionInfoTooltip"
-      :tooltip="sessionInfoTooltip"
-      :aria-pressed="sessionInfoEnabled"
-      @click="emit('toggleSessionInfo')"
-    >
-      <Icon name="session-info" size="sm" />
-    </IconButton>
-
     <ViewToggles />
 
   </header>
@@ -532,9 +515,6 @@ const isDev = import.meta.env.DEV;
   user-select: text;
 }
 
-.chat-header .ch-session-info { width: var(--icon-button-sm); height: var(--icon-button-sm); border-radius: var(--radius-sm); }
-.chat-header .ch-session-info :deep(svg) { width: var(--p-ic-md); height: var(--p-ic-md); }
-.ch-session-info.open { background: var(--color-well); color: var(--color-text); }
 .ch-spacer { flex: 1; min-width: 0; }
 .ch-menu-grow { flex: 1; min-width: 0; }
 .ch-menu-check { color: var(--color-accent); }

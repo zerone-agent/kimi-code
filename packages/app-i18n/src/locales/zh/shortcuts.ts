@@ -14,8 +14,6 @@ export default {
     openFolder: { label: '打开文件夹', desc: '通过系统原生选择器添加工作目录' },
     openInDefaultApp: { label: '在默认应用中打开', desc: '在默认编辑器或终端中打开当前工作目录' },
     openSettings: { label: '打开设置', desc: '显示或隐藏设置窗口' },
-    toggleTerminal: { label: '切换终端', desc: '显示或隐藏底部终端面板' },
-    openDiffTab: { label: '打开改动', desc: '打开或激活项目改动标签页' },
     toggleFilesPanel: { label: '文件树', desc: '打开或激活文件树标签页，已激活时收起右侧面板' },
     sidebarTabOpen: { label: '进行中标签页', desc: '切换到侧栏的进行中列表' },
     sidebarTabDone: { label: '已完成标签页', desc: '切换到侧栏的已完成列表' },

@@ -215,7 +215,7 @@ export function matchShortcutAction(e: KeyboardEvent, scope: ShortcutScope): Sho
 }
 
 export function terminalPassesChordToPty(e: KeyboardEvent, actionId: string): boolean {
-  if (actionId === 'toggleTerminal' || actionId === 'toggleRightPanel' || actionId === 'nextPanelTab' || actionId === 'previousPanelTab') return false;
+  if (actionId === 'toggleRightPanel' || actionId === 'nextPanelTab' || actionId === 'previousPanelTab') return false;
   if (isMacosDesktop) return e.ctrlKey && !e.metaKey && !e.altKey;
   return true;
 }

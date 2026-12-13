@@ -7,7 +7,6 @@ export default {
     addProjectHint: '添加项目后，在会话中安排任务，即可在这里统一查看。',
     addProject: '添加项目',
     actions: '任务操作：{task}',
-    conversationResult: '按计划在原会话中执行，保留上下文和运行结果。',
     status: '任务状态',
     requirement: '任务内容',
     schedule: '执行计划',
@@ -92,6 +91,7 @@ export default {
     other: '执行错误',
   },
   market: {
+    projectCards: '项目行情卡',
     runId: '批次编号',
     started: '开始时间',
     finished: '结束时间',

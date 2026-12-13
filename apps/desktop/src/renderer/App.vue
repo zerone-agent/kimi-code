@@ -97,8 +97,7 @@ import type { OpenMediaRequest, ToolMedia, TurnAttachment, WorkspaceView } from 
 import { usePageTitle } from '@moonshot-ai/app-client/composables';
 import { useSidebarLayout } from '@moonshot-ai/app-client/composables';
 import { usePanelTabs } from '@moonshot-ai/app-client/composables';
-import { panelApiKey, type PanelApi, type BrowserTabPayload, type BtwTabPayload, type CompactionTabPayload, type FileTabPayload, type PanelLauncherType, type TermTabPayload, type TurnDiffTabPayload, DRAFT_CONTEXT_KEY_PREFIX } from '@moonshot-ai/app-client/panel';
-import { panelLauncherItems } from './lib/panelLauncher';
+import { panelApiKey, type PanelApi, type BrowserTabPayload, type BtwTabPayload, type CompactionTabPayload, type FileTabPayload, type TermTabPayload, type TurnDiffTabPayload, DRAFT_CONTEXT_KEY_PREFIX } from '@moonshot-ai/app-client/panel';
 import { useIsMobile } from '@moonshot-ai/app-client/composables';
 import type { FilePreviewRequest, SwarmMember } from '@moonshot-ai/app-core/client';
 import { collectTurnAttachmentImages } from '@moonshot-ai/app-core/client';
@@ -695,7 +694,7 @@ const SESSION_INTENT_BY_ACTION_SOURCE: Record<'shortcut' | 'menu' | 'button', Se
 };
 
 function runShortcutAction(id: AppActionId, source: 'shortcut' | 'menu' | 'button'): void {
-  if (!showChatPanels.value && ['archiveSession', 'toggleRightPanel', 'toggleSideChat', 'openInDefaultApp', 'newTerminalTab', 'toggleTerminal', 'nextPanelTab', 'previousPanelTab', 'openDiffTab', 'toggleFilesPanel', 'captureScreenshot'].includes(id)) return;
+  if (!showChatPanels.value && ['archiveSession', 'toggleRightPanel', 'toggleSideChat', 'openInDefaultApp', 'newTerminalTab', 'toggleTerminal', 'nextPanelTab', 'previousPanelTab', 'toggleFilesPanel', 'captureScreenshot'].includes(id)) return;
   track('action_invoked', { action: id, source });
   switch (id) {
     case 'openSettings':
@@ -790,9 +789,6 @@ function runShortcutAction(id: AppActionId, source: 'shortcut' | 'menu' | 'butto
       }
       break;
     }
-    case 'openDiffTab':
-      if (client.activeSessionId.value) panel.openDiffDetail();
-      break;
     case 'toggleFilesPanel':
       if (panel.panelVisible.value && panel.activeTab.value?.type === 'files') panel.hidePanel();
       else panel.openFilesPanel();
@@ -895,7 +891,6 @@ function onShortcutKeydown(e: KeyboardEvent): void {
       return;
     }
   }
-  if (id === 'toggleTerminal' && !terminalStore.available) return;
   if (id === 'toggleDebugContext' && !useDebugContextOverlay().debugModeEnabled.value) return;
   if (id === 'captureScreenshot') {
     const bridge = (window as { kimiDesktop?: { captureScreenshot?: unknown } }).kimiDesktop;
@@ -1240,14 +1235,6 @@ watch(deadBtwTabIds, reapPanelTabs);
 
 const canOpenTermTab = computed(() => terminalStore.available && !isMobile.value);
 const canOpenBrowserTab = computed(() => canUseNativeBrowser() && !isMobile.value);
-const sessionInfoAvailableTabs = computed(() => panelLauncherItems({
-  diff: Boolean(client.activeSessionId.value),
-  files: Boolean(client.activeWorkspaceId.value),
-  dashboard: Boolean(client.activeWorkspaceId.value),
-  browser: canOpenBrowserTab.value,
-  term: canOpenTermTab.value,
-  btw: Boolean(client.activeSessionId.value),
-}, t));
 const localPagesCapability = createLocalPagesCapability(() => getLocalFileBrowserBridge()?.browserLocalPagesAllowed() ?? Promise.resolve(false));
 const localHtmlOpener = createLocalHtmlOpener({
   bridge: getLocalFileBrowserBridge(),
@@ -1585,10 +1572,6 @@ const layoutMotion = useLayoutMotion({
   panelElement: () => panelTabsRef.value?.rootEl,
   terminalElement: () => terminalPanelEl.value,
 });
-
-function openSessionInfoTab(type: PanelLauncherType): void {
-  void panelTabsRef.value?.openLauncherTab(type);
-}
 
 const { contextInspectorEnabled } = useContextInspector();
 const disabledContextTabIds = computed(() =>
@@ -2917,16 +2900,8 @@ function handleSelectSession(selection: {
   });
 }
 
-function openPr(url: string): void {
-  if (!url) return;
-  window.open(url, '_blank', 'noopener');
-}
-
 const conversationPaneBindings = computed(() => ({
   mobile: isMobile.value,
-  rightPanelOpen: panel.panelVisible.value,
-  conversationWidth: panel.conversationWidth.value,
-  layoutMoving: layoutMotion.layoutMoving.value,
   mainView: mainView.value,
   sessionId: activeSessionId.value,
   supportsReplyFeedback: supportsReplyFeedback.value,
@@ -2937,17 +2912,10 @@ const conversationPaneBindings = computed(() => ({
   queued: queued.value,
   working: working.value,
   loadingMoreError: loadMoreMessagesError.value,
-  panelTabs: panel.panelTabs.value,
-  availableTabs: sessionInfoAvailableTabs.value,
   onSelectWorkspace: handleDraftWorkspaceSelect,
   onAddWorkspace: () => requestWorkspaceDialog(),
   onOpenWorkspaceFiles: () => panel.openFilesPanel(),
   onOpenWorkspaceFile: (path) => openFileTarget({ path }),
-  onOpenPr: openPr,
-  onOpenDiff: panel.openDiffDetail,
-  onActivateTab: panel.activateTab,
-  onOpenTab: openSessionInfoTab,
-  onShowTabs: panel.showPanel,
   onSubmit: handleSubmit,
   onSteer: handleSteer,
   onLogin: () => openLogin(),
@@ -3121,7 +3089,6 @@ const conversationPaneBindings = computed(() => ({
       :on-open-media="onOpenMedia"
       :on-open-btw="openBtwFromPanel"
       :on-open-term="openTermTab"
-      :can-open-term="canOpenTermTab"
       :can-open-browser="canOpenBrowserTab"
       :browser-occluded="browserOccluded"
       @open-browser-settings="openBrowserSettings"
@@ -3584,8 +3551,7 @@ const conversationPaneBindings = computed(() => ({
   z-index: var(--z-sticky);
   -webkit-app-region: no-drag;
 }
-.app:not(.mobile) :deep(.ch-panel),
-.app:not(.mobile) :deep(.ch-toggles:not(:has(.ch-terminal))),
+.app:not(.mobile) :deep(.ch-toggles),
 .app:not(.mobile) :deep(.ptb-hide) {
   display: none;
 }

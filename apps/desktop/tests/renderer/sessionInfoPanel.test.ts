@@ -23,8 +23,6 @@ import sessionInfoFolderSource from '../../src/renderer/components/chat/SessionI
 import sessionInfoPanelSource from '../../src/renderer/components/chat/SessionInfoPanel.vue?raw';
 import sessionInfoTabsSource from '../../src/renderer/components/chat/SessionInfoTabs.vue?raw';
 import conversationPaneSource from '../../src/renderer/components/chat/ConversationPane.vue?raw';
-import appSource from '../../src/renderer/App.vue?raw';
-import chatHeaderSource from '../../src/renderer/components/chat/ChatHeader.vue?raw';
 import chatDockSource from '../../src/renderer/components/chat/ChatDock.vue?raw';
 import chatPaneSource from '../../../../packages/app-components/src/chat/ChatPane.vue?raw';
 import turnFoldSource from '../../../../packages/app-components/src/chat/TurnFold.vue?raw';
@@ -606,26 +604,6 @@ describe('SessionInfoPanel', () => {
     expect(el.querySelector('[data-folder="/repo/b"]')?.textContent).toContain('非 Git 目录');
   });
 
-  it('wires the overflow action to the right panel', () => {
-    expect(conversationPaneSource).toContain('@show-tabs="emit(\'showTabs\')"');
-    expect(conversationPaneSource).toContain('preserveDraft: true');
-    expect(appSource).toContain('onShowTabs: panel.showPanel');
-    const conversationPanes = appSource.match(/<ConversationPane\b[^>]*\/>/g) ?? [];
-    expect(conversationPanes).toHaveLength(2);
-    for (const pane of conversationPanes) {
-      expect(pane).toContain('v-bind="conversationPaneBindings"');
-    }
-    expect(appSource).not.toContain('commands.compactQueue.queued');
-  });
-
-  it('opens pull requests from the session info panel in the system browser', () => {
-    expect(conversationPaneSource).toContain('@open-pr="(url) => emit(\'openPr\', url)"');
-    expect(appSource).toContain('onOpenPr: openPr');
-    const openPr = appSource.match(/function openPr\(url: string\): void \{([^}]*)\}/)?.[1] ?? '';
-    expect(openPr).toContain("window.open(url, '_blank', 'noopener')");
-    expect(openPr).not.toContain('openBrowserUrl');
-  });
-
   it('uses the sidebar width for the floating panel', () => {
     const sidebarStyle = sessionInfoPanelSource.match(/\.session-info\.is-sidebar\s*\{([^}]*)\}/)?.[1];
     const floatingStyle = sessionInfoPanelSource.match(/\.session-info\.is-floating\s*\{([^}]*)\}/)?.[1];
@@ -1078,15 +1056,6 @@ describe('ActivityNotice compaction timer', () => {
 });
 
 describe('Wide table session info layout', () => {
-  it('leaves session info under user control while a table is expanded', () => {
-    const source = conversationPaneSource;
-    expect(source).toMatch(/<SessionInfoPanel\s+v-if="sessionInfoVisible && !previewChatActive"/);
-    expect(source).toContain(':session-info-enabled="sessionInfoVisible"');
-    expect(source).not.toContain('wideTableActive');
-    expect(source).not.toContain('session-info-disabled');
-    expect(chatHeaderSource).not.toContain('sessionInfoDisabled');
-  });
-
   it('sizes expanded tables against the transcript column instead of the whole conversation', () => {
     const source = conversationPaneSource;
     expect(source).toMatch(/\.panes\.is-transcript \{\s*container-type: inline-size;/);

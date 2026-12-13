@@ -30,8 +30,9 @@ function openDashboard(workspaceId?: string, cardId?: string) {
   else client.openDashboard();
 }
 const overview = computed(() => target.value?.kind === 'overview');
-const showLegacy = ref(false);
+const showAllBoards = ref(false);
 const { customError, customHost, customApi, customizable, executionWorkspaces, modifyDashboard, openingConversation } = useDashboardHost(computed(() => props.project?.workspaceId), client);
+const showProjectCards = computed(() => !customizable.value || showAllBoards.value);
 const detail = computed(() => target.value?.kind === 'detail' ? target.value : undefined);
 const visible = ref(!document.hidden);
 function updateVisibility() { visible.value = !document.hidden; }
@@ -47,7 +48,13 @@ const projects = computed(() => !visible.value || !target.value ? [] : scopedPro
   available: workspaces.visibleWorkspaceIds.has(workspace.id),
 })));
 const data = useMarketDashboard(projects);
-const { cards, loading } = data;
+const { cards } = data;
+const skippedProjects = computed(() => new Set(projectMode.value ? [] : data.projects.value
+  .filter(project => project.workspaceMissing)
+  .map(project => project.id)));
+const overviewProjects = computed(() => data.projects.value.filter(project => !skippedProjects.value.has(project.id)));
+const overviewCards = computed(() => cards.value.filter(row => !skippedProjects.value.has(row.workspaceId)));
+const loading = computed(() => overviewProjects.value.some(project => project.loading));
 const detailProject = computed(() => data.projects.value.find(project => project.id === detail.value?.workspaceId));
 const detailError = computed(() => detail.value && data.cardError(detail.value.workspaceId, detail.value.cardId));
 const selected = computed(() => cards.value.find(row => row.workspaceId === detail.value?.workspaceId && row.card.cardId === detail.value?.cardId));
@@ -83,7 +90,7 @@ function onOverviewScroll() {
     scrollRestore = undefined;
   }
 }
-watch([overview, loading, grid, cards], ([showing, busy, element]) => {
+watch([overview, loading, grid, overviewCards], ([showing, busy, element]) => {
   if (!showing || !element || !scrollRestore) return;
   onOverviewScroll();
   if (!scrollRestore) return;
@@ -99,10 +106,10 @@ watch([overview, loading, grid, cards], ([showing, busy, element]) => {
 }, { flush: 'post' });
 
 const visibleCards = ref(new Set<string>());
-const gridKeys = computed(() => JSON.stringify(cards.value.map(row => row.key)));
-watch([grid, overview, visible], ([root, showing, foreground], _, cleanup) => {
+const gridKeys = computed(() => JSON.stringify(overviewCards.value.map(row => row.key)));
+watch([grid, overview, visible, showProjectCards], ([root, showing, foreground, projectCardsShown], _, cleanup) => {
   visibleCards.value = new Set();
-  if (!root || !showing || !foreground) return;
+  if (!root || !showing || !foreground || !projectCardsShown) return;
   const observed = new Set<HTMLElement>();
   const observer = new IntersectionObserver(entries => {
     for (const entry of entries) {
@@ -222,17 +229,20 @@ async function retryCard(workspaceId: string, cardId: string) {
 <template>
   <component :is="projectMode ? 'section' : 'main'" v-show="active" class="dashboard-main conversation-layout" :class="{ 'dashboard-panel': projectMode, 'yanxu-theme': !projectMode, 'dashboard-macos': isMacosDesktop && !props.mobile && !projectMode }">
     <div v-if="isMacosDesktop && !props.mobile && !projectMode" class="conversation-top-drag macos-desktop" aria-hidden="true" />
-    <div v-if="customizable && overview && !showLegacy && customApi" class="dashboard-scroll conversation-scroll">
-      <p v-if="customError" class="custom-error" role="alert">{{ customError }}</p>
-      <CustomDashboard :key="customHost ?? 'local'" :api="customApi" :active="active" :opening-conversation="openingConversation" :workspace-id="props.project?.workspaceId ?? undefined" :execution-workspaces="executionWorkspaces" @modify="modifyDashboard" @legacy="showLegacy = true">
-        <template #html-widget="slot">
-          <DashboardHtmlWidget :board="slot.board" :widget="slot.widget" :api="customApi" :workspaces="executionWorkspaces" :selecting="slot.selecting" @target="slot.onTarget" @saved="slot.onSaved" @error="slot.onError" />
-        </template>
-      </CustomDashboard>
-    </div>
-    <div v-if="target && !projectMissing" v-show="overview && (!customizable || showLegacy)" ref="grid" class="dashboard-scroll conversation-scroll" @scroll.passive="onOverviewScroll">
-      <button v-if="customizable" class="custom-return" @click="showLegacy = false">返回自定义看板</button>
-      <WorkspaceDashboard :cards="cards" :projects="data.projects.value" :loading="loading"
+    <div v-if="target && !projectMissing" v-show="overview" ref="grid" class="dashboard-scroll conversation-scroll" @scroll.passive="onOverviewScroll">
+      <template v-if="customizable && customApi">
+        <p v-if="customError" class="custom-error" role="alert">{{ customError }}</p>
+        <CustomDashboard v-model:show-all-boards="showAllBoards" :key="customHost ?? 'local'" :api="customApi" :active="active && overview" :opening-conversation="openingConversation" :workspace-id="props.project?.workspaceId ?? undefined" :execution-workspaces="executionWorkspaces" @modify="modifyDashboard">
+          <template #html-widget="slot">
+            <DashboardHtmlWidget :board="slot.board" :widget="slot.widget" :api="customApi" :workspaces="executionWorkspaces" :selecting="slot.selecting" @target="slot.onTarget" @saved="slot.onSaved" @error="slot.onError" />
+          </template>
+          <template #directory-footer>
+            <WorkspaceDashboard embedded :cards="overviewCards" :projects="overviewProjects" :loading="loading"
+              @open="openDashboard" @refresh="data.refresh" @reload="data.reload" @retry="retryCard" />
+          </template>
+        </CustomDashboard>
+      </template>
+      <WorkspaceDashboard v-else :cards="overviewCards" :projects="overviewProjects" :loading="loading"
         @open="openDashboard" @refresh="data.refresh" @reload="data.reload" @retry="retryCard" />
     </div>
     <div v-if="detail" class="dashboard-scroll conversation-scroll">
@@ -265,8 +275,7 @@ async function retryCard(workspaceId: string, cardId: string) {
 .yanxu-theme :deep(.board-tabs button.current) { background: var(--color-accent-soft); }
 .yanxu-theme :deep(.board-tab.current button),
 .yanxu-theme :deep(.board-tabs button.current) { color: var(--color-accent); }
-.yanxu-theme :deep(.dashboard-card),
-.yanxu-theme :deep(.board article) { border-radius: 8px; background-color: var(--color-surface); }
+.yanxu-theme :deep(.dashboard-card) { background: var(--color-bg); }
 .yanxu-theme :deep(.card-indicator) { background: var(--color-accent); }
 .yanxu-theme :deep(.board-message.error) { color: var(--color-danger); }
 .yanxu-theme :deep(.facts),
@@ -284,5 +293,4 @@ async function retryCard(workspaceId: string, cardId: string) {
 .yanxu-theme :deep(.candle-chart .legend-ma20) { color: var(--yanxu-chart-secondary); }
 .detail-fallback { padding: clamp(18px, 4vw, 56px); }
 .custom-error { padding: 12px 24px; color: var(--color-danger, #b42318); }
-.custom-return { margin: 12px 24px 0; padding: 6px 12px; }
 </style>

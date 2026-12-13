@@ -6,7 +6,7 @@ import type { ChatTurn, ConversationStatus, OpenMediaRequest, QueuedPromptView, 
 import type { QuestionResponse } from '../../api/types';
 import { useSidebarTabs } from '@moonshot-ai/app-core/composables';
 import { ChatPane, JumpToBottomPill } from '@moonshot-ai/app-components';
-import { HostNotice, resolveCompactPhase, WorkspaceIcon } from '@moonshot-ai/app-components/support';
+import { HostNotice, WorkspaceIcon } from '@moonshot-ai/app-components/support';
 import { hostsStore } from '@moonshot-ai/app-client/stores';
 import { ErrorBoundary } from '@moonshot-ai/app-components';
 import ChatHeader from './ChatHeader.vue';
@@ -15,8 +15,6 @@ import { Composer } from '@moonshot-ai/app-components';
 import { WorkspaceTrustDialog } from '@moonshot-ai/app-components';
 import ChatDock from './ChatDock.vue';
 import PreviewChatOverlay from './PreviewChatOverlay.vue';
-import SessionInfoPanel from './SessionInfoPanel.vue';
-import { useSessionInfoLayout, useSessionInfoMotion } from '../../composables/useSessionInfoLayout';
 import { toHtmlEl, useTranscriptScrollBinding } from '../../composables/useTranscriptScroll';
 import { useTranscriptStabilityProbe } from '../../composables/useTranscriptStabilityProbe';
 import WorkspaceHome from './WorkspaceHome.vue';
@@ -48,10 +46,7 @@ import { useKimiWebClient } from '@moonshot-ai/app-client/client';
 import { workspacesStore, sessionRuntimeStore } from '@moonshot-ai/app-client/stores';
 import { useAppDialogs } from '@moonshot-ai/app-client/composables';
 import type { SelectionActionPayload } from '@moonshot-ai/app-client/lib';
-import type { PanelTab } from '@moonshot-ai/app-client/composables';
-import type { PanelLauncherType } from '@moonshot-ai/app-client/panel';
 import { panelApiKey } from '@moonshot-ai/app-client/panel';
-import type { PanelLauncherItem } from '../../lib/panelLauncher';
 import { turnHasOutput, turnTocTitle } from '@moonshot-ai/app-components';
 import type {
   ComposerCommandPayload,
@@ -78,12 +73,7 @@ const props = defineProps<{
   working?: boolean;
   mobile?: boolean;
   loadingMoreError?: boolean;
-  rightPanelOpen?: boolean;
-  conversationWidth?: number;
-  layoutMoving?: boolean;
   mainView?: import('@moonshot-ai/app-client/client').MainView;
-  panelTabs?: PanelTab[];
-  availableTabs?: PanelLauncherItem[];
 }>();
 
 const feedbackCommands: readonly SlashCommand[] = [{ name: '/feedback', desc: 'feedback.send', noArgs: true }];
@@ -105,11 +95,6 @@ const emit = defineEmits<{
   addWorkspace: [];
   openWorkspaceFiles: [];
   openWorkspaceFile: [path: string];
-  openPr: [url: string];
-  openDiff: [root: string];
-  activateTab: [id: string];
-  openTab: [type: PanelLauncherType];
-  showTabs: [];
   togglePin: [id: string];
 }>();
 
@@ -165,7 +150,6 @@ const turnActive = client.turnActive;
 const starting = client.isStartingFirstPrompt;
 const sessionLoading = client.sessionLoading;
 const compaction = client.compaction;
-const compactPhase = computed(() => resolveCompactPhase(compaction.value, props.queued));
 const hasMoreMessages = client.hasMoreMessages;
 const loadingMore = client.loadingMoreMessages;
 const workspaces = client.workspacesView;
@@ -211,24 +195,6 @@ const isEmptyDraft = computed(() => turns.value.length === 0 && !sessionLoading.
 const showTrustDialog = computed(
   () => chatActive.value && trustDenied.value && (trustGateOpen.value || (isEmptyDraft.value && !trustRejected.value)),
 );
-
-const sessionInfoSessionId = computed(() => props.sessionId ?? '');
-const sessionInfoEligible = computed(() =>
-  !props.mobile && chatActive.value && !isEmptyDraft.value,
-);
-const conversationWidth = computed(() => props.conversationWidth ?? 0);
-const activeSessionId = computed(() => props.sessionId);
-const rightPanelOpen = computed(() => props.rightPanelOpen === true);
-const {
-  mode: sessionInfoMode,
-  visible: sessionInfoVisible,
-  toggle: toggleSessionInfo,
-} = useSessionInfoLayout({
-  conversationWidth,
-  activeSessionId,
-  rightPanelOpen,
-  eligible: sessionInfoEligible,
-});
 
 function onRejectTrust(): void {
   trustGateOpen.value = false;
@@ -579,15 +545,6 @@ const conversationTocItems = computed<ConversationTocItem[]>(() =>
       title: tocTitle(turn),
     })),
 );
-
-const sessionInfoAnimated = useSessionInfoMotion({
-  shown: sessionInfoVisible,
-  mode: sessionInfoMode,
-  activeSessionId,
-  eligible: sessionInfoEligible,
-  rightPanelOpen,
-  layoutMoving: computed(() => props.layoutMoving === true),
-});
 
 const pendingQuestion = computed<UIQuestion | undefined>(() =>
   questions.value.length > 0 ? questions.value[0] : undefined,
@@ -990,13 +947,11 @@ defineExpose({ loadComposerForEdit, prependComposerTaskPrompt, insertSecuritiesP
   <section class="con conversation-layout" :class="{ mobile }">
     <ChatHeader
       v-if="chatActive && !mobile && !(turns.length === 0 && !sessionLoading)"
-      :session-info-enabled="sessionInfoVisible"
       :debug-context-enabled="debugModeEnabled && Boolean(sessionId)"
       :debug-context-active="showDebugContext"
       @copy-all="(onCopied) => chatPaneRef?.copyConversation(onCopied)"
       @copy-final-summary="(onCopied) => chatPaneRef?.copyFinalSummary(onCopied)"
       @toggle-pin="(id) => emit('togglePin', id)"
-      @toggle-session-info="toggleSessionInfo"
       @toggle-debug-context="toggleDebugContext"
     />
     <div
@@ -1334,28 +1289,6 @@ defineExpose({ loadComposerForEdit, prependComposerTaskPrompt, insertSecuritiesP
         @click="scrollToBottom(true)"
       />
       </div>
-      <Transition name="session-info-slide" :css="sessionInfoAnimated">
-      <SessionInfoPanel
-        v-if="sessionInfoVisible && !previewChatActive"
-        :key="sessionInfoMode"
-        :session-id="sessionInfoSessionId"
-        :mode="sessionInfoMode"
-        :ctx-used="status.ctxUsed"
-        :ctx-max="status.ctxMax"
-        :model-id="status.modelId"
-        :running="client.activity.value !== 'idle'"
-        :has-messages="turns.length > 0 || Boolean(working)"
-        :compact-phase="compactPhase"
-        :tabs="panelTabs ?? []"
-        :available="availableTabs ?? []"
-        @open-pr="(url) => emit('openPr', url)"
-        @open-diff="(root) => emit('openDiff', root)"
-        @activate="(id) => emit('activateTab', id)"
-        @open="(type) => emit('openTab', type)"
-        @show-tabs="emit('showTabs')"
-        @compact="handleComposerCommand({ cmd: '/compact', attachments: [], preserveDraft: true })"
-      />
-      </Transition>
     </div>
     </PreviewChatOverlay>
 
@@ -1465,15 +1398,6 @@ defineExpose({ loadComposerForEdit, prependComposerTaskPrompt, insertSecuritiesP
   flex-direction: column;
   position: relative;
 }
-.chat-layout > .session-info-slide-enter-active.is-sidebar,
-.chat-layout > .session-info-slide-leave-active.is-sidebar {
-  overflow: hidden;
-  transition: width var(--motion-layout);
-}
-.chat-layout > .session-info-slide-enter-from.is-sidebar,
-.chat-layout > .session-info-slide-leave-to.is-sidebar {
-  width: 0;
-}
 .chat-scroll {
   flex: 1;
   min-height: 0;
@@ -1558,9 +1482,9 @@ defineExpose({ loadComposerForEdit, prependComposerTaskPrompt, insertSecuritiesP
 .securities-start .empty-composer:not(.expanded) :deep(.ph) { min-height: 62px; font-size: 15px; line-height: 1.8; color: #202938; }
 .securities-start .empty-composer :deep(.send) { background: #2b3f94; color: #fff; border-radius: 8px; }
 .securities-context, .context-actions { display: flex; align-items: center; justify-content: center; gap: 14px; padding: 4px 14px; color: #5f6b7c; font-size: 12px; }
-.chat-context { width: 100%; min-height: 42px; border: 0; border-radius: 0 0 10px 10px; background: #f5f7fa; cursor: pointer; }
+.chat-context { width: 100%; min-height: 36px; border: 0; border-radius: 0 0 10px 10px; background: #f5f7fa; cursor: pointer; }
 .securities-context > svg { width: 16px; height: 16px; }
-.context-actions button { display: inline-flex; align-items: center; gap: 6px; padding: 8px 0; cursor: pointer; }
+.context-actions button { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 6px 8px; border-radius: 10px; cursor: pointer; }
 .securities-context:hover, .context-actions button:hover { color: #2b3f94; }
 .chat-suggestions { width: 100%; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 32px; }
 .chat-suggestions button { display: flex; flex-direction: column; gap: 4px; padding: 15px 16px; border: 1px solid #e0e5ee; border-radius: 10px; background: #fff; color: #202938; text-align: left; cursor: pointer; font: inherit; }
@@ -1588,16 +1512,16 @@ defineExpose({ loadComposerForEdit, prependComposerTaskPrompt, insertSecuritiesP
 .securities-start :deep(.send svg) { width: 19px; height: 19px; }
 .securities-start :deep(.send:enabled:hover) { background: #23347c; }
 .attachment-summary { cursor: pointer; background: transparent; border: 0; padding: 0; color: #5f6b7c; font-size: 12px; white-space: nowrap; }
-.workspace-picker { display: flex; align-items: center; gap: 12px; width: 100%; padding-top: 18px; font-size: 13px; color: #5f6b7c; }
+.workspace-picker { display: flex; align-items: center; gap: 8px; width: 100%; padding-top: 18px; font-size: 13px; color: #5f6b7c; }
 .workspace-select-wrap { position: relative; min-width: 210px; max-width: 330px; color: #2b3f94; }
 .workspace-select-wrap .ws-anchor { width: 100%; }
-.workspace-select-wrap .ws-chip { width: 100%; min-height: 42px; padding: 8px 12px; gap: 9px; border: 1px solid #e0e5ee; border-radius: 7px; font: inherit; font-weight: 500; color: inherit; background: #f5f7fa; cursor: pointer; }
+.workspace-select-wrap .ws-chip { width: 100%; min-height: 36px; box-sizing: border-box; padding: 6px 12px; gap: 6px; border: 1px solid #e0e5ee; border-radius: 10px; font: inherit; font-weight: 500; color: inherit; background: #f5f7fa; cursor: pointer; }
 .workspace-select-wrap .ws-chip :deep(.kw-icon) { width: 17px; height: 17px; }
 .workspace-select-wrap .chip-trigger-chev { margin-left: auto; }
-.workspace-picker .securities-context { padding: 0; border: 0; color: #657287; background: transparent; cursor: pointer; }
+.workspace-picker .securities-context { min-height: 36px; padding: 4px 8px; border: 0; border-radius: 10px; color: #657287; background: transparent; cursor: pointer; }
 .workspace-picker .securities-context:hover { color: #2b3f94; }
-.mode-switch { display: flex; padding: 4px; gap: 4px; background: #f5f7fa; border-radius: 9px; }
-.mode-switch button { flex: 1; display: flex; align-items: center; justify-content: center; gap: 8px; padding: 9px; background: transparent; border: 0; border-radius: 6px; font-size: 13px; color: #5f6b7c; cursor: pointer; }
+.mode-switch { display: flex; padding: 4px; gap: 4px; background: #f5f7fa; border-radius: 14px; }
+.mode-switch button { flex: 1; display: flex; align-items: center; justify-content: center; gap: 6px; min-height: 36px; padding: 6px 10px; background: transparent; border: 0; border-radius: 10px; font-size: 13px; color: #5f6b7c; cursor: pointer; }
 .mode-switch button[aria-pressed='true'] { background: white; color: #2b3f94; font-weight: 600; }
 .context-actions button { background: transparent; border: 0; color: #5f6b7c; font-size: 13px; }
 @container (max-width: 580px) {

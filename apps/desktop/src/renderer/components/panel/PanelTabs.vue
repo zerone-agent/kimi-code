@@ -42,7 +42,6 @@ const props = defineProps<{
   onOpenMedia: (payload: OpenMediaRequest) => void;
   onOpenBtw: () => Promise<unknown> | void;
   onOpenTerm: () => Promise<unknown> | void;
-  canOpenTerm: boolean;
   canOpenBrowser: boolean;
   browserOccluded: boolean;
   onQuoteAction: (payload: SelectionActionPayload) => void;
@@ -480,10 +479,8 @@ watch(
         :expanded="panel.panelExpanded.value"
         :visible="panel.panelVisible.value"
         :can-expand="!isMobile && props.panel.panelCanExpand.value"
-        :can-open-diff="Boolean(client.activeSessionId.value)"
         :can-open-files="Boolean(client.activeWorkspaceId.value)"
         :can-open-dashboard="Boolean(client.activeWorkspaceId.value)"
-        :can-open-term="canOpenTerm"
         :can-open-browser="canOpenBrowser"
         :can-fork-browser="Boolean(client.activeSessionId.value)"
         :browser-states="browserStates"
@@ -563,10 +560,8 @@ watch(
         />
         <PanelLauncher
           v-if="!activeBinding && panel.panelTabs.value.length === 0"
-          :can-open-diff="Boolean(client.activeSessionId.value)"
           :can-open-files="Boolean(client.activeWorkspaceId.value)"
           :can-open-dashboard="Boolean(client.activeWorkspaceId.value)"
-          :can-open-term="canOpenTerm"
           :can-open-browser="canOpenBrowser"
           :can-open-btw="Boolean(client.activeSessionId.value)"
           @open="onAddTab"

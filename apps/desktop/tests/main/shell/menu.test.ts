@@ -337,31 +337,14 @@ describe('menuTemplate', () => {
     expect(fileItems.find((item) => item.id === 'open-folder')?.accelerator).toBeUndefined();
   });
 
-  it('View menu carries Toggle Terminal, wired, with the accelerator following the binding', () => {
-    const zhView = submenuItems(menuTemplate(true, 'zh').find((item) => item.label === '视图') as MenuItemConstructorOptions);
-    const zhItem = zhView.find((item) => item.id === 'toggle-terminal');
-    expect(zhItem).toMatchObject({ label: '切换终端', accelerator: 'Control+`' });
-    expect(typeof zhItem?.click).toBe('function');
-
-    const enView = submenuItems(menuTemplate(true, 'en').find((item) => item.label === 'View') as MenuItemConstructorOptions);
-    expect(enView.find((item) => item.id === 'toggle-terminal')).toMatchObject({ label: 'Toggle Terminal' });
-
-    const zhFile = submenuItems(menuTemplate(true, 'zh').find((item) => item.label === '文件') as MenuItemConstructorOptions);
-    const newTab = zhFile.find((item) => item.id === 'new-terminal-tab');
-    expect(newTab).toMatchObject({ label: '新建终端' });
-    expect(newTab?.accelerator).toBeUndefined();
-    expect(typeof newTab?.click).toBe('function');
-
-    const rebound = submenuItems(
-      menuTemplate(true, 'en', { toggleTerminal: 'shift+mod+t' }).find((item) => item.label === 'View') as MenuItemConstructorOptions,
-    );
-    expect(rebound.find((item) => item.id === 'toggle-terminal')).toMatchObject({
-      accelerator: 'Shift+CommandOrControl+T',
-    });
-    const unassigned = submenuItems(
-      menuTemplate(true, 'en', { toggleTerminal: null }).find((item) => item.label === 'View') as MenuItemConstructorOptions,
-    );
-    expect(unassigned.find((item) => item.id === 'toggle-terminal')?.accelerator).toBeUndefined();
+  it('keeps terminal menu commands clickable without registering accelerators', () => {
+    const template = menuTemplate(true, 'en', { toggleTerminal: 'shift+mod+t' });
+    const view = submenuItems(template.find((item) => item.label === 'View') as MenuItemConstructorOptions);
+    const file = submenuItems(template.find((item) => item.label === 'File') as MenuItemConstructorOptions);
+    for (const item of [view.find((entry) => entry.id === 'toggle-terminal'), file.find((entry) => entry.id === 'new-terminal-tab')]) {
+      expect(typeof item?.click).toBe('function');
+      expect(item?.accelerator).toBeUndefined();
+    }
   });
 
   it('strips every accelerator outside the edit menu while suspended (shortcut recording)', () => {
@@ -386,10 +369,6 @@ describe('menuTemplate', () => {
     const settings = appItems.find((item) => item.id === 'open-settings');
     expect(settings?.accelerator).toBeUndefined();
     expect(settings?.registerAccelerator).toBe(false);
-    const viewItems = submenuItems(template.find((item) => item.label === 'View') as MenuItemConstructorOptions);
-    const toggle = viewItems.find((item) => item.id === 'toggle-terminal');
-    expect(toggle?.accelerator).toBeUndefined();
-    expect(toggle?.registerAccelerator).toBe(false);
     const fileItems = submenuItems(template.find((item) => item.label === 'File') as MenuItemConstructorOptions);
     expect(fileItems.find((item) => item.id === 'new-chat')?.accelerator).toBe('CommandOrControl+N');
     expect(walkItems(template).some((item) => item.role !== undefined)).toBe(true);

@@ -111,5 +111,13 @@ const icons = { plugins: 'apps', inspiration: 'sparkles', research: 'chart-line'
 .hosted-chat-nav:not(.is-mobile) .hosted-chat-nav-actions button:first-child:hover { background: var(--color-accent-hover); }
 .hosted-chat-nav:not(.is-mobile) .hosted-chat-nav-history { margin-top: 20px; }
 .hosted-chat-nav-history h2 { margin: 0 0 8px; font-size: 12px; font-weight: 400; }
-.hosted-chat-nav:not(.is-mobile) .hosted-chat-nav-sessions button { min-height: 38px; padding: 8px 10px; font-size: 13px; }
+.hosted-chat-nav:not(.is-mobile) .hosted-chat-nav-sessions button {
+  min-height: var(--sb-button-height, 36px);
+  padding: 6px 10px;
+  border-radius: var(--sb-button-radius, 10px);
+  font-size: 13px;
+}
+.hosted-chat-nav:not(.is-mobile) .hosted-chat-nav-sessions button + button {
+  margin-top: var(--sb-button-row-gap, 1px);
+}
 </style>
