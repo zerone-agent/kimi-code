@@ -106,4 +106,8 @@ export class EditDashboardTool implements AgentTool<EditDashboardInput> {
 
 registerAgentToolService(IEditDashboardTool, EditDashboardTool, {
   name: 'EditDashboard', domain: 'dashboard',
+  when: accessor => {
+    const kind = accessor.get(ISessionContext).clientKind;
+    return kind === 'desktop' || kind === 'desktop/rc' || kind === 'cli/web' || kind === 'cli/rc';
+  },
 });

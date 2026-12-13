@@ -98,6 +98,7 @@ it('isolates project dashboards and global boards with private bindings by calle
 const editTest = base.extend<KapFixtures<RunningServer>>(kapFixtures({
   startServer,
   env: PRODUCT_DEFAULT_READ_MODEL,
+  serverOptions: { clientKind: 'desktop' },
 }));
 
 editTest('edits the granted existing widget through a model tool call and rejects a different conversation', { timeout: 30000 }, async ({ kap, model }) => {
@@ -166,6 +167,19 @@ editTest('advertises dashboard tools without an experimental flag', async ({ kap
   await kap.prompt(session.id, 'Hello');
   await kap.waitIdle(session.id);
   expect(model.requests('main')[0]?.tools).toContain('EditDashboard');
+});
+
+const cliTest = base.extend<KapFixtures<RunningServer>>(kapFixtures({
+  startServer,
+  env: PRODUCT_DEFAULT_READ_MODEL,
+}));
+
+cliTest('keeps EditDashboard out of ordinary CLI model requests', async ({ kap, model }) => {
+  const session = await kap.createSession();
+  model.script(say('Hello.'));
+  await kap.prompt(session.id, 'Hello');
+  await kap.waitIdle(session.id);
+  expect(model.requests('main')[0]?.tools).not.toContain('EditDashboard');
 });
 
 it('authorizes exact file and task bindings over KAP and returns idempotent task run identities', { timeout: 30000 }, async () => {
