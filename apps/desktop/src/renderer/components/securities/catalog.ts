@@ -414,6 +414,14 @@ export const securitiesPlugins: ReadonlyArray<{
   },
 ] as const;
 
+export function workbenchSkillName(skill: SecuritiesSkill): string {
+  return skill.id.replace(/^kimi:/, 'kimi-');
+}
+
+export function workbenchPluginId(skill: SecuritiesSkill): string {
+  return 'work-' + workbenchSkillName(skill);
+}
+
 export function securitiesTaskPrompt(
   skill: SecuritiesSkill,
   context: { company: string; period: string; materials: string },

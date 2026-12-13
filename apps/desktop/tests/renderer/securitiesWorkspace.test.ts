@@ -76,7 +76,21 @@ async function defaultFetchCatalog(url: string): Promise<Response> {
 }
 const fetchCatalog = vi.fn(defaultFetchCatalog);
 
+function readManifest(file: Blob): Promise<string> {
+  const reader = new FileReader();
+  return new Promise<string>((resolve, reject) => {
+    reader.onload = () => {
+      if (typeof reader.result === 'string') resolve(reader.result);
+      else reject(new Error('Expected uploaded JSON text'));
+    };
+    reader.onerror = reject;
+    reader.readAsText(file);
+  });
+}
+
+let installedMarkdown = '';
 beforeEach(() => {
+  installedMarkdown = '';
   fetchCatalog.mockReset().mockImplementation(defaultFetchCatalog);
   vi.stubGlobal('fetch', fetchCatalog);
   vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
@@ -85,7 +99,18 @@ beforeEach(() => {
   installRow.mockReset().mockResolvedValue('installed');
   setEnabled.mockReset();
   state.busy = {};
-  fakes.uploadFile.mockReset();
+  fakes.uploadFile.mockReset().mockImplementation(async ({ file }: { file: Blob }) => {
+    const content = await readManifest(file);
+    const manifest = JSON.parse(content);
+    installedMarkdown = manifest.skill.markdown;
+    return { id: manifest.name };
+  });
+  installSource.mockImplementation(async (source: string) => {
+    const id = source.slice('upload:'.length);
+    const installedPlugin = { id, displayName: id, enabled: true, state: 'ok', skillCount: 1 };
+    rows.value = [{ id, displayName: id, installedPlugin }] as PluginViewModel[];
+    return installedPlugin;
+  });
   fakes.client = client;
   fakes.plugins = {
     state,
@@ -299,6 +324,27 @@ describe('证券办公入口', () => {
     expect(host.querySelector('.skill-catalog')?.textContent).toContain('客户账户解释');
   });
 
+  it('首次使用旧版工作方法时先安装本地技能，失败时保留原记录', async () => {
+    const securities = useSecurities();
+    securities.install('account');
+    const prompt = vi.fn();
+    await mount(Capabilities, { onPrompt: prompt });
+    button('技能').click();
+    await nextTick();
+    button('我的').click();
+    await nextTick();
+    installSource.mockRejectedValueOnce(new Error('写入失败'));
+    button('使用技能').click();
+    await vi.waitFor(() => expect(host.textContent).toContain('写入失败'));
+    expect(prompt).not.toHaveBeenCalled();
+    expect(securities.installed.value).toContain('account');
+    button('使用技能').click();
+    await vi.waitFor(() => expect(prompt).toHaveBeenCalledWith(
+      expect.objectContaining({ nativeSkill: 'work-account:account' }), '请使用 客户账户解释 技能。',
+    ));
+    expect(securities.installed.value).not.toContain('account');
+  });
+
   it('搜索、安装技能并从详情在对话中启动同一任务', async () => {
     const prompt = vi.fn();
     await mount(Capabilities, { onPrompt: prompt });
@@ -314,7 +360,7 @@ describe('证券办公入口', () => {
     expect(card.textContent).toContain('客户账户解释');
     button('安装', card).click();
     await nextTick();
-    expect(card.textContent).toContain('已安装');
+    await vi.waitFor(() => expect(card.textContent).toContain('已安装'));
     card.querySelector<HTMLButtonElement>('.skill-card-main')!.click();
     await nextTick();
     const dialog = document.querySelector('[role="dialog"]')!;
@@ -325,10 +371,9 @@ describe('证券办公入口', () => {
       id: 'account',
       role: 'wealth',
     });
-    expect(prompt.mock.calls[0]?.[1]).toContain('客户可读的账户变化说明');
-    expect(
-      JSON.parse(localStorage.getItem('kimi-web.securities')!).installed,
-    ).toContain('account');
+    expect(installedMarkdown).toContain('客户可读的账户变化说明');
+    expect(prompt.mock.calls[0]?.[0].nativeSkill).toBe('work-account:account');
+    expect(prompt.mock.calls[0]?.[1]).toBe('请使用 客户账户解释 技能。');
   });
 
   it('显示真实授权状态并进入已有插件授权界面', async () => {
@@ -440,6 +485,22 @@ describe('证券办公入口', () => {
     button('查看所有插件').click();
     await nextTick();
     expect(host.querySelectorAll('[aria-labelledby="securities-code-plugins"] .plugin-catalog-card')).toHaveLength(1);
+  });
+
+  it('从技能插件详情进入对话时也只插入技能引用和短提示', async () => {
+    const prompt = vi.fn();
+    rows.value = [{
+      id: 'work-account',
+      displayName: '客户账户解释',
+      installedPlugin: { id: 'work-account', enabled: true, state: 'ok', skillCount: 1 },
+    } as PluginViewModel];
+    await mount(Capabilities, { onPrompt: prompt });
+    button('查看详情 ↗', host.querySelector('.plugin-catalog-card')!).click();
+    await nextTick();
+    button('在对话中使用').click();
+    expect(prompt).toHaveBeenCalledWith(
+      expect.objectContaining({ nativeSkill: 'work-account:account' }), '请使用 客户账户解释 技能。',
+    );
   });
 
   it('安装插件并启用后可以在对话中使用', async () => {
@@ -569,12 +630,12 @@ describe('证券办公入口', () => {
     await nextTick();
     button('安装技能').click();
     await vi.waitFor(() => expect(document.querySelector('.bundle-picker select')).not.toBeNull());
-    expect(button('使用技能').disabled).toBe(true);
+    expect(button('使用技能', document.querySelector('[role="dialog"]')!).disabled).toBe(true);
     const select = document.querySelector<HTMLSelectElement>('.bundle-picker select')!;
     select.value = 'baoyu-second';
     select.dispatchEvent(new Event('change'));
     await nextTick();
-    button('使用技能').click();
+    button('使用技能', document.querySelector('[role="dialog"]')!).click();
     expect(prompt).toHaveBeenCalledWith(expect.objectContaining({ nativeSkill: 'zerone-baoyu-skills:baoyu-second' }), '请使用 baoyu-second 技能。');
   });
 
@@ -651,16 +712,16 @@ describe('证券办公入口', () => {
     expect(button('安装技能').disabled).toBe(false);
     button('安装技能').click();
     await vi.waitFor(() => expect(installSource).toHaveBeenCalledWith('zerone:market-demo'));
-    await vi.waitFor(() => expect(button('使用技能').disabled).toBe(false));
+    await vi.waitFor(() => expect(button('使用技能', document.querySelector('[role="dialog"]')!).disabled).toBe(false));
     expect(button('机构').getAttribute('aria-pressed')).toBe('true');
-    button('使用技能').click();
+    button('使用技能', document.querySelector('[role="dialog"]')!).click();
     await vi.waitFor(() => expect(prompt).toHaveBeenCalledWith(
       expect.objectContaining({ nativeSkill: 'zerone-market-demo:market-demo' }),
       '请使用 DCF 估值 技能。',
     ));
   });
 
-  it('安装 Kimi 工作台技能后可以在对话中使用对应的完整任务', async () => {
+  it('安装 Kimi 工作台技能后可以在对话中通过本地技能引用启动任务', async () => {
     const prompt = vi.fn();
     await mount(Capabilities, { onPrompt: prompt });
     button('技能').click();
@@ -668,13 +729,15 @@ describe('证券办公入口', () => {
     const card = host.querySelector('[aria-label="查看股票技术分析详情"]')!.closest('article')!;
     button('安装', card).click();
     await nextTick();
+    await vi.waitFor(() => expect(card.textContent).toContain('已安装'));
+    expect(installedMarkdown).toContain('MACD、RSI 和布林带');
     button('我的').click();
     await nextTick();
     const installedCard = host.querySelector('[aria-label="查看股票技术分析详情"]')!.closest('article')!;
-    button('使用技能 ↗', installedCard).click();
+    button('使用技能', installedCard).click();
     expect(prompt).toHaveBeenCalledWith(
-      expect.objectContaining({ id: 'kimi:stock-technical-analysis' }),
-      expect.stringContaining('MACD、RSI 和布林带'),
+      expect.objectContaining({ id: 'kimi:stock-technical-analysis', nativeSkill: 'work-kimi-stock-technical-analysis:kimi-stock-technical-analysis' }),
+      '请使用 股票技术分析 技能。',
     );
   });
 
@@ -700,8 +763,8 @@ describe('证券办公入口', () => {
     await vi.waitFor(() => expect(button('安装技能').disabled).toBe(false));
     button('安装技能').click();
     await vi.waitFor(() => expect(installSource).toHaveBeenCalledWith('upload:f_skill'));
-    await vi.waitFor(() => expect(button('使用技能')).not.toBeNull());
-    button('使用技能').click();
+    await vi.waitFor(() => expect(button('使用技能', document.querySelector('[role="dialog"]')!)).not.toBeNull());
+    button('使用技能', document.querySelector('[role="dialog"]')!).click();
     expect(prompt).toHaveBeenCalledWith(
       expect.objectContaining({ nativeSkill: 'finance-catalyst-calendar:catalyst-calendar' }),
       expect.stringContaining('事件日历'),
@@ -712,15 +775,7 @@ describe('证券办公入口', () => {
     const prompt = vi.fn();
     const installedPlugin = { id: 'sec-edgar-filings', displayName: 'SEC EDGAR 公告', enabled: true, state: 'ok' };
     fakes.uploadFile.mockImplementation(async ({ file }: { file: Blob }) => {
-      const reader = new FileReader();
-      const content = await new Promise<string>((resolve, reject) => {
-        reader.onload = () => {
-          if (typeof reader.result === 'string') resolve(reader.result);
-          else reject(new Error('Expected uploaded JSON text'));
-        };
-        reader.onerror = reject;
-        reader.readAsText(file);
-      });
+      const content = await readManifest(file);
       expect(JSON.parse(content)).toMatchObject({
         name: 'sec-edgar-filings',
         verifyMcp: true,
@@ -838,14 +893,16 @@ describe('证券办公入口', () => {
         .dispatchEvent(
           new Event('submit', { bubbles: true, cancelable: true }),
         );
-      await nextTick();
-      expect(document.querySelector('[role="dialog"]')).toBeNull();
+      await vi.waitFor(() => expect(document.querySelector('[role="dialog"]')).toBeNull());
       const card = [
         ...host.querySelectorAll<HTMLElement>('.skill-catalog .skill-card'),
       ].find((item) => item.textContent?.includes(`上传技能 ${extension}`))!;
       expect(card.textContent).toContain('已安装');
-      button('使用技能 ↗', card).click();
-      expect(prompt.mock.calls[0]?.[1]).toContain(content);
+      button('使用技能', card).click();
+      expect(installedMarkdown).toContain(content);
+      expect(installedMarkdown).not.toContain('exit 1');
+      expect(prompt.mock.calls[0]?.[0].nativeSkill).toMatch(/^work-uploaded-/);
+      expect(prompt.mock.calls[0]?.[1]).toBe(`请使用 上传技能 ${extension} 技能。`);
       expect(prompt.mock.calls[0]?.[1]).not.toContain('exit 1');
     },
   );

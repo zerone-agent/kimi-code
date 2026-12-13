@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { parseComposerSnapshot, type ComposerDocumentSnapshot } from '@moonshot-ai/app-composer/model';
+import { parseComposerSnapshot, serializeMention, type ComposerDocumentSnapshot } from '@moonshot-ai/app-composer/model';
 import { computed, inject, nextTick, onMounted, onUnmounted, provide, ref, watch, type ComponentPublicInstance } from 'vue';
 import { useI18n } from 'vue-i18n';
 import type { ChatTurn, ConversationStatus, OpenMediaRequest, QueuedPromptView, TaskItem, TurnAttachment, UIQuestion } from '../../types';
@@ -428,7 +428,10 @@ async function loadSecuritiesTask(skill: { title: string }, text: string): Promi
 }
 
 function insertSecuritiesPrompt(title: string, text: string, materials = '', skillName?: string): boolean {
-  const prompt = skillName ? `/skill:${skillName} ${text}` : text;
+  const skill = skillName && client.skills.value.find(item => item.name === skillName);
+  const prompt = skill
+    ? `${serializeMention({ kind: 'skill', name: skill.name, path: skill.path })} ${text}`
+    : skillName ? `/skill:${skillName} ${text}` : text;
   if (!emptyComposerRef.value?.insertPrompt?.(prompt, skillName ? 'start' : 'end')) return false;
   securities.selectCapability(client.activeWorkspaceId.value ?? '', title, materials);
   return true;
