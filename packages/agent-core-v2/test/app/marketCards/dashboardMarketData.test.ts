@@ -218,14 +218,14 @@ it.each([
       expect(workspaceId).toBe('example-workspace');
       expect(tool).toBe('call_data_source_tool');
       return run({ signal, call: async args => {
-        const params = args.params as Record<string, string>;
+        const params = args['params'] as Record<string, string>;
         expect(params).toMatchObject({ ticker, interval: 'D', adjust: 'none' });
-        await writeFile(params.file_path!, [
+        await writeFile(params['file_path']!, [
           'open,high,low,close,volume,thscode,time,thsname_cn,thsname_en,currency',
           `100.0,103.0,99.0,102.0,60.0,${ticker},20261210,NA,NA,${returnedCurrency}`,
           `102.0,105.0,101.0,104.0,70.0,${ticker},20261211,NA,NA,${returnedCurrency}`,
         ].join('\n'));
-        return { text: 'ok' };
+        return { text: 'ok', pluginToolCallId: undefined, providerRequestId: undefined };
       } });
     },
   }, 'example-workspace');
@@ -240,10 +240,10 @@ it.each([
 it('labels confirmed mainland quotes while preserving the Tencent fallback for uncovered symbols', async () => {
   const { request, source } = setup();
   const leaseCall = vi.fn(async (args: Record<string, unknown>) => {
-    const params = args.params as Record<string, string>;
-    expect(params.ticker).toBe('600519.SH');
-    await writeFile(params.file_path!, 'ts_code,time,open,close,high,low,vol,amount,pct_change,pct_change_1m\n600519.SH,202612111500,102,102,102,102,147400,227290800,2,0.03\n');
-    return { text: 'ok' };
+    const params = args['params'] as Record<string, string>;
+    expect(params['ticker']).toBe('600519.SH');
+    await writeFile(params['file_path']!, 'ts_code,time,open,close,high,low,vol,amount,pct_change,pct_change_1m\n600519.SH,202612111500,102,102,102,102,147400,227290800,2,0.03\n');
+    return { text: 'ok', pluginToolCallId: undefined, providerRequestId: undefined };
   });
   const read = createDatasourceQuote({
     withTool: async (_workspaceId, _tool, signal, run) => run({ signal, call: leaseCall }),
