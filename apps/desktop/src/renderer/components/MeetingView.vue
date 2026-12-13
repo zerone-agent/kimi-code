@@ -239,11 +239,11 @@ onMounted(() => {
   <main class="meeting-main yanxu-theme dashboard-main conversation-layout" :class="{ 'meeting-macos': props.mobile === false }">
     <div class="mt-shell" :class="{ 'mt-syncing': meetings.syncing }">
       <aside class="mt-list" :aria-label="t('meeting.title')">
-        <div class="mt-list-head"><h2>{{ t('meeting.title') }}</h2><button type="button" aria-label="导入会议" @click="openImport">＋</button></div>
+        <div class="mt-list-head"><h2>{{ t('meeting.title') }}</h2><button type="button" aria-label="导入会议" :disabled="meetings.writesLocked" @click="openImport">＋</button></div>
         <div class="mt-entry-actions">
-          <button type="button" @click="openImport">＋ {{ t('meeting.import') }}</button>
-          <button type="button" @click="openConnect">⌁ {{ t('meeting.connect') }}</button>
-          <button type="button" @click="showClear = true">{{ t('meeting.clearHistory') }}</button>
+          <button type="button" :disabled="meetings.writesLocked" @click="openImport">＋ {{ t('meeting.import') }}</button>
+          <button type="button" :disabled="meetings.writesLocked" @click="openConnect">⌁ {{ t('meeting.connect') }}</button>
+          <button type="button" :disabled="meetings.writesLocked" @click="showClear = true">{{ t('meeting.clearHistory') }}</button>
         </div>
         <section class="mt-service-status" :class="meetings.phase" aria-live="polite">
           <span :class="dotClass" />
@@ -272,7 +272,6 @@ onMounted(() => {
             type="button"
             class="mt-list-item"
             :class="{ active: active?.id === item.id }"
-            :disabled="meetings.syncing"
             @click="selectItem(item.id)"
           >
             <strong>{{ item.title }}</strong>
@@ -290,10 +289,7 @@ onMounted(() => {
       </aside>
 
       <section class="mt-workspace">
-        <div v-if="meetings.syncing" class="mt-sync-overlay" aria-live="polite">
-          <span class="mt-sync-spinner" />
-          <strong>{{ syncProgressLabel }}</strong>
-        </div>
+        <p v-if="meetings.syncing" class="mt-sync-banner" aria-live="polite">{{ syncProgressLabel }} · {{ t('meeting.syncReadOnly') }}</p>
         <template v-if="!active">
           <EmptyState size="lg" :title="t('meeting.emptyTitle')" :hint="t('meeting.emptyDesc')">
             <template #icon><Icon name="microphone" size="lg" /></template>
@@ -311,8 +307,8 @@ onMounted(() => {
               </p>
             </div>
             <div class="mt-head-actions">
-              <Button variant="secondary" size="sm" icon="download" @click="download('minutes')">{{ t('meeting.exportMinutes') }}</Button>
-              <Button variant="secondary" size="sm" icon="settings" @click="openSave">{{ t('meeting.saveSettings') }}</Button>
+              <Button variant="secondary" size="sm" icon="download" :disabled="meetings.writesLocked" @click="download('minutes')">{{ t('meeting.exportMinutes') }}</Button>
+              <Button variant="secondary" size="sm" icon="settings" :disabled="meetings.writesLocked" @click="openSave">{{ t('meeting.saveSettings') }}</Button>
             </div>
           </header>
           <nav class="mt-preview-tabs" :aria-label="t('meeting.content')">
@@ -350,13 +346,13 @@ onMounted(() => {
               </article>
 
               <div class="mt-work-actions">
-                <Button variant="primary" size="sm" icon="message" :disabled="meetings.syncing" @click="startChat">{{ t('meeting.discuss') }}</Button>
+                <Button variant="primary" size="sm" icon="message" :disabled="meetings.writesLocked" @click="startChat">{{ t('meeting.discuss') }}</Button>
                 <template v-if="active.kind === 'server'">
-                  <Button v-if="active.minutes" variant="secondary" size="sm" icon="pencil" :disabled="meetings.syncing" @click="openEdit">{{ t('meeting.editMinutes') }}</Button>
-                  <Button v-if="!active.reviewed && active.reviewKey" variant="secondary" size="sm" icon="check" :disabled="meetings.syncing" @click="review">{{ t('meeting.review') }}</Button>
-                  <Button v-if="active.state === 'failed'" variant="secondary" size="sm" :disabled="meetings.syncing" @click="retry">{{ t('meeting.retry') }}</Button>
-                  <Button variant="secondary" size="sm" icon="download" :disabled="meetings.syncing" @click="download('audio')">{{ t('meeting.downloadAudio') }}</Button>
-                  <Button variant="danger" size="sm" icon="trash" :disabled="meetings.syncing" @click="confirmDelete">{{ t('meeting.delete') }}</Button>
+                  <Button v-if="active.minutes" variant="secondary" size="sm" icon="pencil" :disabled="meetings.writesLocked" @click="openEdit">{{ t('meeting.editMinutes') }}</Button>
+                  <Button v-if="!active.reviewed && active.reviewKey" variant="secondary" size="sm" icon="check" :disabled="meetings.writesLocked" @click="review">{{ t('meeting.review') }}</Button>
+                  <Button v-if="active.state === 'failed'" variant="secondary" size="sm" :disabled="meetings.writesLocked" @click="retry">{{ t('meeting.retry') }}</Button>
+                  <Button variant="secondary" size="sm" icon="download" :disabled="meetings.writesLocked" @click="download('audio')">{{ t('meeting.downloadAudio') }}</Button>
+                  <Button variant="danger" size="sm" icon="trash" :disabled="meetings.writesLocked" @click="confirmDelete">{{ t('meeting.delete') }}</Button>
                 </template>
               </div>
             </div>
@@ -488,8 +484,7 @@ onMounted(() => {
 .mt-muted { font-size: 12px; color: var(--color-text-muted); }
 .mt-local-note { font-size: 10px; color: var(--color-text-muted); border-top: 1px solid var(--color-line); margin: 20px 6px 0; padding-top: 14px; line-height: 1.7; }
 .mt-workspace { display: flex; flex-direction: column; min-width: 0; min-height: 0; position: relative; }
-.mt-sync-overlay { position: absolute; inset: 0; z-index: 2; display: grid; place-content: center; gap: 10px; background: color-mix(in srgb, var(--color-bg) 72%, transparent); backdrop-filter: blur(1px); }
-.mt-sync-spinner { width: 22px; height: 22px; border: 2px solid var(--color-line); border-top-color: var(--color-warning); border-radius: 50%; margin: 0 auto; animation: mt-spin 0.8s linear infinite; }
+.mt-sync-banner { margin: 0; padding: 8px 14px; border-bottom: 1px solid var(--color-line); background: color-mix(in srgb, var(--color-warning) 12%, var(--color-bg)); color: var(--color-text-2); font-size: 11px; }
 .mt-meeting-head { padding: 22px 28px 18px; border-bottom: 1px solid var(--color-line); flex: none; }
 .mt-eyebrow { font-size: 10px; color: var(--color-text-muted); letter-spacing: 1px; margin: 0 0 8px; }
 .mt-meeting-head h1 { font-size: 23px; margin: 0 0 8px; }

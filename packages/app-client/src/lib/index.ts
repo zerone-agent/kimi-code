@@ -28,6 +28,7 @@ export * from './worktreeManage';
 
 export * from './knowledgeTypes';
 export * from './knowledgeAsset';
+export * from './libraryImport';
 export * from './meetingImport';
 export * from './meetingLogic';
 export * from './knowledgeReference';

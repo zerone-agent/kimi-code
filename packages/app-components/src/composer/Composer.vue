@@ -1043,12 +1043,14 @@ const {
         title: item.title,
         body: contextTextOf(item),
         source: 'meeting' as const,
+        updatedAt: item.updatedAt,
       }));
     const assets = libraryStore().assets.map((asset) => ({
       id: asset.id,
       title: asset.title,
       body: asset.body,
       source: 'library' as const,
+      updatedAt: Date.parse(asset.updatedAt) || 0,
     }));
     return [...meetings, ...assets];
   },

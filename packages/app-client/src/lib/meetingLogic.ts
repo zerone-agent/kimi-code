@@ -267,6 +267,96 @@ export function countEffectiveServerMeetings(
   return count;
 }
 
+export function localSyncedRemoteIds(state: MeetingsState): Set<string> {
+  const ids = new Set<string>();
+  for (const item of state.items) {
+    if (item.kind !== 'server' || !item.remoteId || !hasMeetingContent(item)) continue;
+    ids.add(item.remoteId);
+  }
+  return ids;
+}
+
+export function isCompletedRemoteMeeting(remote: RemoteMeeting): boolean {
+  return remote.state === 'completed';
+}
+
+export function completedRemoteMeetings(remotes: readonly RemoteMeeting[]): Array<RemoteMeeting & { id: string }> {
+  return remotes.filter(
+    (remote): remote is RemoteMeeting & { id: string } =>
+      Boolean(remote.id) && isCompletedRemoteMeeting(remote),
+  );
+}
+
+export function pendingRemoteMeetings(
+  state: MeetingsState,
+  remotes: readonly RemoteMeeting[],
+): RemoteMeeting[] {
+  const synced = localSyncedRemoteIds(state);
+  return completedRemoteMeetings(remotes).filter((remote) => !synced.has(remote.id));
+}
+
+function pushRemovedMeeting(
+  item: MeetingItem,
+  removedIds: string[],
+  removedAssetIds: string[],
+): void {
+  removedIds.push(item.id);
+  if (item.savedAssetId) removedAssetIds.push(item.savedAssetId);
+  if (item.transcriptAssetId) removedAssetIds.push(item.transcriptAssetId);
+}
+
+function commitMeetingItemFilter(
+  state: MeetingsState,
+  kept: MeetingItem[],
+  removedIds: string[],
+  removedAssetIds: string[],
+): { removedIds: string[]; removedAssetIds: string[] } {
+  state.items = kept;
+  if (!kept.some((item) => item.id === state.activeId)) {
+    state.activeId = kept[0]?.id ?? null;
+  }
+  return { removedIds, removedAssetIds };
+}
+
+export function removeServerMeetingsOutsideRemotes(
+  state: MeetingsState,
+  remotes: readonly RemoteMeeting[],
+): { removedIds: string[]; removedAssetIds: string[] } {
+  const remoteIds = new Set(completedRemoteMeetings(remotes).map((remote) => remote.id));
+  const kept: MeetingItem[] = [];
+  const removedIds: string[] = [];
+  const removedAssetIds: string[] = [];
+  for (const item of state.items) {
+    if (item.kind !== 'server' || (item.remoteId !== undefined && remoteIds.has(item.remoteId))) {
+      kept.push(item);
+      continue;
+    }
+    pushRemovedMeeting(item, removedIds, removedAssetIds);
+  }
+  return commitMeetingItemFilter(state, kept, removedIds, removedAssetIds);
+}
+
+export function appendNewServerMeetings(
+  state: MeetingsState,
+  remotes: RemoteMeeting[],
+  results: Map<string, RemoteResult | null>,
+): { added: number; addedIds: string[] } {
+  const existingIds = new Set(state.items.map((item) => item.id));
+  const addedIds: string[] = [];
+  for (const remote of remotes) {
+    if (!remote.id) continue;
+    const fresh = aggregateRemote(remote, results.get(remote.id) ?? null);
+    if (!hasMeetingContent(fresh) || existingIds.has(fresh.id)) continue;
+    state.items.unshift(fresh);
+    existingIds.add(fresh.id);
+    addedIds.push(fresh.id);
+  }
+  if (!state.items.some((item) => item.id === state.activeId)) {
+    state.activeId = state.items[0]?.id ?? null;
+  }
+  return { added: addedIds.length, addedIds };
+}
+
 export function overwriteServerMeetings(
   state: MeetingsState,
   remotes: RemoteMeeting[],
@@ -321,15 +411,9 @@ export function pruneEmptyMeetings(state: MeetingsState): { removedIds: string[]
       kept.push(item);
       continue;
     }
-    removedIds.push(item.id);
-    if (item.savedAssetId) removedAssetIds.push(item.savedAssetId);
-    if (item.transcriptAssetId) removedAssetIds.push(item.transcriptAssetId);
+    pushRemovedMeeting(item, removedIds, removedAssetIds);
   }
-  state.items = kept;
-  if (!kept.some((item) => item.id === state.activeId)) {
-    state.activeId = kept[0]?.id ?? null;
-  }
-  return { removedIds, removedAssetIds };
+  return commitMeetingItemFilter(state, kept, removedIds, removedAssetIds);
 }
 
 export function compactMeetingItemForPersist(item: MeetingItem): MeetingItem {

@@ -56,6 +56,7 @@ export function sourceLabel(asset: KnowledgeAsset): string {
     artifact: '本地产物',
     sample: '演示资料',
     local: '本地产物',
+    upload: '上传文件',
   };
   const kind = prefix[source.kind] ?? '来源';
   const container = source.containerName ? `${source.containerName} / ` : '';
@@ -91,6 +92,7 @@ export function makeAsset(spec: {
   tags?: string[];
   access?: string;
   local?: boolean;
+  file?: KnowledgeAsset['file'];
 }): KnowledgeAsset {
   const scope: AssetScope = spec.scope === 'team' ? 'team' : 'mine';
   const type: AssetType = spec.type && typeLabels[spec.type] ? typeLabels[spec.type] as AssetType : 'note';
@@ -108,6 +110,7 @@ export function makeAsset(spec: {
     access: spec.access === 'read' ? 'read' : 'edit',
     local: spec.local === true,
   };
+  if (spec.file) asset.file = JSON.parse(JSON.stringify(spec.file)) as KnowledgeAsset['file'];
   asset.versions.push(createSnapshot(asset, '首次入库'));
   return asset;
 }
@@ -139,6 +142,7 @@ export interface AddAssetSpec {
   source?: AssetSource;
   tags?: string[];
   access?: string;
+  file?: KnowledgeAsset['file'];
 }
 
 export function addAsset(state: LibraryState, spec: AddAssetSpec, onReadOnly?: () => void): KnowledgeAsset | null {
@@ -174,7 +178,10 @@ export function addAsset(state: LibraryState, spec: AddAssetSpec, onReadOnly?: (
     }
     return sourceKey;
   }
-  const asset = makeAsset(spec);
+  const asset = makeAsset({
+    ...spec,
+    ...(spec.file ? { file: spec.file } : {}),
+  });
   state.assets.unshift(asset);
   return asset;
 }

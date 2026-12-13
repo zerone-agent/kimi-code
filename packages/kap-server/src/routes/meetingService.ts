@@ -170,7 +170,7 @@ export function registerMeetingServiceRoutes(app: RouteHost): void {
       const params = new URLSearchParams({
         page: String(page),
         pageSize: String(pageSize),
-        state: 'all',
+        state: 'completed',
         utcOffset: '480',
       });
       const response = await upstream(`admin/collections?${params.toString()}`);

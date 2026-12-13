@@ -9,19 +9,21 @@ import {
 } from '../lib/knowledgeAsset';
 import {
   actionsOf,
+  aggregateRemote,
+  appendNewServerMeetings,
   compactMeetingsStateForPersist,
   contextTextOf,
-  countEffectiveServerMeetings,
   defaultMeetingServiceUrl,
   displayDate,
   hasMeetingContent,
   meetingLibraryBody,
   meetingLibraryTitle,
   meetingMinutesExportText,
-  overwriteServerMeetings,
   normalizeMeetingsState,
+  pendingRemoteMeetings,
   provenanceOf,
   pruneEmptyMeetings,
+  removeServerMeetingsOutsideRemotes,
   serviceLabel,
 } from '../lib/meetingLogic';
 import type {
@@ -41,6 +43,7 @@ type LibraryBridge = {
   select(assetId: string): void;
   removeAssets(ids: readonly string[]): number;
   removeByMeetingIds(meetingIds: readonly string[]): number;
+  flush(): Promise<void>;
 };
 
 function emptyState(): MeetingsState {
@@ -72,6 +75,7 @@ export const useMeetingsStore = defineStore('kimi.meetings', () => {
   const previewTab = computed(() => state.value.previewTab);
   const statusLabel = computed(() => serviceLabel(phase.value));
   const syncing = computed(() => phase.value === 'syncing' || phase.value === 'connecting');
+  const writesLocked = computed(() => syncing.value);
 
   function persist(): Promise<void> {
     const snapshot: MeetingsState = compactMeetingsStateForPersist(
@@ -179,6 +183,22 @@ export const useMeetingsStore = defineStore('kimi.meetings', () => {
     if (scope) item.savedScope = scope;
     if (options?.persist === false) return;
     void persist();
+  }
+
+  async function ensureServerMeetingAssets(): Promise<{ created: number; updated: number }> {
+    let created = 0;
+    let updated = 0;
+    for (const item of state.value.items) {
+      if (item.kind !== 'server' || !hasMeetingContent(item)) continue;
+      const before = item.savedAssetId;
+      syncAssets(item, undefined, { persist: false });
+      if (!item.savedAssetId) continue;
+      if (!before) created += 1;
+      else if (before !== item.savedAssetId) created += 1;
+      else updated += 1;
+    }
+    await libraryBridge?.flush();
+    return { created, updated };
   }
 
   function actions(item: MeetingItem): MeetingAction[] {
@@ -309,7 +329,6 @@ export const useMeetingsStore = defineStore('kimi.meetings', () => {
   async function fetchRemote(request: number): Promise<void> {
     const api = getClientApi();
     const remotes: MeetingServiceMeeting[] = [];
-    const results = new Map<string, MeetingServiceResult | null>();
     const pageSize = 100;
     let page = 1;
     let totalPages = 1;
@@ -322,35 +341,55 @@ export const useMeetingsStore = defineStore('kimi.meetings', () => {
       seenPages.add(page);
       page += 1;
     } while (page <= totalPages && !seenPages.has(page));
-    let fetched = 0;
-    const fetchTotal = Math.max(remotes.filter((remote) => Boolean(remote.id)).length, 1);
-    syncProgress.value = { current: 0, total: fetchTotal };
-    for (const remote of remotes) {
-      if (!remote.id) continue;
-      try {
-        results.set(remote.id, await api.meetingServiceResult(remote.id));
-      } catch {
-        results.set(remote.id, null);
-      }
-      fetched += 1;
-      syncProgress.value = { current: fetched, total: fetchTotal };
+    const outside = removeServerMeetingsOutsideRemotes(state.value, remotes);
+    dropLinkedAssets(outside.removedIds, outside.removedAssetIds);
+    const pending = pendingRemoteMeetings(state.value, remotes);
+    if (pending.length === 0) {
+      const ensured = await ensureServerMeetingAssets();
       if (request !== epoch) return;
+      syncProgress.value = null;
+      await persist();
+      const parts: string[] = [];
+      if (outside.removedIds.length > 0) parts.push(`移除 ${outside.removedIds.length} 场非完成记录`);
+      if (ensured.created > 0) parts.push(`入库 ${ensured.created} 场`);
+      toast(parts.length > 0 ? `已对齐已完成会议：${parts.join('，')}` : '已是最新，没有需要同步的新会议');
+      return;
     }
-    const effectiveTotal = countEffectiveServerMeetings(state.value, remotes, results);
-    syncProgress.value = { current: effectiveTotal, total: Math.max(effectiveTotal, 1) };
-    const overwritten = overwriteServerMeetings(state.value, remotes, results);
-    syncProgress.value = { current: overwritten.kept, total: Math.max(overwritten.kept, 1) };
-    dropLinkedAssets(overwritten.removedIds, overwritten.removedAssetIds);
+    let total = pending.length;
+    let current = 0;
+    syncProgress.value = { current: 0, total: Math.max(total, 1) };
+    const results = new Map<string, MeetingServiceResult | null>();
+    for (const remote of pending) {
+      if (!remote.id) continue;
+      let result: MeetingServiceResult | null = null;
+      try {
+        result = await api.meetingServiceResult(remote.id);
+      } catch {
+        result = null;
+      }
+      if (request !== epoch) return;
+      results.set(remote.id, result);
+      const fresh = aggregateRemote(remote, result);
+      if (!hasMeetingContent(fresh)) {
+        total = Math.max(0, total - 1);
+        syncProgress.value = { current, total: Math.max(total, 1) };
+        continue;
+      }
+      current += 1;
+      syncProgress.value = { current, total: Math.max(total, 1) };
+    }
+    const appended = appendNewServerMeetings(state.value, pending, results);
     const pruned = pruneEmptyMeetings(state.value);
     dropLinkedAssets(pruned.removedIds, pruned.removedAssetIds);
+    const ensured = await ensureServerMeetingAssets();
     syncProgress.value = null;
-    const serverItems = state.value.items.filter((item) => item.kind === 'server' && hasMeetingContent(item));
-    for (const item of serverItems) {
-      syncAssets(item, undefined, { persist: false });
-      if (request !== epoch) return;
-    }
+    if (request !== epoch) return;
     await persist();
-    toast(`已同步 ${overwritten.kept} 场有效会议`);
+    const parts: string[] = [];
+    if (appended.added > 0) parts.push(`新增 ${appended.added} 场`);
+    if (outside.removedIds.length > 0) parts.push(`移除 ${outside.removedIds.length} 场非完成记录`);
+    if (ensured.created > 0) parts.push(`入库 ${ensured.created} 场`);
+    toast(parts.length > 0 ? `已同步已完成会议：${parts.join('，')}` : '没有可入库的新会议');
   }
 
   async function ensureSession(): Promise<boolean> {
@@ -535,19 +574,13 @@ export const useMeetingsStore = defineStore('kimi.meetings', () => {
   async function remove(id: string): Promise<boolean> {
     const item = state.value.items.find((entry) => entry.id === id);
     if (!item || item.kind !== 'server') return false;
-    await refreshMeetingResult(item);
-    const targetId = recordingTargetId(item) ?? item.remoteId ?? id;
-    try {
-      await getClientApi().meetingServiceDelete(targetId);
-      state.value.items = state.value.items.filter((entry) => entry.id !== id);
-      if (state.value.activeId === id) state.value.activeId = state.value.items[0]?.id ?? null;
-      void persist();
-      toast('会议已删除，已入库资料保留');
-      return true;
-    } catch (error) {
-      toast(error instanceof Error ? error.message : '删除失败');
-      return false;
-    }
+    const assetIds = [item.savedAssetId, item.transcriptAssetId].filter((assetId): assetId is string => Boolean(assetId));
+    state.value.items = state.value.items.filter((entry) => entry.id !== id);
+    if (state.value.activeId === id) state.value.activeId = state.value.items[0]?.id ?? null;
+    dropLinkedAssets([id], assetIds);
+    await persist();
+    toast('已从本地移除会议及关联资料，再次同步可重新拉取');
+    return true;
   }
 
   async function retry(id: string): Promise<boolean> {
@@ -645,6 +678,7 @@ export const useMeetingsStore = defineStore('kimi.meetings', () => {
     syncError,
     syncProgress,
     syncing,
+    writesLocked,
     statusLabel,
     rememberToken,
     tokenLength: computed(() => token.length),
