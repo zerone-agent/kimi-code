@@ -1087,7 +1087,7 @@ defineExpose({ revealWorkbenchTurn, loadComposerForEdit, prependComposerTaskProm
         @touchstart.passive="onPanesTouchStart"
         @touchmove.passive="onPanesTouchMove"
       >
-        <div class="content-wrap" :class="[mobile ? 'align-mobile' : 'align-center', { 'securities-start': brandedHome && isEmptyDraft, 'workbench-start': workbenchHome && isEmptyDraft }]" :style="previewChatActive && turns.length === 0 && !sessionLoading ? { paddingBottom: '0px' } : contentWrapStyle">
+        <div class="content-wrap" :class="[mobile ? 'align-mobile' : 'align-center', { 'securities-start': securitiesHome && isEmptyDraft, 'workbench-start': workbenchHome && isEmptyDraft }]" :style="previewChatActive && turns.length === 0 && !sessionLoading ? { paddingBottom: '0px' } : contentWrapStyle">
           <template v-if="turns.length === 0 && !sessionLoading">
             <div v-if="!previewChatActive && !brandedHome" class="empty-spacer" />
             <div v-if="brandedHome" class="securities-brand"><h1>华泰证券 · 研序</h1><p>让专业有据，让工作有序。</p></div>
@@ -1731,9 +1731,9 @@ defineExpose({ revealWorkbenchTurn, loadComposerForEdit, prependComposerTaskProm
 .workbench-conversation :deep(.composer-card) { border-color: #ccd4e1; border-radius: 14px; box-shadow: none; }
 .workbench-conversation :deep(.send:not(:disabled)) { background: #2b3f94; color: #fff; border-radius: 8px; }
 :global(html[data-color-scheme='dark'] .workbench-conversation .composer-card) { border-color: #3c4353; }
-.workbench-start { max-width: 864px; padding-top: 0; }
+.workbench-start { max-width: 864px; min-height: 100%; padding: 0 32px 30px; }
 .workbench-start .securities-brand { display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 110px; margin-bottom: 32px; padding: 0; }
-.workbench-start .empty-composer { width: min(800px, 100%); }
+.workbench-start .empty-composer { width: min(800px, 100%); padding: 0; }
 .workbench-start .empty-composer :deep(.composer-card) { min-height: 152px; }
 .workbench-start .securities-brand h1 { display: flex; justify-content: center; align-items: center; gap: 14px; color: #202938; font-size: 32px; line-height: 1.4; letter-spacing: .5px; }
 .workbench-start .securities-brand h1::before { content: ''; width: 5px; height: 29px; border-radius: 1px; background: #ab392a; flex: none; }
