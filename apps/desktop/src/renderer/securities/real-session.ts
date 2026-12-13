@@ -1,5 +1,6 @@
 import { turnVisibleFinalText } from '@moonshot-ai/app-components';
 import { v4 as randomUUID } from 'uuid';
+import { prompts } from './roleTasks';
 import type { Draft, Material, Session } from './state';
 
 type Activation = {
@@ -70,6 +71,7 @@ export function materialsInComposer(
 
 export interface RealReplyCandidate {
   turnId: string;
+  taskTitle?: string;
   briefSources?: Material[];
   sentSources?: Material[];
   completedAt?: number;
@@ -94,9 +96,19 @@ export function replyDrafts(session: Session, turnId: string): Draft[] {
     draft.originSessionId === session.id && draft.originMessageId === turnId);
 }
 
+export function completedTask(request: string, answer: string): string | undefined {
+  for (const [key, name] of Object.entries({
+    missing: '项目补件清单', crosscheck: '跨文件差异清单', roadshow: '路演资料清单',
+    morning: '晨会简报', review: '研报核查清单', followup: '今日客户跟进', account: '账户沟通稿',
+  })) {
+    if (request.includes(prompts[key as keyof typeof prompts]) && answer.slice(0, 150).includes(name)) return name;
+  }
+  return undefined;
+}
+
 export function citedSources(reply: RealReplyCandidate): Material[] {
   return (reply.sentSources ?? reply.briefSources ?? []).filter(item => {
-    const code = item.id.split('-')[1];
+    const code = item.id.startsWith('range-') ? item.id.split('-')[1] : item.name;
     return code && (reply.text.includes('[' + code + ']') || reply.text.includes('【' + code + '】'));
   });
 }
@@ -106,7 +118,7 @@ export function createRealReplyDraft(session: Session, reply: RealReplyCandidate
   const existing = replyDrafts(session, reply.turnId)[0];
   if (existing) return existing;
   session.drafts.push({
-    id: randomUUID(), name: reply.briefSources ? '晨会简报 · ' + reply.briefSources.map(item => item.security).join('、') : '模型回复草稿', content: reply.text, created: reply.completedAt ?? Date.now(),
+    id: randomUUID(), name: reply.taskTitle ?? (reply.briefSources ? '晨会简报 · ' + reply.briefSources.map(item => item.security).join('、') : '模型回复草稿'), content: reply.text, created: reply.completedAt ?? Date.now(),
     sourceKind: 'model', originSessionId: session.id, originMessageId: reply.turnId,
     sources: citedSources(reply).map(item => ({ ...item })),
   });
@@ -126,6 +138,6 @@ export function reportReviewReadiness(input: {
   if (nodes.some((node) => node.type === 'pasted_text' && typeof node.attrs?.text === 'string' && node.attrs.text.trim() && !/^技能 · [^\n]+\n/.test(node.attrs.text))) return 'ready';
   if (nodes.some((node) => node.type === 'quote' && typeof node.attrs?.source === 'string' && input.reportSources?.includes(node.attrs.source))) return 'ready';
   if (input.hasFile) return 'confirm-file';
-  const rest = text.replace(/(?:请)?(?:检查|核查|核对).{0,12}(?:报告|研报)(?:中的数字、日期和出处)?[。.!！]?|(?:报告|研报).{0,12}(?:检查|核查|核对)[。.!！]?/g, '').trim();
+  const rest = text.replace(prompts.review, '').replace(/(?:请)?(?:检查|核查|核对).{0,12}(?:报告|研报)(?:中的数字、日期和出处)?[。.!！]?|(?:报告|研报).{0,12}(?:检查|核查|核对)[。.!！]?/g, '').trim();
   return rest ? 'confirm' : 'missing';
 }

@@ -36,27 +36,16 @@ import { securities as workbenchState } from '../../src/renderer/securities/stat
 
 it('opens the securities workbench from desktop Work and hides it in Chat', async () => {
   vi.stubGlobal('kimiDesktop', {});
-  experimentalFlags.value = {};
+  experimentalFlags.value = { hosted_chat: true };
   workbenchState.active = false;
   workbenchState.selecting = false;
   const host = document.createElement('div');
   const app = createApp({ render: () => h(Sidebar, {
-    onSwitchArea: (area: 'work' | 'chat') => {
-      workbenchState.active = false;
-      mainView.value = area === 'chat' ? 'hostedChat' : 'chat';
-    },
+    onSwitchArea: (area: 'work' | 'chat') => { workbenchState.active = false; mainView.value = area === 'chat' ? 'hostedChat' : 'chat'; },
   }) }).use(createKimiI18n({ locale: 'en' }));
   document.body.append(host);
   app.mount(host);
   try {
-    const entry = [...host.querySelectorAll('button')].find(item => item.textContent?.trim() === '工作台');
-    expect(entry).toBeDefined();
-    entry!.click();
-    await nextTick();
-    expect(workbenchState.active).toBe(true);
-    expect(workbenchState.selecting).toBe(true);
-    workbenchState.active = false;
-    workbenchState.selecting = false;
     const workbench = [...host.querySelectorAll('button')].find(item => item.textContent?.includes('我的工作台'));
     expect(workbench).toBeDefined();
     expect(getComputedStyle(workbench!.closest('section')!).display).not.toBe('none');

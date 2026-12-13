@@ -44,6 +44,7 @@ const props = defineProps<{
   onOpenTerm: () => Promise<unknown> | void;
   canOpenWorkbench?: boolean;
   canOpenBrowser: boolean;
+  canOpenTerm?: boolean;
   browserOccluded: boolean;
   onQuoteAction: (payload: SelectionActionPayload) => void;
 }>();
@@ -489,6 +490,8 @@ watch(
         :can-open-files="Boolean(client.activeWorkspaceId.value)"
         :can-open-dashboard="Boolean(client.activeWorkspaceId.value)"
         :can-open-browser="canOpenBrowser"
+        :can-open-diff="Boolean(client.activeSessionId.value)"
+        :can-open-term="canOpenTerm"
         :can-fork-browser="Boolean(client.activeSessionId.value)"
         :browser-states="browserStates"
         :can-open-btw="Boolean(client.activeSessionId.value)"
@@ -572,6 +575,8 @@ watch(
           :can-open-files="Boolean(client.activeWorkspaceId.value)"
           :can-open-dashboard="Boolean(client.activeWorkspaceId.value)"
           :can-open-browser="canOpenBrowser"
+          :can-open-diff="Boolean(client.activeSessionId.value)"
+          :can-open-term="canOpenTerm"
           :can-open-btw="Boolean(client.activeSessionId.value)"
           @open="onAddTab"
         />

@@ -1,5 +1,9 @@
 <script setup lang="ts">
 import { Markdown } from '@moonshot-ai/app-markdown';
+import DealMaterials from './DealMaterials.vue';
+import { salesSamples } from './dealMaterials';
+import TaskMaterials from './TaskMaterials.vue';
+import { checkAmounts, prompts } from './roleTasks';
 import ListPager from './ListPager.vue';
 import { recommendationSkill, workbenchRecommendations } from './recommendations';
 import { createWorkbenchDocx, workbenchDocxFilename } from './word-export';
@@ -28,7 +32,7 @@ import {
 } from './state';
 
 const props = withDefaults(defineProps<{ nativePanel?: boolean; panelActive?: boolean; finishedReplyId?: string; panelVisible?: boolean; panelReady?: boolean; realMaterials?: Material[]; sentMarket?: Material[]; realReplies?: RealReplyCandidate[]; queuePaused?: boolean; queueStorageFailed?: boolean; reportError?: string; creatingWorkbench?: boolean; createError?: string; realSessionTitle?: string; openSharedRequest?: number }>(), { realMaterials: () => [], sentMarket: () => [], realReplies: () => [], queuePaused: false, queueStorageFailed: false, reportError: '', creatingWorkbench: false, createError: '', realSessionTitle: '', openSharedRequest: 0 });
-const emit = defineEmits<{ marketBrief: [materials: Material[]]; togglePanel: []; showPanel: [open: boolean]; removeMaterial: [material: Material]; taskPrompt: [prompt: string, sessionId: string]; selectMaterial: [material: Material, complete: (success: boolean) => void]; resumeQueue: []; viewRealOrigin: [payload: { sessionId: string; turnId: string }]; cancelRealOrigin: []; createWorkbench: [role: Role, name: string]; bindLegacyWorkbench: []; renameSession: [session: Session, title: string] }>();
+const emit = defineEmits<{ prepareCase: [task: keyof typeof prompts, materials: Material[]]; marketBrief: [materials: Material[]]; togglePanel: []; showPanel: [open: boolean]; removeMaterial: [material: Material]; taskPrompt: [prompt: string, sessionId: string]; selectMaterial: [material: Material, complete: (success: boolean) => void]; resumeQueue: []; viewRealOrigin: [payload: { sessionId: string; turnId: string }]; cancelRealOrigin: []; createWorkbench: [role: Role, name: string]; bindLegacyWorkbench: []; renameSession: [session: Session, title: string] }>();
 const slots = useSlots();
 const desk = computed(activeDesk);
 const session = computed(activeSession);
@@ -239,7 +243,7 @@ const customers = [
     name: '李先生',
     due: '今日',
     reason: '定期回顾近期账户表现',
-    last: '上次沟通希望了解本期资产变化。',
+    last: '希望了解本期资产变化。',
     todo: '准备账户解释和后续沟通。',
   },
 ];
@@ -362,7 +366,7 @@ function tabCount(tab: Tab): number {
   return 0;
 }
 function tabCountDescription(tab: Tab): string | undefined {
-  if (tab === 'evidence') return '待发送 ' + evidenceMaterials.value.length + ' 项资料，已发送 ' + props.sentMarket.length + ' 项行情';
+  if (tab === 'evidence') return '待发送 ' + evidenceMaterials.value.length + ' 项资料，已发送 ' + props.sentMarket.length + ' 项资料';
   if (tab === 'artifacts') return `本会话草稿 ${localArtifactCount.value} 项，工作台共享稿件 ${sharedArtifactCount.value} 项`;
   return undefined;
 }
@@ -396,11 +400,6 @@ const projectSummaries: Record<string, string> = {
   'project-contracts': '已登记 8 / 10 份',
   'project-signatures': '应交 1 套 / 已登记 0 套',
 };
-const salesSamples: Material[] = [
-  { id: 'sales-weekly', name: '先进制造行业周报', version: 'v2 · 2026-12-09', kind: '文件', provenance: 'demo', content: '演示材料：已发布，样例客户景明基金可分发。' },
-  { id: 'sales-energy', name: '新能源产业链跟踪', version: 'v1 · 2026-12-08', kind: '文件', provenance: 'demo', content: '演示材料：已发布，样例客户景明基金可分发。' },
-  { id: 'sales-note', name: '重点公司内部调研笔记', version: '内部草稿', kind: '文件', provenance: 'demo', content: '演示材料：标记为限内部使用。' },
-];
 const otherSkills = [
   { title: '资料摘要', detail: '归纳所选材料的要点' },
   { title: '事实核对', detail: '整理需要核实的事实和依据' },
@@ -421,6 +420,20 @@ const filteredMaterials = computed(() => {
 const selectedDraft = computed(() =>
   session.value?.drafts.find((item) => item.id === session.value?.activeDraftId)
 );
+const auditWarnings = computed(() => {
+  const sheet = selectedDraft.value?.sources?.find(item => item.id === 'case-account');
+  return sheet ? checkAmounts(session.value?.draft ?? '', sheet) : [];
+});
+function reviewCurrentDraft(): void {
+  const current = session.value;
+  const draft = selectedDraft.value;
+  if (!current?.draft || !draft) return;
+  const main: Material = {
+    id: 'case-manuscript-' + makeId(), name: '主稿', version: draft.name + ' · ' + new Date().toLocaleString('zh-CN', { hour12: false }),
+    content: current.draft, kind: '稿件', provenance: 'user', localDraft: true, quotedDraftId: draft.id,
+  };
+  emit('prepareCase', 'review', [main, ...(draft.sources ?? []).filter(item => item.name !== '主稿')]);
+}
 const draftTarget = computed(() => selectedDraft.value ?? session.value);
 const previewDraft = computed(() => !editingTarget.value || editingTarget.value !== draftTarget.value);
 function savedDraftVersion(draft: Draft): string | undefined {
@@ -1132,7 +1145,7 @@ watch(() => props.realReplies, replies => {
   const current = session.value;
   if (!current) return;
   for (const reply of replies.toReversed()) {
-    if (reply.briefSources && !replyDrafts(current, reply.turnId).length) {
+    if ((reply.briefSources || reply.taskTitle) && !replyDrafts(current, reply.turnId).length) {
       const created = createRealReplyDraft(current, reply);
       if (created && props.finishedReplyId === reply.turnId && props.panelActive && !sourceDetail.value &&
           (current.tab === 'industry' || current.tab === 'customers')) openDraft(created.id);
@@ -1352,7 +1365,7 @@ function chooseClient(name: string, prompt = false): void {
   if (!desk.value) return;
   selectCustomer(desk.value, name);
   showClients.value = false;
-  if (prompt) fillPrompt('请解释本期账户变化并列出待核实项。');
+  if (prompt) fillPrompt(prompts.account);
 }
 function quoteDraft(): void {
   if (!session.value?.draft) return;
@@ -1794,8 +1807,11 @@ function visibleShared(item: Material): boolean {
         </nav>
         <div ref="panelBody" class="panel-body" :class="{ 'market-panel': session.tab === 'market', 'customer-panel': session.tab === 'customers', 'shared-panel': session.tab === 'shared', 'evidence-panel': session.tab === 'evidence', 'artifact-panel': session.tab === 'artifacts', 'project-panel': session.tab === 'project', 'reports-panel': session.tab === 'reports' }">
           <template v-if="session.tab === 'project'">
-            <div class="hero"><span class="meta">投行项目人员工作台 · 示例数据</span><h2>演示文件夹</h2><p><strong>2 项待补</strong></p><p>前十大客户合同缺 2 份，股东签字文件尚未提供。</p></div>
+            <div class="hero"><span class="meta">投行项目人员工作台 · 示例数据</span><h2>演示文件夹</h2><p><strong>2 项待补</strong></p><p>按完整目录，合同 09、10 和股东签字文件尚未登记。</p></div>
             <div class="panel-actions"><button v-for="action in actions" :key="action.title" type="button" @click="fillPrompt(action.prompt)">{{ action.title }} ↗</button></div>
+            <template v-if="slots.conversation">
+              <DealMaterials v-for="task in (['missing', 'crosscheck'] as const)" :key="session.id + task" :task="task" @prepare="(id, items) => emit('prepareCase', id, items)" @preview="item => showSource(item, 'project')" />
+            </template>
             <div class="stats project-stats"><div><b>4</b><span>资料项目</span></div><div><b>2</b><span>已齐备</span></div><div><b>2</b><span>待补充</span></div></div>
             <div class="section-title"><strong>演示项目资料</strong><span>模拟</span></div>
             <button v-for="(item, index) in projectSamples" :key="item.id" type="button" class="list-card project-row" @click="showSource(item, 'project')"><span><b>{{ item.name }}</b><small>{{ projectSummaries[item.id] }}</small></span><em :class="{ warning: index >= 2 }">{{ index < 2 ? '已收到' : index === 2 ? '缺少 2 份' : '尚未提供' }}</em></button>
@@ -1805,8 +1821,9 @@ function visibleShared(item: Material): boolean {
           </template>
           <template v-else-if="session.tab === 'reports'">
             <div class="hero"><h2>机构客户路演</h2><p>景明基金 · 先进制造主题 · 演示数据</p></div>
+            <DealMaterials v-if="slots.conversation" :key="session.id" task="roadshow" @prepare="(id, items) => emit('prepareCase', id, items)" @preview="item => showSource(item, 'reports')" />
             <div class="section-title"><strong>待核对资料</strong><span>演示材料</span></div>
-            <button v-for="(item, index) in salesSamples" :key="item.id" type="button" class="list-card report-row" @click="showSource(item, 'reports')"><span><b>{{ item.name }}</b><small>{{ item.version.replace(/(\d{4})-(\d{2})-(\d{2})$/, '$2/$3') }}</small></span><em :class="{ warning: index === 2 }">{{ index === 2 ? '限内部' : '可分发' }}</em></button>
+            <button v-for="(item, index) in salesSamples" :key="item.id" type="button" class="list-card report-row" @click="showSource(item, 'reports')"><span><b>{{ item.name }}</b><small>{{ item.version.replace(/(\d{4})-(\d{2})-(\d{2})$/, '$2/$3') }}</small></span><em :class="{ warning: index === 2 }">{{ index === 2 ? '限内部' : '候选稿' }}</em></button>
             <button v-if="actions[0]" class="outline" type="button" @click="fillPrompt(actions[0].prompt)">核对版本，整理路演资料 →</button>
             <p class="demo-note">客户和研报均为虚构样例，分发范围不代表真实授权。</p>
           </template>
@@ -1827,6 +1844,7 @@ function visibleShared(item: Material): boolean {
                 {{ action.title }} ↗
               </button>
             </div>
+            <TaskMaterials v-if="slots.conversation" @prepare="(task, items) => emit('prepareCase', task, items)" />
             <div class="stats">
               <div><b>10</b><span>关注公司</span></div>
               <div><b>3</b><span>重要变化</span></div>
@@ -2033,6 +2051,7 @@ function visibleShared(item: Material): boolean {
               </p>
             </div>
             <div class="panel-actions customer-actions"><button v-for="action in actions" :key="action.title" type="button" @click="fillPrompt(action.prompt)">{{ action.title }} ↗</button></div>
+            <TaskMaterials v-if="slots.conversation" :key="session.id" :contacts="customers" :customer="session.customer" @prepare="(task, items) => emit('prepareCase', task, items)" />
             <template v-if="customer && !showClients"
               ><div class="info-card customer-detail">
                 <span class="meta">上次沟通</span>
@@ -2043,7 +2062,7 @@ function visibleShared(item: Material): boolean {
               <button
                 class="outline"
                 type="button"
-                @click="fillPrompt('请解释本期账户变化并列出待核实项。')"
+                @click="fillPrompt(prompts.account)"
               >
                 解释账户 →</button
               ><button class="link" type="button" @click="showClients = true">
@@ -2133,11 +2152,11 @@ function visibleShared(item: Material): boolean {
                 >×</button>
               </div>
             </div>
-            <div v-if="evidencePage.second.length" class="artifact-heading">本会话已发送的行情</div>
+            <div v-if="evidencePage.second.length" class="artifact-heading">本会话已发送的资料</div>
             <div v-for="item in evidencePage.second" :key="item.id + item.version + item.content" class="info-card evidence-card sent-market">
               <span class="meta">{{ materialProvenanceLabel(item) }} · 已发送</span>
               <h3>{{ item.name }}</h3>
-              <p>{{ item.content }}</p>
+              <p>{{ item.content.length > 150 ? item.content.slice(0, 150) + '…' : item.content }}</p>
               <button class="link" type="button" @click="showSource(item, 'evidence')">查看原始记录 ↗</button>
             </div></template
           >
@@ -2166,6 +2185,8 @@ function visibleShared(item: Material): boolean {
                   ></span
                 ><button type="button" :disabled="!session.draft" :title="!session.draft ? '请先输入正文' : undefined" @click="saveDraft()">保存到工作台</button><button class="export-word" type="button" :disabled="!session.draft" :title="!session.draft ? '请先输入正文' : undefined" @click="exportDraft">导出 Word ↓</button>
               </div>
+              <button v-if="slots.conversation && desk.role === 'research' && selectedDraft && session.draft" type="button" class="link" @click="reviewCurrentDraft">核查此稿与出处 ↗</button>
+              <p v-for="message in auditWarnings" :key="message" class="error" role="alert">待核实 · {{ message }}</p>
               <div class="draft-content" :class="{ 'live-preview': !previewDraft && livePreview }">
                 <textarea
                   v-show="!previewDraft"

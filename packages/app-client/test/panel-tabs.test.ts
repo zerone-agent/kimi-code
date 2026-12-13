@@ -70,6 +70,23 @@ describe('usePanelTabs open policies', () => {
     expect(panel.sessionBrowserTabs('session-1')).toEqual([browser]);
   });
 
+  it('expands the workbench and keeps the panel expanded across browser switches until hidden', async () => {
+    const panel = createPanel(createClient());
+    const desk = panel.openTab('workbench');
+    panel.toggleExpanded();
+    expect(panel.panelExpanded.value).toBe(true);
+    panel.openTab('browser', { browserId: 'test-browser' });
+    await nextTick();
+    expect(panel.panelExpanded.value).toBe(true);
+    panel.openTab('workbench');
+    await nextTick();
+    expect(panel.panelExpanded.value).toBe(true);
+    panel.hidePanel();
+    expect(panel.panelExpanded.value).toBe(false);
+    panel.showPanel();
+    expect(panel.activeTabId.value).toBe(desk.id);
+  });
+
   it('keeps native tabs on session return and attaches the workbench only in its own context', async () => {
     const client = createClient();
     const panel = createPanel(client);
