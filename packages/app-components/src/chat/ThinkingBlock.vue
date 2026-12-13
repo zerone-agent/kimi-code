@@ -91,7 +91,7 @@ function onHeadClick(): void {
       <Icon class="think-car" name="chevron-right" size="sm" />
     </button>
     <div class="think-body" :class="{ open, instant }" :inert="!open">
-      <div ref="bodyInnerEl" class="think-body-inner">
+      <div ref="bodyInnerEl" class="think-body-inner transcript-guide">
         <slot :open="open"><pre class="think-text">{{ text }}</pre></slot>
       </div>
     </div>
@@ -194,25 +194,12 @@ function onHeadClick(): void {
   grid-template-rows: minmax(0, 1fr);
 }
 .think-body-inner {
+  --transcript-guide-gutter: var(--think-gutter);
   position: relative;
   min-height: 0;
   overflow: hidden;
   padding-left: calc(var(--think-gutter) + var(--think-gap));
 }
-.think-body-inner::before {
-  content: '';
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  left: calc((var(--think-gutter) - var(--p-hairline)) / 2);
-  width: var(--p-hairline);
-  background-image: repeating-linear-gradient(
-    to bottom,
-    var(--color-line) 0 2px,
-    transparent 2px 4px
-  );
-}
-
 .think-body-inner :deep(.think-text) {
   font: var(--text-base)/var(--leading-normal) var(--font-ui);
   font-weight: var(--weight-regular);
@@ -227,3 +214,5 @@ function onHeadClick(): void {
   color: var(--color-text-faint);
 }
 </style>
+
+<style scoped src="./transcript-guide.css" />
