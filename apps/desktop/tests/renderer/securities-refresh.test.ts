@@ -42,6 +42,28 @@ describe('刷新后恢复工作台', () => {
     expect(restored.activeSession()?.tab).toBe('market');
   });
 
+  it('新标签页自动打开默认工作台后，刷新仍绑定同一工作台和会话', async () => {
+    const state = await import('../../src/renderer/securities/state');
+    const desk = state.createDesk('research', '默认工作台', { workspaceId: 'project-a', workspaceRoot: '/test/a', sessionId: 'session-a' });
+    state.securities.defaultDeskId = desk.id;
+    state.createDesk('advisor', '其他工作台', { workspaceId: 'project-b', workspaceRoot: '/test/b', sessionId: 'session-b' });
+    await nextTick();
+
+    sessionStorage.clear();
+    vi.resetModules();
+    const tab = await import('../../src/renderer/securities/state');
+    expect(tab.securities.active).toBe(true);
+    expect(tab.activeDesk()?.id).toBe(desk.id);
+    expect(tab.activeSession()?.kimiSessionId).toBe('session-a');
+
+    window.history.replaceState({}, '', '/sessions/session-a');
+    vi.resetModules();
+    const refreshed = await import('../../src/renderer/securities/state');
+    expect(refreshed.securities.active).toBe(true);
+    expect(refreshed.activeDesk()?.id).toBe(desk.id);
+    expect(refreshed.activeSession()?.kimiSessionId).toBe('session-a');
+  });
+
   it('普通 Kimi 会话视图刷新后保持普通会话视图', async () => {
     const state = await import('../../src/renderer/securities/state');
     state.createDesk('research', '测试工作台');

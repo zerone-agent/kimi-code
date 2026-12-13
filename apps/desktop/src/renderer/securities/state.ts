@@ -262,7 +262,7 @@ watch(
     } catch {
     }
   },
-  { flush: 'sync' },
+  { flush: 'sync', immediate: securities.active },
 );
 export function clearUnboundWorkbenchSessions(): void {
   securities.desks = securities.desks
