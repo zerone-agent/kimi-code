@@ -92,7 +92,7 @@ function onHeadClick(): void {
     </button>
     <div class="think-body" :class="{ open, instant }" :inert="!open">
       <div ref="bodyInnerEl" class="think-body-inner">
-        <pre class="think-text">{{ text }}</pre>
+        <slot :open="open"><pre class="think-text">{{ text }}</pre></slot>
       </div>
     </div>
   </div>
@@ -213,7 +213,7 @@ function onHeadClick(): void {
   );
 }
 
-.think-text {
+.think-body-inner :deep(.think-text) {
   font: var(--text-base)/var(--leading-normal) var(--font-ui);
   font-weight: var(--weight-regular);
   color: var(--color-text-muted);
@@ -223,7 +223,7 @@ function onHeadClick(): void {
   padding: 6px 0 0;
 }
 
-.mob .think-text {
+.mob :deep(.think-text) {
   color: var(--color-text-faint);
 }
 </style>

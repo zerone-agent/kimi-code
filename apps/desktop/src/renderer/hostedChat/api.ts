@@ -127,9 +127,9 @@ export const hostedSessions = ref<HostedSession[]>([]);
 
 let sessionsRequest = 0;
 
-export async function refreshHostedSessions(): Promise<void> {
+export async function refreshHostedSessions(refresh = false): Promise<void> {
   const requestId = ++sessionsRequest;
-  const result = await request<{ items: HostedSession[] }>('/sessions');
+  const result = await request<{ items: HostedSession[] }>(refresh ? '/sessions?refresh=1' : '/sessions');
   if (requestId === sessionsRequest) hostedSessions.value = result.items;
 }
 
@@ -147,7 +147,7 @@ export const hostedChatApi = {
     title,
   }),
   rename: (id: string, title: string) => json<HostedSession>(`/sessions/${encodeURIComponent(id)}`, 'PATCH', { title }),
-  events: (id: string) => request<{ items: HostedEvent[]; stream_cursor?: string }>(`/sessions/${encodeURIComponent(id)}/events`),
+  events: (id: string, refresh = false) => request<{ session?: HostedSession; items: HostedEvent[]; stream_cursor?: string }>(`/sessions/${encodeURIComponent(id)}/events${refresh ? '?refresh=1' : ''}`),
   message: (id: string, text: string, idempotencyKey: string) => json<unknown>(`/sessions/${encodeURIComponent(id)}/messages`, 'POST', { text, idempotency_key: idempotencyKey }),
   interrupt: (id: string) => json<unknown>(`/sessions/${encodeURIComponent(id)}/interrupt`, 'POST', {}),
   files: (id: string, prefix = 'output') => request<{ items: HostedFile[] } | HostedFile[]>(`/sessions/${encodeURIComponent(id)}/files?${new URLSearchParams({ prefix })}`),
