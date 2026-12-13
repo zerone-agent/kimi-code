@@ -4,7 +4,7 @@ const api = 'https://skills-api.zerone.run/api';
 const site = 'https://skills.zerone.run';
 const entry = z.object({
   name: z.string().regex(/^[a-z0-9][a-z0-9_-]*$/i),
-  description: z.string(),
+  description: z.string().nullish().transform((value) => value ?? ''),
   category: z.string(),
   frameworks: z.array(z.string()).nullish(),
   updated_at: z.string().optional(),

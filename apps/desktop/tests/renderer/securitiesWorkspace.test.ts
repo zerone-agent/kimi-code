@@ -576,6 +576,10 @@ describe('证券办公入口', () => {
         { id: 0, name: 'market-demo', description: 'DCF 估值：第三方市场介绍：估值示例', category: '社区研究', frameworks: ['codex', 'insightflow'] },
         { name: 'ascii-demo', description: '市场追踪: 查看市场趋势', category: '社区研究', frameworks: ['insightflow'] },
         { name: 'legacy-demo', description: '在[社区文档](https://example.test)中了解用法。', category: '社区研究', frameworks: ['insightflow'] },
+        { name: 'english-demo', description: 'Market: 查看市场趋势', category: '社区研究', frameworks: ['insightflow'] },
+        { name: 'blank-demo', description: '  ', category: '社区研究', frameworks: ['insightflow'] },
+        { name: 'missing-demo', category: '社区研究', frameworks: ['insightflow'] },
+        { name: 'null-demo', description: null, category: '社区研究', frameworks: ['insightflow'] },
         { name: 'other-demo', description: '其他框架', category: '社区研究', frameworks: ['codex'] },
         { name: 'unknown-demo', description: '未指定框架', category: '社区研究' },
       ],
@@ -594,6 +598,9 @@ describe('证券办公入口', () => {
     expect(marketCard?.querySelector('.skill-meta-date')?.textContent).toContain('同步');
     expect(allSkills.querySelector('[aria-label="查看市场追踪详情"]')).not.toBeNull();
     expect(allSkills.querySelector('[aria-label="查看legacy-demo详情"]')).not.toBeNull();
+    for (const name of ['english-demo', 'blank-demo', 'missing-demo', 'null-demo']) {
+      expect(allSkills.querySelector(`[aria-label="查看${name}详情"] h3`)?.textContent).toBe(name);
+    }
     expect(fetchCatalog).toHaveBeenCalledWith(
       'https://skills-api.zerone.run/api/skills?lang=zh&framework=insightflow',
       expect.objectContaining({ credentials: 'omit' }),
