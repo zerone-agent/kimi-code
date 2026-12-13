@@ -14,8 +14,6 @@ export default {
     openFolder: { label: 'Open Folder', desc: 'Add a project folder with the native picker' },
     openInDefaultApp: { label: 'Open in App', desc: 'Open the project in your default editor/terminal' },
     openSettings: { label: 'Open Settings', desc: 'Show or hide the settings dialog' },
-    toggleTerminal: { label: 'Toggle Terminal', desc: 'Show or hide the bottom terminal panel' },
-    openDiffTab: { label: 'Open Changes', desc: 'Open or activate the project changes tab' },
     toggleFilesPanel: { label: 'File Tree', desc: 'Open or activate the file tree tab; hide the right panel if already active' },
     sidebarTabOpen: { label: 'Open Tab', desc: 'Switch to the Open list in the sidebar' },
     sidebarTabDone: { label: 'Done Tab', desc: 'Switch to the Done list in the sidebar' },

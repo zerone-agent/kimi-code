@@ -4,9 +4,9 @@ export default {
   sidebarArea: 'Sidebar area',
   workTab: 'Work',
   chatTab: 'Chat',
-  sections: { plugins: 'Plugins', inspiration: 'Inspiration', research: 'Deep Research' },
+  sections: { plugins: 'Plugins', inspiration: 'Research Templates', research: 'Deep Research' },
   inspiration: {
-    intro: 'Start with a securities research question and bring the idea into a chat.',
+    intro: 'Choose a template to start a new session with its prompt.',
     back: 'Back to Chat',
     use: 'Use in new chat',
     cards: {

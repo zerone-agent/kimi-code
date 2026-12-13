@@ -25,6 +25,20 @@ it('shows the source and instruction together and distinguishes busy from unreso
   expect(document.body.textContent).toContain('取消后续定时');
 });
 
+it('keeps the source accessible without showing history and load diagnostics on the card', async () => {
+  const app = createSSRApp(() => h(WorkspaceTaskCenter, {
+    tasks: [{ ...task, historyIncomplete: true, sourceLoaded: false, runCondition: 'unloaded' }],
+    runs: [], names: new Map([['s', 'Source session']]), pending: false, available: true, canRun: canRunWorkspaceTask,
+  }));
+  app.use(createKimiI18n({ locale: 'zh' }));
+  const document = new DOMParser().parseFromString(await renderToString(app), 'text/html');
+  expect(document.querySelector<HTMLButtonElement>('button.source-link')?.disabled).toBe(false);
+  expect(document.querySelector('button.source-link')?.textContent).toContain('Source session');
+  expect(document.querySelector('.task-summary')).toBeNull();
+  expect(document.body.textContent).not.toContain('历史信息不完整');
+  expect(document.body.textContent).not.toContain('会话未加载');
+});
+
 it('displays an unresolved execution and absence of evidence', async () => {
   const app = createSSRApp(() => h(TaskRunDetail, { run, available: false }));
   app.use(createKimiI18n({ locale: 'zh' }));

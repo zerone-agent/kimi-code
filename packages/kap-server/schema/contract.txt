@@ -2247,6 +2247,7 @@ POST /api/v1/config response 200<code=0>.request_id: string
 POST /api/v1/config response 200<code=0>: object closed
 POST /api/v1/config response 200<code=40001>: shape a642160a
 POST /api/v1/config: operation
+POST /api/v1/dashboard-market/quotes request.dashboard_id: string format uuid pattern="^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$" optional
 POST /api/v1/dashboard-market/quotes request.symbols: array minItems=1 maxItems=50
 POST /api/v1/dashboard-market/quotes request.symbols[]: string pattern="^(?:(?:sh|sz|bj)\\d{6}|hk(?:\\d{5}|HSI|HSCEI|HSTECH)|us(?:\\.(?:DJI|IXIC|INX)|[A-Z][A-Z0-9.-]{0,24}))$"
 POST /api/v1/dashboard-market/quotes request: object closed
@@ -2282,6 +2283,7 @@ POST /api/v1/dashboard-market/quotes response 200<code=50001>: shape c8fef53e
 POST /api/v1/dashboard-market/quotes response 200<code=50003>: shape 77edd9d5
 POST /api/v1/dashboard-market/quotes: operation
 POST /api/v1/dashboard-market/series request.adjustment: enum "backward"|"forward"|"none"
+POST /api/v1/dashboard-market/series request.dashboard_id: string format uuid pattern="^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$" optional
 POST /api/v1/dashboard-market/series request.days: integer minimum=1 maximum=300
 POST /api/v1/dashboard-market/series request.symbol: string pattern="^(?:(?:sh|sz|bj)\\d{6}|hk(?:\\d{5}|HSI|HSCEI|HSTECH)|us(?:\\.(?:DJI|IXIC|INX)|[A-Z][A-Z0-9.-]{0,24}))$"
 POST /api/v1/dashboard-market/series request: object closed

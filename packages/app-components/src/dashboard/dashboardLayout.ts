@@ -1,7 +1,7 @@
 import type { DashboardGridRect, DashboardPlacement } from '@moonshot-ai/app-core/api';
 
 export const DASHBOARD_ROW_HEIGHT = 48;
-export const DASHBOARD_GAP = 14;
+export const DASHBOARD_GAP = 12;
 
 export function overlaps(a: DashboardGridRect, b: DashboardGridRect): boolean {
   return a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;

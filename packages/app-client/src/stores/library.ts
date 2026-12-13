@@ -60,6 +60,7 @@ export const useLibraryStore = defineStore('kimi.library', () => {
 
   async function hydrate(): Promise<void> {
     try {
+      await writeChain;
       const api = getClientApi();
       const [storedLibrary, storedReferences] = await Promise.all([
         api.knowledgeStoreRead('library'),
@@ -72,6 +73,10 @@ export const useLibraryStore = defineStore('kimi.library', () => {
         references.value = storedReferences as SharedNoteSnapshot[];
       }
     } catch {}
+  }
+
+  async function flush(): Promise<void> {
+    await writeChain;
   }
 
   function setContainers(next: ContainerRef[]): void {
@@ -246,6 +251,7 @@ export const useLibraryStore = defineStore('kimi.library', () => {
     serviceLocalAssets,
     references,
     hydrate,
+    flush,
     setContainers,
     setAttachHandler,
     setToast,

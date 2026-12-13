@@ -253,15 +253,6 @@ body {
   overflow: hidden;
 }
 
-/* macOS desktop: the BrowserWindow carries a native vibrancy material
-   (NSVisualEffectView 'menu', see
-   src/main/window/main-window.ts) behind the whole content area. The root chain must stay
-   unpainted so the material can read through the sidebar column; every
-   reading surface (conversation pane, chat header, right preview, floating
-   layers) keeps its own opaque background. The material follows the in-app
-   light/dark scheme via the nativeTheme mirror in main.ts. The `vibrancy`
-   class is the settings switch (composables/useVibrancy.ts): without it the
-   root chain repaints and the sidebar falls back to --color-sidebar-bg. */
 html.macos-desktop.vibrancy,
 html.macos-desktop.vibrancy body,
 html.macos-desktop.vibrancy #app {

@@ -33,10 +33,8 @@ const SHORTCUT_ACTION_DEFINITIONS: Record<
   openFolder: { scope: 'global', labelKey: 'shortcuts.actions.openFolder.label', descKey: 'shortcuts.actions.openFolder.desc', defaultBinding: 'mod+o' },
   openInDefaultApp: { scope: 'global', labelKey: 'shortcuts.actions.openInDefaultApp.label', descKey: 'shortcuts.actions.openInDefaultApp.desc', defaultBinding: 'alt+mod+o', requiresSession: true },
   openSettings: { scope: 'global', labelKey: 'shortcuts.actions.openSettings.label', descKey: 'shortcuts.actions.openSettings.desc', defaultBinding: 'mod+,' },
-  toggleTerminal: { scope: 'global', labelKey: 'shortcuts.actions.toggleTerminal.label', descKey: 'shortcuts.actions.toggleTerminal.desc', defaultBinding: 'ctrl+`' },
   nextPanelTab: { scope: 'global', labelKey: 'shortcuts.actions.nextPanelTab.label', descKey: 'shortcuts.actions.nextPanelTab.desc', defaultBinding: 'ctrl+tab' },
   previousPanelTab: { scope: 'global', labelKey: 'shortcuts.actions.previousPanelTab.label', descKey: 'shortcuts.actions.previousPanelTab.desc', defaultBinding: 'ctrl+shift+tab' },
-  openDiffTab: { scope: 'global', labelKey: 'shortcuts.actions.openDiffTab.label', descKey: 'shortcuts.actions.openDiffTab.desc', defaultBinding: 'ctrl+shift+g', requiresSession: true },
   toggleFilesPanel: { scope: 'global', labelKey: 'shortcuts.actions.toggleFilesPanel.label', descKey: 'shortcuts.actions.toggleFilesPanel.desc', defaultBinding: 'shift+mod+e' },
   sidebarTabOpen: { scope: 'global', labelKey: 'shortcuts.actions.sidebarTabOpen.label', descKey: 'shortcuts.actions.sidebarTabOpen.desc', defaultBinding: 'shift+mod+o' },
   sidebarTabDone: { scope: 'global', labelKey: 'shortcuts.actions.sidebarTabDone.label', descKey: 'shortcuts.actions.sidebarTabDone.desc', defaultBinding: 'shift+mod+d' },
@@ -258,7 +256,6 @@ export const MENU_SYNCED_ACTIONS: readonly ShortcutActionId[] = [
   'newSession',
   'closeSessionView',
   'openFolder',
-  'toggleTerminal',
 ];
 
 export const OS_GLOBAL_ACTIONS: readonly ShortcutActionId[] = ['summonApp', 'captureScreenshot'];

@@ -556,15 +556,15 @@ function useStarter(text: string): void {
 </script>
 
 <template>
-  <section class="hosted-chat">
+  <section class="hosted-chat yanxu-theme yanxu-compact-page">
     <div class="hosted-chat-main" :class="{ 'is-new': !id }">
-      <div v-if="!id" class="hosted-chat-welcome">
+      <div v-if="!id" class="hosted-chat-welcome yanxu-start-brand">
         <h1>{{ t('hostedChat.startTitle') }}</h1>
         <p>{{ t(`hostedChat.${welcomeContent}.intro`) }}</p>
       </div>
 
       <template v-else>
-        <header class="hosted-chat-head">
+        <header class="hosted-chat-page-head hosted-chat-head">
           <h1>{{ sessionTitle ?? t('hostedChat.newChat') }}</h1>
           <span v-if="session" class="hosted-chat-status">{{ t(`hostedChat.${session.status}`) }}</span>
           <Button v-if="session" size="sm" variant="ghost" :disabled="loadingHistory" @click="rename">{{ t('hostedChat.rename') }}</Button>
@@ -633,6 +633,7 @@ function useStarter(text: string): void {
           <div class="hosted-chat-toolbar">
             <input ref="uploadInput" type="file" multiple hidden @change="addAttachments" />
             <IconButton
+              class="hosted-chat-attach"
               :disabled="isPending || (!!id && !session)"
               :label="t('hostedChat.attach')"
               :tooltip="t('hostedChat.attach')"
@@ -690,19 +691,21 @@ function useStarter(text: string): void {
             </div>
             <p v-else-if="config?.configured && !hasSelection" role="status" class="hosted-chat-notice">{{ t(research ? 'hostedChat.research.environmentUnavailable' : 'hostedChat.chooseCapability') }}</p>
             <div class="hosted-chat-templates" role="group" :aria-label="t(`hostedChat.${welcomeContent}.templates`)">
-              <Button
+              <button
                 v-for="template in templates"
                 :key="template.id"
-                variant="secondary"
-                :icon="template.icon"
+                class="hosted-chat-template"
+                type="button"
                 :disabled="isPending"
                 @click="useStarter(t(`hostedChat.${welcomeContent}.cards.${template.id}.prompt`))"
               >
+                <span class="hosted-chat-template-icon"><Icon :name="template.icon" size="sm" aria-hidden="true" /></span>
                 <span class="hosted-chat-template-copy">
                   <strong>{{ t(`hostedChat.${welcomeContent}.cards.${template.id}.title`) }}</strong>
                   <span>{{ t(`hostedChat.${welcomeContent}.cards.${template.id}.description`) }}</span>
                 </span>
-              </Button>
+                <Icon class="hosted-chat-template-arrow" name="arrow-right" size="sm" aria-hidden="true" />
+              </button>
             </div>
           </div>
         </div>
@@ -746,38 +749,18 @@ function useStarter(text: string): void {
   min-height: 0;
 }
 .hosted-chat-main.is-new {
-  display: grid;
-  grid-template-columns: minmax(0, 740px);
-  grid-template-rows: minmax(min-content, 1fr) auto minmax(min-content, 1fr);
-  justify-content: center;
-  align-items: start;
-  overflow: auto;
-  padding: var(--space-6) clamp(16px, 4vw, 48px);
-}
-.hosted-chat-welcome { align-self: end; margin-bottom: var(--space-6); text-align: center; }
-.hosted-chat-welcome h1 {
-  font-size: clamp(26px, 4vw, 40px);
-  font-weight: 600;
-  line-height: 1.24;
-  letter-spacing: -.025em;
-}
-.hosted-chat-welcome p { margin-top: var(--space-3); color: var(--color-text-muted); font-size: var(--text-base); }
-.hosted-chat-head {
-  display: flex;
-  flex: none;
   align-items: center;
-  gap: 10px;
-  min-height: 56px;
-  padding: 8px 18px;
-  border-bottom: 1px solid var(--color-line);
+  justify-content: safe center;
+  overflow: auto;
+  scrollbar-gutter: stable both-edges;
+  padding: 44px 32px;
 }
+.hosted-chat-welcome { flex: none; padding-bottom: 46px; text-align: center; }
 .hosted-chat-head h1 {
   flex: 1;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: var(--text-base);
-  font-weight: 600;
 }
 .hosted-chat-status, .hosted-chat-bound, .hosted-chat-role {
   font-size: var(--text-xs);
@@ -823,7 +806,7 @@ function useStarter(text: string): void {
 .hosted-chat-message.status { color: var(--color-text-muted); font-size: var(--text-sm); }
 .hosted-chat-role { display: block; margin-bottom: 4px; }
 .hosted-chat-dock { flex: none; width: min(100%, 740px); margin: 0 auto; padding: 0 16px 16px; }
-.is-new .hosted-chat-dock { display: contents; }
+.is-new .hosted-chat-dock { width: min(100%, 800px); margin: 0; padding: 0; container-type: inline-size; }
 .hosted-chat-composer {
   overflow: hidden;
   padding: 10px 12px;
@@ -832,8 +815,9 @@ function useStarter(text: string): void {
   background: var(--color-surface-raised);
 }
 .is-new .hosted-chat-composer {
-  padding: 14px;
-  box-shadow: 0 8px 24px color-mix(in srgb, var(--color-text) 8%, transparent);
+  padding: 14px 20px;
+  border-color: var(--color-line-strong);
+  border-radius: 11px;
 }
 .hosted-chat-composer:focus-within { border-color: var(--color-accent); }
 .hosted-chat-composer textarea {
@@ -851,14 +835,17 @@ function useStarter(text: string): void {
   background: transparent;
   color: inherit;
 }
-.is-new .hosted-chat-composer textarea { min-height: 68px; font-size: var(--text-lg); }
+.is-new .hosted-chat-composer textarea { min-height: 84px; font-size: 15px; }
 .hosted-chat-composer textarea::placeholder { color: var(--color-text-muted); }
 .hosted-chat-toolbar, .hosted-chat-toolbar-end { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .hosted-chat-toolbar-end { margin-left: auto; }
 .hosted-chat-agent-picker { width: auto; min-width: 0; max-width: min(48vw, 260px); }
 .hosted-chat-agent-picker :deep(.ui-select__trigger:not(:hover):not(:focus-visible)) { border-color: transparent; background: transparent; }
+.is-new .hosted-chat-attach.ui-icon-button { width: 30px; height: 30px; border-color: var(--color-line); border-radius: 6px; }
+.is-new .hosted-chat-submit.ui-icon-button { width: 34px; height: 34px; border-radius: 8px; }
+.is-new .hosted-chat-agent-picker :deep(.ui-select__trigger) { border-radius: var(--yanxu-control-radius); }
 .hosted-chat-submit.ui-icon-button {
-  border-radius: 11px;
+  border-radius: var(--yanxu-control-radius);
   background: var(--color-accent);
   color: var(--color-text-on-accent);
 }
@@ -876,15 +863,14 @@ function useStarter(text: string): void {
   font-size: var(--text-xs);
 }
 .hosted-chat-staged li span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.hosted-chat-home-footer { display: grid; gap: var(--space-3); padding-top: var(--space-2); }
+.hosted-chat-home-footer { display: grid; gap: var(--yanxu-card-gap); padding-top: 18px; }
 .hosted-chat-home-context {
   display: flex;
   align-items: center;
-  justify-content: center;
+  justify-content: flex-start;
   gap: var(--space-2);
-  padding: var(--space-2) var(--space-3);
-  border-radius: var(--radius-md);
-  background: var(--color-surface);
+  min-height: 36px;
+  margin: 0;
   color: var(--color-text-muted);
   font-size: var(--text-sm);
   text-align: center;
@@ -893,24 +879,44 @@ function useStarter(text: string): void {
 .hosted-chat-templates {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--space-3);
-  margin-top: var(--space-2);
+  gap: var(--yanxu-card-gap);
 }
-.hosted-chat-templates .ui-button {
-  justify-content: flex-start;
-  height: auto;
-  min-height: 68px;
-  padding: var(--space-3) var(--space-4);
-  border-radius: var(--radius-lg);
-  white-space: normal;
+.hosted-chat-template {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  min-height: 78px;
+  padding: 14px;
+  border: 1px solid var(--color-line);
+  border-radius: var(--yanxu-control-radius);
+  background: var(--color-surface-raised);
+  color: var(--color-text);
+  font: inherit;
+  font-size: var(--text-sm);
   text-align: start;
+  cursor: pointer;
 }
-.hosted-chat-templates :deep(.ui-button__content) { align-items: flex-start; }
-.hosted-chat-templates :deep(.ui-button__icon) { margin-top: 2px; color: var(--color-text-muted); }
-.hosted-chat-template-copy { display: grid; gap: var(--space-1); line-height: var(--leading-normal); }
-.hosted-chat-template-copy strong { font-weight: var(--weight-semibold); }
-.hosted-chat-template-copy > span { color: var(--color-text-muted); font-size: var(--text-sm); font-weight: var(--weight-regular); }
-@media (max-width: 580px) {
+.hosted-chat-template:hover:not(:disabled) { background: var(--color-hover); border-color: var(--color-accent-bd); }
+.hosted-chat-template:disabled { opacity: .5; cursor: not-allowed; }
+.hosted-chat-template-icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 36px;
+  height: 36px;
+  border-radius: 8px;
+  background: var(--color-accent-soft);
+  color: var(--color-accent);
+}
+.hosted-chat-template-copy { display: grid; gap: 4px; min-width: 0; overflow-wrap: anywhere; line-height: var(--leading-normal); }
+.hosted-chat-template-copy strong { font-size: 14px; font-weight: var(--weight-medium); }
+.hosted-chat-template-copy > span { color: var(--color-text-muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hosted-chat-template-arrow { flex: none; margin-inline-start: auto; color: var(--color-text-muted); }
+@media (max-width: 650px) {
+  .hosted-chat-main.is-new { padding: 30px 16px; }
+}
+@container (max-width: 640px) {
   .hosted-chat-templates { grid-template-columns: minmax(0, 1fr); }
 }
 .hosted-chat-notice {

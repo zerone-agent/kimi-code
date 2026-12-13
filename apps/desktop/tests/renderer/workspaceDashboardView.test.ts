@@ -1,12 +1,12 @@
 // @vitest-environment jsdom
-import { createApp, h, nextTick, ref } from 'vue';
+import { createApp, defineComponent, h, nextTick, ref } from 'vue';
 import { beforeEach, expect, it, vi } from 'vitest';
-import type { AppMarketCard } from '@moonshot-ai/app-core/api';
+import { DaemonApiError, type AppMarketCard } from '@moonshot-ai/app-core/api';
 import type { DashboardTarget } from '@moonshot-ai/app-core/lib';
 import { createKimiI18n } from '@moonshot-ai/app-i18n';
 import { deferred } from '@moonshot-ai/testkit/fixtures';
 
-const api = vi.hoisted(() => ({ listMarketCards: vi.fn(), getMarketCard: vi.fn(), refreshMarketCard: vi.fn() }));
+const api = vi.hoisted(() => ({ listMarketCards: vi.fn(), getMarketCard: vi.fn(), refreshMarketCard: vi.fn(), getDashboardApi: vi.fn() }));
 const mainView = ref('dashboard');
 const dashboardTarget = ref<DashboardTarget>({ kind: 'overview' });
 const projectRows = ref<{ id: string; name: string; hostId?: string }[]>([]);
@@ -19,7 +19,7 @@ const client = {
     dashboardTarget.value = args.length ? { kind: 'detail', workspaceId: args[0], cardId: args[1] } : { kind: 'overview' };
   },
 };
-vi.mock('../../../../packages/app-client/src/client/api', () => ({ getClientApi: () => api }));
+vi.mock('../../../../packages/app-client/src/client/api', () => ({ getClientApi: () => api, getDeviceApi: () => api }));
 vi.mock('@moonshot-ai/app-client/client', () => ({ useKimiWebClient: () => client }));
 vi.mock('@moonshot-ai/app-client/stores', () => ({ workspacesStore: () => ({
   get visibleWorkspaceIds() { return available.value; },
@@ -27,6 +27,16 @@ vi.mock('@moonshot-ai/app-client/stores', () => ({ workspacesStore: () => ({
   get workspaces() { return registeredProjects.value; },
 }) }));
 vi.mock('@moonshot-ai/app-components', async () => ({
+  CustomDashboard: defineComponent({
+    props: { showAllBoards: Boolean },
+    emits: ['update:showAllBoards'],
+    setup(props, { emit, slots }) {
+      return () => h('div', [
+        h('nav', { class: 'board-tabs' }, [h('button', { onClick: () => emit('update:showAllBoards', true) }, '全部看板')]),
+        props.showAllBoards ? h('section', { class: 'board-directory' }, [h('ul', [h('li', 'Overview')]), slots['directory-footer']?.()]) : null,
+      ]);
+    },
+  }),
   WorkspaceDashboard: (await import('../../../../packages/app-components/src/market-cards/WorkspaceDashboard.vue')).default,
   MarketCardDetail: (await import('../../../../packages/app-components/src/market-cards/MarketCardDetail.vue')).default,
 }));
@@ -43,6 +53,7 @@ beforeEach(() => {
   api.listMarketCards.mockReset();
   api.getMarketCard.mockReset();
   api.refreshMarketCard.mockReset();
+  api.getDashboardApi.mockReset();
 });
 
 function observeCards() {
@@ -74,6 +85,36 @@ async function settled() {
   await Promise.resolve();
   await nextTick();
 }
+
+it('shows project cards at the bottom of All Dashboards and returns there from details', async () => {
+  observeCards();
+  api.getDashboardApi.mockReturnValue({});
+  const card = { workspaceId: 'A', cardId: 'report' };
+  api.listMarketCards.mockImplementation(async (id: string) => id === 'A' ? [card] : []);
+  api.getMarketCard.mockResolvedValue(card);
+  const host = document.createElement('div');
+  const app = createApp(WorkspaceDashboardView).use(createKimiI18n({ locale: 'en' }));
+  try {
+    app.mount(host);
+    await settled();
+    expect(host.querySelector('[data-card-id="report"]')).toBeNull();
+    [...host.querySelectorAll<HTMLButtonElement>('.board-tabs button')].find(button => button.textContent === '全部看板')!.click();
+    await settled();
+    const directory = host.querySelector('.board-directory')!;
+    const projectCards = directory.lastElementChild!;
+    expect(projectCards.querySelector('h2')?.textContent).toBe('Project market cards');
+    expect(projectCards.querySelector('[data-card-id="report"]')?.textContent).toContain('Project A');
+    projectCards.querySelector<HTMLButtonElement>('.card-body')!.click();
+    await settled();
+    expect(dashboardTarget.value).toEqual({ kind: 'detail', workspaceId: 'A', cardId: 'report' });
+    client.openDashboard();
+    await settled();
+    expect(host.querySelector('.board-directory [data-card-id="report"]')).not.toBeNull();
+  } finally {
+    app.unmount();
+    vi.unstubAllGlobals();
+  }
+});
 
 it('resumes polling after a failed status read followed by a successful detail read', async () => {
   vi.useFakeTimers();
@@ -188,6 +229,35 @@ it('labels both projects, preserves overview scroll through detail, and polls on
     app.unmount();
     vi.unstubAllGlobals();
     vi.useRealTimers();
+  }
+});
+
+it('skips missing project directories in All Dashboards and keeps retry for other failures', async () => {
+  observeCards();
+  api.getDashboardApi.mockReturnValue({});
+  projectRows.value.push({ id: 'C', name: 'Project C' });
+  available.value.add('C');
+  api.listMarketCards.mockImplementation(async (id: string) => {
+    if (id === 'B') throw new DaemonApiError({ code: 40410, msg: 'Workspace directory not found', requestId: 'test' });
+    if (id === 'C') throw new Error('Example failure');
+    return [{ workspaceId: id, cardId: 'one' }];
+  });
+  const host = document.createElement('div');
+  const app = createApp(WorkspaceDashboardView).use(createKimiI18n({ locale: 'en' }));
+  try {
+    app.mount(host);
+    host.querySelector<HTMLButtonElement>('.board-tabs button')!.click();
+    await settled();
+    const directory = host.querySelector('.board-directory')!;
+    expect(directory.querySelector('article')?.textContent).toContain('Project A');
+    expect(directory.textContent).not.toContain('Project B');
+    const alerts = directory.querySelectorAll('[role="alert"]');
+    expect(alerts).toHaveLength(1);
+    expect(alerts[0]?.textContent).toContain('Example failure');
+    expect(alerts[0]?.querySelector('button')).not.toBeNull();
+  } finally {
+    app.unmount();
+    vi.unstubAllGlobals();
   }
 });
 

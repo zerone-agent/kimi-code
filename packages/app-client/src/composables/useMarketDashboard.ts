@@ -13,6 +13,7 @@ export interface MarketDashboardProject {
 
 export interface MarketDashboardProjectState extends MarketDashboardProject {
   loading: boolean;
+  workspaceMissing: boolean;
   error: string;
 }
 
@@ -95,6 +96,7 @@ export function useMarketDashboard(projectList: Readonly<Ref<readonly MarketDash
     const entry = sources.value.get(project.id);
     return {
       ...project,
+      workspaceMissing: entry?.data.workspaceMissing.value ?? false,
       loading: !!(entry?.data.loading.value || entry?.directoryLoading.value),
       error: [entry?.data.error.value, ...entry?.directoryErrors.value ?? []].filter(Boolean).join('\n'),
     };

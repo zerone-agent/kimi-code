@@ -405,6 +405,31 @@ describe('server-v2 /api/v1 plugins', () => {
     return archive;
   }
 
+  it.each([
+    { name: 'catalog-demo', description: 'Catalog skill' },
+    { name: 'ibkr-cli', description: 'Guide Interactive Brokers CLI operations: connection setup and account information' },
+  ])('installs the newly listed Zerone skill $name from the catalog archive', async ({ name, description }) => {
+    const currentFetch = globalThis.fetch;
+    vi.stubGlobal('fetch', async (input: string | URL | Request, init?: RequestInit) => {
+      const match = /^https:\/\/codeload.github.com\/Zerone-Agent\/agent-use-skills\/zip\/([a-f0-9]{40})$/.exec(fetchInputUrl(input));
+      if (!match) return currentFetch(input, init);
+      const root = `agent-use-skills-${match[1]}`;
+      const entries: Record<string, string> = { [`${root}/LICENSE`]: 'Example license' };
+      if (match[1] === '9b1f5d6e5bbc92c11ed3f23d38cb3fac5f8ad537') {
+        entries[`${root}/awesome-skills/skills/${name}/SKILL.md`] =
+          `---\nname: ${name}\ndescription: ${description}\n---\nSkill instructions`;
+      }
+      return new Response(new Uint8Array(zipArchive(entries)));
+    });
+    try {
+      const result = await call('POST', '/api/v1/plugins', { source: `zerone:${name}` });
+      expect(result.body.code, result.body.msg).toBe(0);
+      expect(result.body.data).toMatchObject({ id: `zerone-${name}`, skill_count: 1, enabled: true });
+    } finally {
+      await call('POST', `/api/v1/plugins/zerone-${name}:remove`);
+    }
+  });
+
   it('installs all skills from a Zerone bundle with the shared runtime', async () => {
     const currentFetch = globalThis.fetch;
     vi.stubGlobal('fetch', async (input: string | URL | Request, init?: RequestInit) => {

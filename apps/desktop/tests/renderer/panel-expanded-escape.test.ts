@@ -202,7 +202,6 @@ function mountExpandedPlanReview(withApproval = true) {
           onOpenMedia: vi.fn(),
           onOpenBtw: vi.fn(),
           onOpenTerm: vi.fn(),
-          canOpenTerm: false,
           canOpenBrowser: false,
           browserOccluded: false,
           onQuoteAction: vi.fn(),
