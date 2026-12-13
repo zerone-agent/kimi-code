@@ -92,6 +92,8 @@
   border-color: transparent;
 }
 .plugin-catalog-card > div {
+  display: flex;
+  flex-direction: column;
   min-width: 0;
   flex: 1;
 }
@@ -119,18 +121,29 @@
   color: #5f6b7c;
 }
 .plugin-catalog-footer {
+  padding-top: 14px;
+  margin-top: auto;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  margin-top: 14px;
   flex-wrap: wrap;
 }
 .plugin-card-actions {
+  margin-inline-start: auto;
   display: inline-flex;
   align-items: center;
   gap: 10px;
   flex-wrap: wrap;
+}
+.plugin-card-actions .btn,
+.plugin-toggle {
+  min-width: 60px;
+  min-height: 38px;
+}
+.plugin-toggle {
+  display: grid;
+  place-items: center;
 }
 .plugin-connection {
   font-size: 12px;
