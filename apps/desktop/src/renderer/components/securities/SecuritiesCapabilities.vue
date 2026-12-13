@@ -215,20 +215,25 @@ watch([selectedSkill, zeroneLanguage], async ([skill, language], _, cleanup) => 
   }
 });
 
-const marketSkills = computed<SecuritiesSkill[]>(() => zeroneEntries.value.map((entry) => ({
-  id: `zerone:${entry.name}`,
-  zeroneName: entry.name,
-  title: entry.name,
-  category: entry.category,
-  symbol: entry.name.slice(0, 1).toUpperCase(),
-  source: 'org',
-  publisher: 'Zerone',
-  description: entry.description,
-  date: entry.updated_at && !entry.updated_at.startsWith('0001-') ? entry.updated_at.slice(0, 10) : '',
-  input: '',
-  output: '',
-  prompt: '',
-})));
+const marketSkills = computed<SecuritiesSkill[]>(() => zeroneEntries.value.map((entry) => {
+  const [, prefix, summary] =
+    /^\s*([\p{L}\p{N} ()（）·&+/-]+?)\s*[：:]\s*(\S[\s\S]*)$/u.exec(entry.description) ?? [];
+  const hasChineseTitle = prefix !== undefined && /\p{Script=Han}/u.test(prefix);
+  return {
+    id: `zerone:${entry.name}`,
+    zeroneName: entry.name,
+    title: hasChineseTitle ? prefix : entry.name,
+    category: entry.category,
+    symbol: entry.name.slice(0, 1).toUpperCase(),
+    source: 'org',
+    publisher: 'Zerone',
+    description: hasChineseTitle && summary !== undefined ? summary : entry.description,
+    date: entry.updated_at && !entry.updated_at.startsWith('0001-') ? entry.updated_at.slice(0, 10) : '',
+    input: '',
+    output: '',
+    prompt: '',
+  };
+}));
 
 const scopedSkills = computed(() => {
   if (scope.value === 'org') return [...skills.value.filter((skill) => skill.source === 'org'), ...marketSkills.value];
@@ -245,7 +250,7 @@ const matchingSkills = computed(() => {
   const keyword = query.value.trim().toLocaleLowerCase();
   if (!keyword) return scopedSkills.value;
   return scopedSkills.value.filter((skill) =>
-    [skill.title, skill.description, skill.publisher, skill.category]
+    [skill.title, skill.description, skill.publisher, skill.category, skill.zeroneName]
       .join(' ')
       .toLocaleLowerCase()
       .includes(keyword),

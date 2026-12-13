@@ -1,4 +1,4 @@
-import { cp, mkdir, mkdtemp, readdir, rm, stat, writeFile } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import {
@@ -10,7 +10,7 @@ import {
   type PluginSummary,
 } from '@moonshot-ai/agent-core-v2';
 
-const catalogRevision = 'e1c3745c8c869b8c97450c8275ba0eae8c8fd256';
+const catalogRevision = '9b1f5d6e5bbc92c11ed3f23d38cb3fac5f8ad537';
 interface SkillSource {
   repo: string;
   revision: string;
@@ -92,6 +92,15 @@ export async function installZeroneSkillPackage(plugins: IPluginService, name: s
     }
     if (!installed.size) {
       throw new Error2(ErrorCodes.VALIDATION_FAILED, `没有找到 ${name} 的 SKILL.md，请查看 Zerone 安装指南。`);
+    }
+    if (name === 'ibkr-cli') {
+      const skillMd = path.join(skillsDir, name, 'SKILL.md');
+      const markdown = await readFile(skillMd, 'utf8');
+      const quotedDescription = markdown.replace(
+        /^(---\r?\nname: ibkr-cli\r?\ndescription: )(Guide Interactive Brokers CLI operations: [^\r\n]+)(?=\r?\n---\r?\n)/u,
+        (_match, header: string, description: string) => header + JSON.stringify(description),
+      );
+      await writeFile(skillMd, quotedDescription);
     }
     if (name === 'baoyu-skills') {
       for (const item of ['packages', 'scripts', 'package.json', 'package-lock.json']) {

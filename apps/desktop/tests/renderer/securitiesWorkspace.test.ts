@@ -573,7 +573,9 @@ describe('证券办公入口', () => {
     });
     fetchCatalog.mockResolvedValueOnce(Response.json({
       data: [
-        { id: 0, name: 'market-demo', description: '第三方市场介绍', category: '社区研究', frameworks: ['codex', 'insightflow'] },
+        { id: 0, name: 'market-demo', description: 'DCF 估值：第三方市场介绍：估值示例', category: '社区研究', frameworks: ['codex', 'insightflow'] },
+        { name: 'ascii-demo', description: '市场追踪: 查看市场趋势', category: '社区研究', frameworks: ['insightflow'] },
+        { name: 'legacy-demo', description: '在[社区文档](https://example.test)中了解用法。', category: '社区研究', frameworks: ['insightflow'] },
         { name: 'other-demo', description: '其他框架', category: '社区研究', frameworks: ['codex'] },
         { name: 'unknown-demo', description: '未指定框架', category: '社区研究' },
       ],
@@ -586,7 +588,12 @@ describe('证券办公入口', () => {
     const allSkills = host.querySelector('.skill-catalog')!;
     expect(allSkills.textContent).not.toMatch(/other-demo|unknown-demo/);
     expect(allSkills.querySelectorAll('.skill-meta-date')).toHaveLength(allSkills.querySelectorAll('.skill-card').length);
-    expect(allSkills.querySelector('[aria-label="查看market-demo详情"] .skill-meta-date')?.textContent).toContain('同步');
+    const marketCard = allSkills.querySelector<HTMLButtonElement>('[aria-label="查看DCF 估值详情"]');
+    expect(marketCard?.querySelector('h3')?.textContent).toBe('DCF 估值');
+    expect(marketCard?.querySelector('p')?.textContent).toBe('第三方市场介绍：估值示例');
+    expect(marketCard?.querySelector('.skill-meta-date')?.textContent).toContain('同步');
+    expect(allSkills.querySelector('[aria-label="查看市场追踪详情"]')).not.toBeNull();
+    expect(allSkills.querySelector('[aria-label="查看legacy-demo详情"]')).not.toBeNull();
     expect(fetchCatalog).toHaveBeenCalledWith(
       'https://skills-api.zerone.run/api/skills?lang=zh&framework=insightflow',
       expect.objectContaining({ credentials: 'omit' }),
@@ -605,9 +612,14 @@ describe('证券办公入口', () => {
     const orgSkills = host.querySelector('.skill-catalog')!;
     expect(orgSkills.textContent).toContain('第三方市场介绍');
     expect(orgSkills.textContent).toContain('同步');
-    const card = orgSkills.querySelector<HTMLButtonElement>('[aria-label="查看market-demo详情"]')!;
+    const search = host.querySelector<HTMLInputElement>('[aria-label="搜索技能"]')!;
+    search.value = 'market-demo';
+    search.dispatchEvent(new Event('input'));
+    await nextTick();
+    const card = orgSkills.querySelector<HTMLButtonElement>('[aria-label="查看DCF 估值详情"]')!;
     card.click();
     await vi.waitFor(() => expect(document.body.textContent).toContain('社区技能使用说明'));
+    expect(document.querySelector('[role="dialog"] .ui-dialog__title')?.textContent).toBe('DCF 估值');
     const links = [...document.querySelectorAll('[role="dialog"] a')].map((link) => link.getAttribute('href'));
     expect(links).toContain('https://skills.zerone.run/zh/skill/market-demo');
     expect(links).toContain('https://skills-api.zerone.run/api/skills/market-demo/install?framework=codex&lang=zh');
@@ -619,7 +631,7 @@ describe('证券办公入口', () => {
     button('使用技能').click();
     await vi.waitFor(() => expect(prompt).toHaveBeenCalledWith(
       expect.objectContaining({ nativeSkill: 'zerone-market-demo:market-demo' }),
-      '请使用 market-demo 技能。',
+      '请使用 DCF 估值 技能。',
     ));
   });
 
