@@ -7,6 +7,10 @@
   background: var(--color-bg);
 }
 
+.conversation-page-with-drag {
+  padding-top: var(--panel-head-h, 48px);
+}
+
 .conversation-top-drag {
   position: absolute;
   top: 0;

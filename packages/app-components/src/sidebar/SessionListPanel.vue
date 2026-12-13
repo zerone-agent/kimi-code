@@ -992,7 +992,7 @@ defineExpose({
               <WorkspaceIcon v-if="g.workspace.hostId !== undefined" class="done-gh-folder" :host-id="g.workspace.hostId" status="all" />
               <Icon v-else-if="isCollapsed(g.workspace.id)" class="done-gh-folder" name="folder-closed" />
               <Icon v-else class="done-gh-folder" name="folder" />
-              <span class="done-gh-name">{{ g.workspace.name }}</span>
+              <span class="done-gh-name sidebar-text-fade">{{ g.workspace.name }}</span>
               <span class="done-gh-count">{{ g.sessions.length }}</span>
               <span class="done-gh-act">
                 <IconButton
@@ -1293,11 +1293,6 @@ defineExpose({
   font-weight: var(--weight-medium);
   line-height: var(--leading-tight);
   color: var(--color-text-muted);
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: clip;
-  -webkit-mask-image: linear-gradient(to right, var(--color-text-strong) calc(100% - 16px), transparent);
-  mask-image: linear-gradient(to right, var(--color-text-strong) calc(100% - 16px), transparent);
 }
 .done-gh-count {
   flex: none;
@@ -1370,3 +1365,5 @@ defineExpose({
 <style scoped src="../lib/locate-flash.css"></style>
 
 <style scoped src="./sidebar-empty.css"></style>
+
+<style scoped src="./sidebar-session-row.css" />

@@ -555,17 +555,8 @@ const addMenuItems = computed(() =>
       >
         <Icon :name="expanded ? 'collapse' : 'expand'" />
       </IconButton>
-      <button
-        v-if="canOpenWorkbench && !isMobile"
-        type="button"
-        class="ptb-workbench-hide"
-        :class="{ expanded }"
-        aria-expanded="true"
-        @click="onHide"
-      >收起工作台</button>
       <IconButton
-        v-else
-        class="ptb-hide"
+        :class="canOpenWorkbench && !isMobile ? { 'ptb-workbench-hide': true, expanded } : 'ptb-hide'"
         size="sm"
         :label="t('panel.hide')"
         :tooltip="t('panel.hide')"
@@ -783,18 +774,10 @@ const addMenuItems = computed(() =>
 }
 .ptb-workbench-hide {
   display: none;
-  padding: 4px 8px;
-  border-radius: 6px;
-  color: var(--color-text);
-  font-size: 13px;
-  white-space: nowrap;
-  cursor: pointer;
-  -webkit-app-region: no-drag;
 }
-.ptb-workbench-hide:hover { background: var(--color-bg-hover); }
-.ptb-workbench-hide.expanded { display: block; }
+.ptb-workbench-hide.expanded { display: inline-flex; }
 @media (max-width: 980px) {
-  .ptb-workbench-hide { display: block; }
+  .ptb-workbench-hide { display: inline-flex; }
 }
 .ptb-tail {
   flex: none;

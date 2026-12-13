@@ -6,6 +6,7 @@ import type { AppSession } from '../../api/types';
 import { serverEndpointLabel } from '../../api/config';
 import { useDialogFocus } from '@moonshot-ai/app-components';
 import { useConfirmDialog } from '@moonshot-ai/app-client/composables';
+import { findWorkbenchSession, securities, setWorkbenchArchived, workbenchSessionTitle } from '../../securities/state';
 import LanguageSwitcher from './LanguageSwitcher.vue';
 import { BrowserTabTitleSetting, FontSettingsPage, FontSettingsRow, GlobalAgentsMdSetting, useSettingsSubpage } from '@moonshot-ai/app-components';
 import type { FontTarget } from '@moonshot-ai/app-core/composables';
@@ -738,6 +739,14 @@ const archiveQuery = ref('');
 const archiveWsFilter = ref<string>('all');
 const archiveSort = ref<'archived-desc' | 'created-desc' | 'name-asc'>('archived-desc');
 
+const archivedWorkbenches = computed(() => securities.desks.filter(desk => desk.archived));
+const archivedWorkbenchSessions = computed(() => {
+  const serverIds = new Set(archivedItems.value.map(session => session.id));
+  return securities.desks.flatMap(desk => desk.sessions.filter(session => session.archived && (
+    !session.kimiSessionId || (!serverIds.has(session.kimiSessionId) && !client.isSessionDeleted(session.kimiSessionId))
+  )).map(session => ({ desk, session })));
+});
+
 async function loadAllArchived(): Promise<void> {
   if (archivedLoading.value || archivedLoaded.value) return;
   archivedLoading.value = true;
@@ -813,6 +822,8 @@ const groupedArchived = computed<{ id: string; label: string; path?: string; ite
 async function onRestore(id: string): Promise<void> {
   const ok = await client.restoreSession(id);
   if (ok) {
+    const session = findWorkbenchSession(id);
+    if (session) session.archived = false;
     archivedItems.value = archivedItems.value.filter((s) => s.id !== id);
   }
 }
@@ -1648,6 +1659,36 @@ defineExpose({ confirmDiscard });
               {{ archivedItems.length === 0 ? t('settings.archivedEmpty') : t('settings.archivedNoMatch') }}
             </div>
           </template>
+
+          <section v-if="desktopBridge && archivedWorkbenchSessions.length" class="workbench-archive-section">
+            <h4 class="panel-title">已归档的工作台会话</h4>
+            <div class="setting-card">
+              <div v-for="{ desk, session } in archivedWorkbenchSessions" :key="session.id" class="archive-row">
+                <div class="archive-meta">
+                  <div class="archive-name">{{ workbenchSessionTitle(session) }}</div>
+                  <div class="archive-time">{{ desk.name }}</div>
+                </div>
+                <Button variant="secondary" size="sm" @click="session.archived = false">
+                  <Icon name="undo" size="sm" />
+                  <span>{{ t('settings.archivedRestore') }}</span>
+                </Button>
+              </div>
+            </div>
+          </section>
+
+          <section v-if="desktopBridge || archivedWorkbenches.length" class="workbench-archive-section">
+            <h4 class="panel-title">已归档的工作台</h4>
+            <div v-if="archivedWorkbenches.length" class="setting-card">
+              <div v-for="desk in archivedWorkbenches" :key="desk.id" class="archive-row">
+                <span class="archive-name">{{ desk.name }}</span>
+                <Button variant="secondary" size="sm" @click="setWorkbenchArchived(desk, false)">
+                  <Icon name="undo" size="sm" />
+                  <span>{{ t('settings.archivedRestore') }}</span>
+                </Button>
+              </div>
+            </div>
+            <div v-else class="archive-empty">还没有归档的工作台</div>
+          </section>
         </section>
 
         <!-- Providers (accordion management). v-if (not v-show): the panel
@@ -1932,6 +1973,8 @@ defineExpose({ confirmDiscard });
 .panel-head { margin-bottom: var(--space-4); }
 .panel-title { margin: 0 0 var(--space-2); font-family: var(--font-ui); font-size: var(--text-base); font-weight: var(--weight-medium); letter-spacing: 0; color: var(--color-text); }
 .panel-desc { margin: 0; font-family: var(--font-ui); font-size: var(--text-xs); line-height: var(--leading-normal); color: var(--color-text-muted); max-width: 560px; }
+.workbench-archive-section { margin-top: var(--space-5); }
+.workbench-archive-section .panel-title { margin-bottom: var(--space-3); }
 .archive-toolbar { display: flex; align-items: center; gap: var(--space-3); margin-bottom: var(--space-4); flex-wrap: wrap; }
 .archive-search { flex: 1; min-width: 200px; height: 36px; display: flex; align-items: center; gap: var(--space-2); padding: 0 var(--space-3); border-radius: var(--radius-md); border: var(--p-hairline) solid var(--color-line); color: var(--color-text-faint); font-size: var(--text-xs); background: var(--color-surface-overlay); transition: border-color var(--duration-fast) var(--ease-out), box-shadow var(--duration-fast) var(--ease-out); }
 .archive-search:focus-within { border-color: var(--color-accent); box-shadow: var(--p-focus-ring); color: var(--color-text-muted); }

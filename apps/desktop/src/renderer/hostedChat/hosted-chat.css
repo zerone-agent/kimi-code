@@ -14,5 +14,18 @@
   width: 100%;
   max-width: var(--yanxu-page-width);
   margin: 0 auto;
-  padding: 16px var(--yanxu-page-gutter) 24px;
+  padding: 28px var(--yanxu-page-gutter) 40px;
+}
+
+.hosted-chat-page-title {
+  margin: 0 0 6px;
+  font-size: 26px;
+  font-weight: 600;
+  letter-spacing: -.6px;
+  line-height: 1.25;
+}
+
+@media (max-width: 650px) {
+  .hosted-chat-page-content { padding-block: 24px; }
+  .hosted-chat-page-title { font-size: 25px; }
 }

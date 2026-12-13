@@ -22,6 +22,7 @@ import type {
   AppMcpAuthState,
   AppPluginCapabilities,
 } from '@moonshot-ai/app-core/api';
+import { hasDesktopBridge, isMacosDesktop } from '@moonshot-ai/app-core/lib';
 import { connectEventsIfNeeded } from '@moonshot-ai/app-client/client';
 import {
   kimiFinancePlugins,
@@ -47,6 +48,9 @@ import {
 } from './openFinanceCatalog';
 import { stageIntegration } from './integrationImports';
 
+const props = defineProps<{ mobile?: boolean }>();
+const desktopHeader = computed(() => hasDesktopBridge() && !props.mobile);
+const macosHeader = computed(() => isMacosDesktop && desktopHeader.value);
 const emit = defineEmits<{
   prompt: [skill: SecuritiesSkill, text: string];
   plugin: [title: string, text: string];
@@ -716,14 +720,15 @@ async function saveUpload(): Promise<void> {
 </script>
 
 <template>
-  <section class="securities-capabilities">
-    <div class="securities-topbar">
+  <section class="securities-capabilities" :class="{ 'conversation-layout': desktopHeader, 'capabilities-macos': macosHeader }">
+    <div v-if="macosHeader" class="conversation-top-drag macos-desktop" aria-hidden="true" />
+    <div v-if="!desktopHeader" class="securities-topbar">
       <span>华泰研序 <span class="separator">/</span> 插件</span
       ><button class="btn" type="button" @click="emit('back')">
         回到对话 →
       </button>
     </div>
-    <div class="page-content skills-page">
+    <div class="page-content skills-page" :class="{ 'conversation-scroll': desktopHeader }">
       <header class="capability-heading">
         <h1>插件</h1>
         <button
@@ -1317,4 +1322,9 @@ async function saveUpload(): Promise<void> {
   </section>
 </template>
 
+<style scoped src="../chat/conversation-layout.css"></style>
 <style scoped src="./securities.css"></style>
+<style scoped>
+.securities-capabilities.conversation-layout { overflow: hidden; }
+.capabilities-macos { box-sizing: border-box; padding-top: var(--panel-head-h, 48px); }
+</style>

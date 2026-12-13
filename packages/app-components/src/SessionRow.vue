@@ -10,6 +10,7 @@ import SessionEmojiPicker from './SessionEmojiPicker.vue';
 import WorkspaceIcon from './WorkspaceIcon.vue';
 import SessionHoverCard from './worktree/SessionHoverCard.vue';
 import SessionWorktreeIcon from './worktree/SessionWorktreeIcon.vue';
+import { measureSidebarSessionTitle } from './sidebar/measureSidebarSessionTitle';
 import { useSessionHoverCard } from './sidebar/useSessionHoverCard';
 import { track } from '@moonshot-ai/app-client/contracts';
 import { configStore, sessionsStore, sessionViewsStore } from '@moonshot-ai/app-client/stores';
@@ -124,7 +125,7 @@ const {
 } = useSessionHoverCard();
 
 function onRowEnter(event: MouseEvent): void {
-  onTitleEnter();
+  measureSidebarSessionTitle(titleRef.value, titleInnerRef.value);
   if (renaming.value || menuOpen.value || pickerOpen.value) return;
   scheduleHoverCard(event.currentTarget as HTMLElement);
 }
@@ -178,21 +179,6 @@ const displayText = computed(() => {
 });
 const titleRef = ref<HTMLElement | null>(null);
 const titleInnerRef = ref<HTMLElement | null>(null);
-function onTitleEnter(): void {
-  const box = titleRef.value;
-  const inner = titleInnerRef.value;
-  if (box === null || inner === null) return;
-  const over = inner.scrollWidth - box.clientWidth;
-  if (over <= 2) {
-    box.classList.remove('scrollable');
-    return;
-  }
-  const fade = parseFloat(getComputedStyle(box).getPropertyValue('--sb-fade'));
-  const distance = over + (Number.isFinite(fade) ? fade : 0) + 8;
-  box.style.setProperty('--sb-scroll-d', `${-distance}px`);
-  box.style.setProperty('--sb-scroll-dur', `${Math.round(distance * 25)}ms`);
-  box.classList.add('scrollable');
-}
 const pickerOpen = ref(false);
 const pickerVia = ref<'menu' | 'icon'>('menu');
 const pickerRef = ref<InstanceType<typeof SessionEmojiPicker> | null>(null);
@@ -507,7 +493,7 @@ function openPullRequest(): void {
 
 <template>
   <div
-    class="se"
+    class="se sidebar-session-row"
     :class="{
       on: active,
       flat: isFlat,
@@ -563,7 +549,7 @@ function openPullRequest(): void {
                 </IconButton>
               </Tooltip>
             </div>
-            <span v-else ref="titleRef" class="t" @dblclick.stop="startRename"><span ref="titleInnerRef" class="t-inner"><button
+            <span v-else ref="titleRef" class="t sidebar-session-title" @dblclick.stop="startRename"><span ref="titleInnerRef" class="t-inner sidebar-session-title-inner"><button
               v-if="emojiSplit.emoji"
               type="button"
               class="emoji"
@@ -623,7 +609,7 @@ function openPullRequest(): void {
           :label="environmentLabel"
           :data-environment="environment"
         />
-        <span v-if="!hasStatus" class="ts">{{ session.time }}</span>
+        <span v-if="!hasStatus" class="ts sidebar-session-time">{{ session.time }}</span>
         <span v-else-if="showBusySpinner || showUnreadDot" class="st">
           <Spinner v-if="showBusySpinner" size="sm" />
           <StatusDot v-else status="unread" data-testid="session-unread" />
@@ -670,9 +656,9 @@ function openPullRequest(): void {
     <div v-if="showSubRow" class="sub" :class="{ 'sub--pinned': compactPinned }">
       <WorkspaceIcon v-if="showSubIcon" class="sub-icon" :host-id="session.hostId" size="sm" status="none" />
       <Tooltip v-if="showPinnedSubRow && !renaming" :text="subLabel">
-        <span class="sub-text">{{ subLabel }}</span>
+        <span class="sub-text sidebar-text-fade">{{ subLabel }}</span>
       </Tooltip>
-      <span v-else class="sub-text">{{ subLabel }}</span>
+      <span v-else class="sub-text sidebar-text-fade">{{ subLabel }}</span>
       <!-- PR association (v2 git domain): a small tag at the second line's
            right edge; click opens the PR (system browser / new tab). Open PRs
            stand out in success green, merged in purple, closed stays neutral. -->
@@ -790,12 +776,6 @@ function openPullRequest(): void {
   cursor: pointer;
   position: relative;
 }
-.se:hover { background: var(--sb-hover, var(--color-hover)); color: var(--color-text); }
-.se.on {
-  background: var(--sb-selected, var(--color-selected));
-  color: var(--color-text);
-}
-
 .row {
   display: flex;
   align-items: center;
@@ -872,23 +852,6 @@ function openPullRequest(): void {
 .se:hover .t.scrollable {
   --sb-fade-l: 10px;
 }
-.t-inner {
-  display: block;
-  width: max-content;
-  min-width: 100%;
-  transition: transform 160ms linear;
-}
-.se:hover .t.scrollable .t-inner {
-  transform: translateX(var(--sb-scroll-d, 0px));
-  transition-duration: var(--sb-scroll-dur, 0ms);
-  transition-delay: 300ms;
-}
-@media (prefers-reduced-motion: reduce) {
-  .se:hover .t.scrollable .t-inner {
-    transform: none;
-    transition-delay: 0s;
-  }
-}
 .se:hover .t {
   --sb-fade: 34px;
   --sb-fade-len: 26px;
@@ -963,21 +926,6 @@ function openPullRequest(): void {
 .sub-text {
   flex: 1;
   min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: clip;
-  -webkit-mask-image: linear-gradient(to right, var(--color-text-strong) calc(100% - 16px), transparent);
-  mask-image: linear-gradient(to right, var(--color-text-strong) calc(100% - 16px), transparent);
-}
-
-.ts {
-  color: var(--color-text-faint);
-  font-size: var(--text-xs);
-  font-family: var(--font-ui);
-  font-weight: 475;
-  line-height: var(--leading-tight);
-  font-variant-numeric: tabular-nums;
-  text-align: right;
 }
 
 .act {
@@ -1125,3 +1073,5 @@ function openPullRequest(): void {
 }
 .sessions .se .rename-input { border-radius: var(--radius-sm); font-family: var(--font-ui); }
 </style>
+
+<style scoped src="./sidebar/sidebar-session-row.css" />

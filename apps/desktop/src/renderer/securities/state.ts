@@ -127,6 +127,8 @@ export interface Session {
   view?: WorkbenchView;
 }
 export interface Desk {
+  blank?: boolean;
+  archived?: boolean;
   binding?: WorkbenchBinding;
   id: string;
   role: Role;
@@ -150,11 +152,44 @@ interface WorkbenchState {
 const storageKey = 'kimi-securities-workbench-demo-v1';
 const tabStateKey = 'kimi-securities-workbench-tab-v1';
 export const storageError = ref('');
+function availableWorkbenchName(name: string, used: ReadonlySet<string>): string {
+  if (!used.has(name)) return name;
+  const base = name.replace(/(?:（\d+）|\(\d+\))$/, '').trimEnd();
+  let number = 2;
+  while (used.has(`${base}（${number}）`)) number++;
+  return `${base}（${number}）`;
+}
+
+export function normalizeWorkbenchNames(desks: Desk[]): void {
+  const reserved = new Set(desks.map(desk => desk.name.trim()));
+  const seen = new Set<string>();
+  for (const desk of desks) {
+    const name = desk.name.trim();
+    desk.name = seen.has(name) ? availableWorkbenchName(name, reserved) : name;
+    seen.add(desk.name);
+    reserved.add(desk.name);
+  }
+}
+
+export function preferredWorkbench(desks: readonly Desk[], defaultId?: string): Desk | undefined {
+  const available = desks.filter(desk => !desk.archived && desk.workspaceId);
+  return available.find(desk => desk.id === defaultId) ?? available.find(desk => desk.blank) ?? available[0];
+}
+
+export function nextWorkbenchName(name: string): string {
+  return availableWorkbenchName(name.trim(), new Set(securities.desks.map(desk => desk.name)));
+}
+
+export function isWorkbenchNameTaken(name: string, deskId: string): boolean {
+  return securities.desks.some(desk => desk.id !== deskId && desk.name === name.trim());
+}
+
 function load(): WorkbenchState {
   try {
     const stored = localStorage.getItem(storageKey);
     if (stored) {
       const restored = JSON.parse(stored) as WorkbenchState;
+      normalizeWorkbenchNames(restored.desks);
       for (const desk of restored.desks) {
         if (desk.role === 'advisor' && !desk.sessions.some((session) => session.isGeneralHome)) {
           const original = desk.sessions
@@ -175,7 +210,7 @@ function load(): WorkbenchState {
       }
       try {
         const tab = JSON.parse(sessionStorage.getItem(tabStateKey) ?? 'null') as Pick<WorkbenchState, 'active' | 'selecting' | 'deskId' | 'sessionId'> | null;
-        const desk = restored.desks.find((item) => item.id === tab?.deskId);
+        const desk = restored.desks.find((item) => item.id === tab?.deskId && !item.archived);
         const session = desk?.sessions.find((item) => item.id === tab?.sessionId);
         const pathname = stripRcDevicePrefix(window.location.pathname);
         const routeSessionId = readSessionIdFromLocation({ pathname });
@@ -188,7 +223,7 @@ function load(): WorkbenchState {
       const pathname = stripRcDevicePrefix(window.location.pathname);
       let hasTabState = false;
       try { hasTabState = sessionStorage.getItem(tabStateKey) !== null; } catch { hasTabState = true; }
-      const defaultDesk = restored.desks.find((desk) => desk.id === restored.defaultDeskId);
+      const defaultDesk = restored.desks.find((desk) => desk.id === restored.defaultDeskId && !desk.archived);
       const defaultSession = defaultDesk?.sessions.filter((session) => !session.archived).toSorted((a, b) => b.updated - a.updated)[0];
       if (!hasTabState && pathname === '/' && defaultDesk && defaultSession) {
         return { ...restored, active: true, selecting: false, deskId: defaultDesk.id, sessionId: defaultSession.id };
@@ -244,12 +279,27 @@ export function clearUnboundWorkbenchSessions(): void {
 export function makeId(): string {
   return randomUUID();
 }
+export function setWorkbenchArchived(desk: Desk, archived: boolean): void {
+  desk.archived = archived;
+  if (archived && securities.deskId === desk.id) {
+    securities.deskId = '';
+    securities.sessionId = '';
+    securities.selecting = securities.active;
+  }
+}
 export function activeDesk(): Desk | undefined {
-  return securities.desks.find((desk) => desk.id === securities.deskId);
+  return securities.desks.find((desk) => desk.id === securities.deskId && !desk.archived);
 }
 export function activeSession(): Session | undefined {
   return activeDesk()?.sessions.find((session) => session.id === securities.sessionId);
 }
+export function restoreWorkbenchConversation(kimiSessionId: string): void {
+  if (securities.active) return;
+  const desk = securities.desks.find(item => !item.archived && item.sessions.some(session => !session.archived && session.kimiSessionId === kimiSessionId));
+  const session = desk?.sessions.find(item => !item.archived && item.kimiSessionId === kimiSessionId);
+  if (desk && session) openSession(desk, session);
+}
+
 export function findWorkbenchSession(kimiSessionId: string): Session | undefined {
   return securities.desks.flatMap((desk) => desk.sessions).find((session) => session.kimiSessionId === kimiSessionId);
 }
@@ -311,7 +361,7 @@ export function createDesk(role: Role, name: string, binding?: { workspaceId: st
   const desk: Desk = {
     id: makeId(),
     role,
-    name: name.trim() || `${roleNames[role]}工作台`,
+    name: nextWorkbenchName(name.trim() || `${roleNames[role]}工作台`),
     ...(binding ? { workspaceId: binding.workspaceId, workspaceRoot: binding.workspaceRoot } : {}),
     sessions: [],
     shared: [],

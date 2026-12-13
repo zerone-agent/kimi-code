@@ -203,7 +203,7 @@ function sshHost(id: string, extra: Partial<AppHost> = {}): AppHost {
   return { id, host: `${id}.example.test`, status: 'ready', ...extra };
 }
 
-function mountPane(component: unknown, options: { panel?: PanelApi; mobile?: boolean; mainView?: Ref<'chat' | 'taskCenter'>; workbench?: boolean; queued?: Array<{ text: string; attachments: [] }> } = {}) {
+function mountPane(component: unknown, options: { panel?: PanelApi; mobile?: boolean; mainView?: Ref<'chat' | 'taskCenter'>; workbench?: boolean; standardWorkbenchLayout?: boolean; createWorkbenchOnSubmit?: boolean; workbenchOptions?: { id: string; name: string }[]; onSelectWorkbench?: (id: string) => void; queued?: Array<{ text: string; attachments: [] }> } = {}) {
   const onSelectWorkspace = vi.fn();
   const onAddWorkspace = vi.fn();
   const onOpenWorkspaceFiles = vi.fn();
@@ -216,6 +216,12 @@ function mountPane(component: unknown, options: { panel?: PanelApi; mobile?: boo
       h(component as never, {
         supportsReplyFeedback: false,
         workbenchSkillPicker: options.workbench,
+        standardWorkbenchLayout: options.standardWorkbenchLayout,
+        workbenchPicker: options.workbenchOptions !== undefined,
+        createWorkbenchOnSubmit: options.createWorkbenchOnSubmit,
+        workbenchOptions: options.workbenchOptions,
+        onSelectWorkbench: options.onSelectWorkbench,
+        workbenchRole: options.standardWorkbenchLayout ? 'research' : undefined,
         queued: options.queued,
         status: { cwd: '/work/local', modelId: 'k2', contextUsage: 0, tokenUsage: { input: 0, output: 0 } },
         working: false,
@@ -237,6 +243,53 @@ function mountPane(component: unknown, options: { panel?: PanelApi; mobile?: boo
   app.mount(host);
   return { el: host, onSelectWorkspace, onAddWorkspace, onOpenWorkspaceFiles, onInterrupt, onSubmit };
 }
+
+it('uses the regular conversation layout for a desktop workbench session', () => {
+  showLocalProject();
+  mockActiveSessionId.value = 'session-example';
+  mockTurns.value = [{ id: 'example', role: 'user', no: 1, text: 'example' }];
+  const { el } = mountPane(DesktopConversationPane, { standardWorkbenchLayout: true });
+  expect(el.querySelector('.conversation-layout')).not.toBeNull();
+  expect(el.querySelector('.workbench-conversation')).toBeNull();
+  expect(el.querySelector('.workbench-thread-origin')).toBeNull();
+  expect(el.querySelector('.workbench-composer-footer')).toBeNull();
+  expect(el.querySelector('[data-test-chat]')).not.toBeNull();
+});
+
+it('lists only workbench projects and searches by name without exposing paths', async () => {
+  showProjects();
+  mockActiveWorkspaceId.value = remoteWs.id;
+  const selectWorkbench = vi.fn();
+  const { el } = mountPane(DesktopConversationPane, {
+    workbenchOptions: [
+      { id: 'desk-a', name: '证券分析师工作台' },
+      { id: 'desk-b', name: '证券分析师工作台（2）' },
+      { id: 'desk-c', name: '投资顾问工作台' },
+    ],
+    onSelectWorkbench: selectWorkbench,
+  });
+  const chip = el.querySelector<HTMLButtonElement>('.ws-chip')!;
+  expect(chip.textContent).toContain('请选择工作台');
+  expect(chip.textContent).not.toContain(remoteWs.name);
+  chip.click();
+  await nextTick();
+
+  const menu = el.querySelector('.ws-panel')!;
+  expect([...menu.querySelectorAll('.ws-name')].map(row => row.textContent)).toEqual(['证券分析师工作台', '证券分析师工作台（2）', '投资顾问工作台']);
+  expect(menu.querySelector('.ui-menu-item__description')).toBeNull();
+  expect(menu.textContent).not.toContain('添加项目');
+
+  const search = menu.querySelector<HTMLInputElement>('.ws-search input')!;
+  search.value = '/Users/me';
+  search.dispatchEvent(new Event('input', { bubbles: true }));
+  await nextTick();
+  expect(menu.querySelector('[role="option"]')).toBeNull();
+  search.value = '（2）';
+  search.dispatchEvent(new Event('input', { bubbles: true }));
+  await nextTick();
+  menu.querySelector<HTMLButtonElement>('[role="option"]')!.click();
+  expect(selectWorkbench).toHaveBeenCalledExactlyOnceWith('desk-b');
+});
 
 it('switches pending approval shortcuts with the active main view', async () => {
   showLocalProject();
@@ -348,6 +401,13 @@ it.each([undefined, false, true])('shows the four securities shortcuts and sends
   expect(onSubmit).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
     text: '概括今天A股市场的主要变化，并说明可能影响哪些行业。',
   }));
+});
+
+it('inserts a recommendation as a draft when a default workbench will be created on send', async () => {
+  const { el, onSubmit } = mountPane(DesktopConversationPane, { workbenchOptions: [], createWorkbenchOnSubmit: true });
+  el.querySelector<HTMLButtonElement>('.home-recommendation')!.click();
+  await nextTick();
+  expect(onSubmit).not.toHaveBeenCalled();
 });
 
 it.each([false, true])('sends a securities recommendation on click with workspace selected %s', async (withWorkspace) => {

@@ -51,14 +51,13 @@ describe('panelLauncherShortcutKeys', () => {
 });
 
 describe('panelLauncherItems', () => {
-  it('prepends the workbench and preserves every native desktop action and shortcut', () => {
+  it('omits Changes and Terminal even in a bound desktop workbench', () => {
     vi.stubGlobal('kimiDesktop', {});
     const original = panelLauncherItems(allOpen, t);
     const bound = panelLauncherItems({ ...allOpen, workbench: true, diff: true, term: true }, t);
-    expect(bound.map(item => item.type)).toEqual(['workbench', 'diff', 'browser', 'term', 'files', 'dashboard', 'btw']);
-    expect(bound.filter(item => !['workbench', 'diff', 'term'].includes(item.type))).toEqual(original);
+    expect(bound.map(item => item.type)).toEqual(['workbench', 'browser', 'files', 'dashboard', 'btw']);
+    expect(bound.slice(1)).toEqual(original);
     expect(bound.every(item => !item.disabled)).toBe(true);
-    expect(panelLauncherItems({ ...allOpen, workbench: true, term: false }, t).some(item => item.type === 'term')).toBe(false);
   });
 
   it('offers changes on the web without desktop browser or terminal actions', () => {

@@ -6,6 +6,7 @@ export const provisionKey = 'kimi-securities-workbench-provision-v1';
 export interface PendingProvision {
   id: string;
   role: Role;
+  blank?: boolean;
   name: string;
   stage: 'directory' | 'project' | 'session' | 'session-pending' | 'ready';
   root?: string;
@@ -42,7 +43,7 @@ async function ensureDirectory(api: ProvisionPort['api'], path: string): Promise
   }
 }
 
-export async function provisionWorkbench(port: ProvisionPort, input: { id: string; role: Role; name: string; legacyDeskId?: string; legacySessionId?: string }): Promise<PendingProvision> {
+export async function provisionWorkbench(port: ProvisionPort, input: { id: string; role: Role; name: string; blank?: boolean; legacyDeskId?: string; legacySessionId?: string }): Promise<PendingProvision> {
   let record = readPendingProvision(port.storage);
   if (!record) {
     record = { ...input, stage: 'directory' };
@@ -75,7 +76,7 @@ export async function provisionWorkbench(port: ProvisionPort, input: { id: strin
     if (!record.workspaceId || !record.root) throw new Error('工作台创建记录缺少项目。');
     record.stage = 'session-pending';
     persist(port.storage, record);
-    const session = await port.api.createSession({ workspaceId: record.workspaceId, cwd: record.root, metadata: { workbench_creation_id: record.id, securities_workbench: { version: 1, role: record.role } } });
+    const session = await port.api.createSession({ workspaceId: record.workspaceId, cwd: record.root, metadata: { workbench_creation_id: record.id, securities_workbench: { version: 1, role: record.role, ...(record.blank ? { blank: true } : {}) } } });
     if (session.workspaceId !== record.workspaceId) throw new Error('新会话项目与工作台不一致，已保留会话供检查。');
     record.sessionId = session.id;
     port.onSession(session);

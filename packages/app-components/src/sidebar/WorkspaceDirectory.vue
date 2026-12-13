@@ -85,7 +85,7 @@ function onWorkspaceMouseLeave(): void {
         @blur="confirmRenameWorkspace()"
         @click.stop
       />
-      <span v-else class="ws-dir-name">{{ g.workspace.name }}</span>
+      <span v-else class="ws-dir-name sidebar-text-fade">{{ g.workspace.name }}</span>
       <span class="ws-dir-act">
         <IconButton
           v-if="renamingId !== g.workspace.id"
@@ -102,7 +102,7 @@ function onWorkspaceMouseLeave(): void {
         </IconButton>
       </span>
     </div>
-    <div class="ws-dir-sub">{{ nativePath(g.workspace.root) }}</div>
+    <div class="ws-dir-sub sidebar-text-fade">{{ nativePath(g.workspace.root) }}</div>
   </div>
   <div v-if="groups.length === 0" class="empty">
     {{ t('workspace.noWorkspace') }}
@@ -145,11 +145,6 @@ function onWorkspaceMouseLeave(): void {
   font-weight: var(--weight-caption);
   line-height: var(--leading-tight);
   color: var(--color-text);
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: clip;
-  -webkit-mask-image: linear-gradient(to right, var(--color-text-strong) calc(100% - 16px), transparent);
-  mask-image: linear-gradient(to right, var(--color-text-strong) calc(100% - 16px), transparent);
 }
 .ws-dir-act {
   position: absolute;
@@ -188,11 +183,6 @@ function onWorkspaceMouseLeave(): void {
   color: var(--color-text-faint);
   font-size: var(--text-xs);
   line-height: var(--leading-tight);
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: clip;
-  -webkit-mask-image: linear-gradient(to right, var(--color-text-strong) calc(100% - 16px), transparent);
-  mask-image: linear-gradient(to right, var(--color-text-strong) calc(100% - 16px), transparent);
 }
 .ws-dir:hover .ws-dir-name,
 .ws-dir:focus-within .ws-dir-name,
@@ -203,3 +193,5 @@ function onWorkspaceMouseLeave(): void {
 </style>
 
 <style scoped src="./sidebar-empty.css"></style>
+
+<style scoped src="./sidebar-session-row.css" />

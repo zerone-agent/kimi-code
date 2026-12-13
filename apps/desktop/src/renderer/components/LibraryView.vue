@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import { libraryStore } from '@moonshot-ai/app-client/stores';
 import { useKimiI18n } from '@moonshot-ai/app-i18n';
+import { isMacosDesktop } from '@moonshot-ai/app-core/lib';
 import { Markdown } from '@moonshot-ai/app-markdown';
 import { Button, Dialog, EmptyState, Icon, IconButton, SegmentedControl } from '@moonshot-ai/app-ui';
 import {
@@ -324,7 +325,8 @@ onMounted(() => {
 </script>
 
 <template>
-  <main class="library-main yanxu-theme yanxu-compact-page dashboard-main conversation-layout" :class="{ 'library-macos': props.mobile === false }">
+  <main class="library-main yanxu-theme yanxu-compact-page dashboard-main conversation-layout" :class="{ 'conversation-page-with-drag': isMacosDesktop && !props.mobile }">
+    <div v-if="isMacosDesktop && !props.mobile" class="conversation-top-drag macos-desktop" aria-hidden="true" />
     <div class="knowledge-shell">
       <aside class="kb-nav" :aria-label="t('library.title')">
         <div class="kb-nav-top">
@@ -567,7 +569,7 @@ onMounted(() => {
 .kb-nav :deep(.kb-file-icon) { background: var(--color-bg); color: var(--color-accent); }
 .library-main { min-height: 0; overflow: hidden; color: var(--color-text); box-sizing: border-box; }
 .knowledge-shell { display: grid; grid-template-columns: 250px minmax(0, 1fr); width: 100%; height: 100%; min-height: 0; background: var(--color-bg); }
-.kb-nav { display: flex; min-width: 0; min-height: 0; flex-direction: column; border-right: 1px solid var(--color-line); background: var(--color-surface); }
+.kb-nav { display: flex; min-width: 0; min-height: 0; flex-direction: column; border-right: 1px solid var(--color-line); background: var(--color-bg); }
 .kb-nav-top { padding: 14px var(--yanxu-page-gutter) 8px; }
 .kb-nav-title { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
 .kb-nav-title h2 { font-size: 18px; font-weight: 600; margin: 0; }
@@ -599,7 +601,7 @@ onMounted(() => {
 .kb-hint { font-size: 12px; color: var(--color-text-muted); line-height: 1.7; margin: 0 0 10px; }
 .kb-reader { display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--color-bg); }
 .yanxu-preview-actions :deep(.ui-icon-button) { border: 1px solid var(--color-line); border-radius: var(--yanxu-control-radius); }
-.kb-document-scroll { background: var(--color-surface); overflow: auto; min-height: 0; flex: 1; }
+.kb-document-scroll { background: var(--color-bg); overflow: auto; min-height: 0; flex: 1; }
 .kb-document { box-sizing: border-box; max-width: calc(var(--yanxu-page-width) - 2 * var(--yanxu-page-gutter)); margin: 12px auto 32px; width: calc(100% - 2 * var(--yanxu-page-gutter)); padding: 16px clamp(14px, 3vw, 24px) 20px; background: var(--color-bg); border: 1px solid var(--color-line); border-radius: var(--yanxu-card-radius); min-width: 0; overflow-wrap: anywhere; }
 .kb-title-editor { font-size: 20px; font-weight: 600; margin: 0 0 12px; box-sizing: border-box; }
 .kb-title-editor { display: block; width: 100%; background: transparent; border: 0; border-bottom: 1px solid var(--color-line); outline: 0; color: var(--color-text); }
