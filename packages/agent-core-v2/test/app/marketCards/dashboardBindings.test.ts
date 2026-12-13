@@ -21,7 +21,6 @@ import { IDashboardMarketData } from '#/app/dashboard/marketData';
 import { stubClientIdentity } from '../bootstrap/stubs';
 
 async function setup(path = 'report.json') {
-  vi.stubEnv('KIMI_CODE_EXPERIMENTAL_CUSTOM_DASHBOARD', '1');
   const home = await createTestHome('dashboard-bindings');
   const app = bootstrap({ homeDir: home.home, clientIdentity: stubClientIdentity }, logSeed(resolveLoggingConfig({ homeDir: home.home, env: { KIMI_LOG_LEVEL: 'off' } }))).app;
   onTestFinished(async () => {

@@ -80,6 +80,6 @@
     {"id": "X06", "feature": "开启空闲时预测下一条提示词", "surfaces": ["tui", "desktop", "web"], "risk": "P2", "sources": ["flag:prompt_prediction"], "tests": ["packages/agent-core-v2/test/features/promptPrediction/promptPrediction.test.ts"], "flag": "prompt_prediction"},
     {"id": "X07", "feature": "开启上下文组成和请求条目的检查", "surfaces": ["desktop", "web"], "risk": "P2", "sources": ["flag:context_inspector"], "tests": ["packages/agent-core-v2/test/features/tokenCounting/agent/tokenCounting.test.ts"], "flag": "context_inspector"},
     {"id": "X08", "feature": "开启 Tower 多 agent 工作与评审流程", "surfaces": ["tui", "desktop", "web", "kap"], "risk": "P2", "sources": ["flag:tower"], "tests": ["packages/agent-core-v2/test/features/tower/towerFeature.test.ts"], "flag": "tower"},
-    {"id": "L30", "feature": "在明确授权的范围内通过会话修改看板并保留版本和其他卡片", "surfaces": ["desktop", "web", "kap"], "risk": "P1", "sources": ["tool:EditDashboard", "flag:custom_dashboard"], "tests": ["packages/kap-server/test/dashboards.test.ts"], "flag": "custom_dashboard"}
+    {"id": "L30", "feature": "在明确授权的范围内通过会话修改看板并保留版本和其他卡片", "surfaces": ["desktop", "web", "kap"], "risk": "P1", "sources": ["tool:EditDashboard"], "tests": ["packages/kap-server/test/dashboards.test.ts"]}
   ]
 }

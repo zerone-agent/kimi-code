@@ -2,7 +2,6 @@ import { createTestHome } from '@moonshot-ai/testkit/fixtures';
 import { expect, it, onTestFinished } from 'vitest';
 import { DashboardService } from '#/app/dashboard/dashboardService';
 import { createDashboardWidget } from '#/app/dashboard/dashboard';
-import type { IFlagService } from '#/app/flag/flag';
 import type { IProjectService, Project } from '#/app/project/project';
 import type { ISessionManager } from '#/app/sessionManager/sessionManager';
 import { noopTelemetryService } from '#/app/telemetry/telemetry';
@@ -21,16 +20,13 @@ async function setup() {
   onTestFinished(() => trusts.dispose());
   const project: Project = { id: 'workspace', root: home.workspace, additionalDirs: [], kind: 'managed', name: 'Test', createdAt: 0, lastOpenedAt: 0 };
   let exists = true;
-  let enabled = true;
   let archived = false;
   let projectId = project.id;
   const projects = { get: async (id: string) => exists && id === project.id ? project : undefined } as unknown as IProjectService;
   const sessions = { status: async (id: string) => id === 'session' ? { id, projectId, archived } : undefined } as unknown as ISessionManager;
-  const flags = { enabled: () => enabled } as unknown as IFlagService;
-  const open = () => new DashboardService(docs, bootstrap, flags, projects, trusts, sessions);
+  const open = () => new DashboardService(docs, bootstrap, projects, trusts, sessions);
   return {
     open, service: open(), trust: trusts.forProject(project),
-    disable: () => { enabled = false; },
     removeProject: () => { exists = false; },
     archiveSession: () => { archived = true; },
     moveSession: () => { projectId = 'other'; },
@@ -54,7 +50,7 @@ it('requires an explicit grant and a trusted matching execution workspace, inclu
   expect((await service.get(board.id)).revision).toBe(1);
 });
 
-it.each(['archiveSession', 'moveSession', 'removeProject', 'disable'] as const)('revokes effective editing when %s changes', async change => {
+it.each(['archiveSession', 'moveSession', 'removeProject'] as const)('revokes effective editing when %s changes', async change => {
   const setupResult = await setup();
   const { service, trust } = setupResult;
   const board = await service.create({ title: 'Draft', preset: false, workspace_id: 'workspace' });

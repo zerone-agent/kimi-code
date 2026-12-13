@@ -1108,6 +1108,7 @@ export class SessionLifecycleService extends Disposable implements ISessionLifec
     const handle = await this.materializeSession({
       sessionId,
       workDir,
+      clientKind: persisted?.clientKind ?? summary.clientKind,
       additionalDirs: opts?.additionalDirs,
       mcpServers: opts?.mcpServers,
       disabledMcpSources: opts?.disabledMcpSources,
