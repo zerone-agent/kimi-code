@@ -22,6 +22,8 @@ const props = defineProps<{
   visible: boolean;
   canExpand: boolean;
   canOpenWorkbench?: boolean;
+  canOpenDiff?: boolean;
+  canOpenTerm?: boolean;
   canOpenFiles: boolean;
   canOpenDashboard: boolean;
   canOpenBrowser: boolean;
@@ -247,7 +249,7 @@ const addOverlayMenu = registerBrowserOverlayMenu({
 
   offset: 4,
   items: () =>
-    addItems.value.map((item) => ({
+    (props.canOpenWorkbench ? addMenuItems.value : addItems.value).map((item) => ({
       kind: 'item',
       id: item.type,
       label: item.label,
@@ -432,10 +434,17 @@ const openSingletonTypes = computed(
   () => new Set(props.tabs.filter((tab) => panelRegistry[tab.type].policy === 'singleton').map((tab) => tab.type)),
 );
 
+const expandLabel = computed(() => {
+  if (props.canOpenWorkbench) return props.expanded ? t('panel.exitFullscreen') : t('panel.fullscreen');
+  return props.expanded ? t('panel.collapse') : t('panel.expand');
+});
+
 const addItems = computed(() =>
   panelLauncherItems(
     {
       workbench: props.canOpenWorkbench ?? false,
+      diff: props.canOpenDiff ?? false,
+      term: props.canOpenTerm ?? false,
       files: props.canOpenFiles,
       dashboard: props.canOpenDashboard,
       browser: props.canOpenBrowser,
@@ -540,8 +549,8 @@ const addMenuItems = computed(() =>
       <IconButton
         v-if="canExpand && tabs.length > 0"
         size="sm"
-        :label="expanded ? t('panel.collapse') : t('panel.expand')"
-        :tooltip="expanded ? t('panel.collapse') : t('panel.expand')"
+        :label="expandLabel"
+        :tooltip="expandLabel"
         @click="emit('toggleExpanded')"
       >
         <Icon :name="expanded ? 'collapse' : 'expand'" />

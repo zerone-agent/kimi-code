@@ -78,6 +78,8 @@ export default {
   },
   newTab: '新建标签页',
   closeTab: '关闭标签页',
+  fullscreen: '全屏',
+  exitFullscreen: '退出全屏',
   expand: '展开面板',
   collapse: '恢复面板',
   previewChatOpen: '告诉 Kimi 要做什么',

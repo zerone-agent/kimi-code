@@ -8,7 +8,7 @@ defineEmits<{ openSource: [item: Material]; openDraft: [id: string] }>();
 <template>
   <div class="reply-results" :class="{ sent }">
     <div class="result-row">
-      <span>{{ sent ? '已发送行情' : '引用证据' }}（{{ sources.length }}）</span>
+      <span>{{ sent ? (sources.every(source => source.kind === '行情') ? '已发送行情' : '已发送资料') : '引用证据' }}（{{ sources.length }}）</span>
       <span v-if="!sources.length">出处待核实</span>
       <button v-for="source in sources" :key="source.id + source.version" type="button"
         :title="source.name + ' · ' + source.version" @click="$emit('openSource', source)">

@@ -54,15 +54,21 @@ describe('panelLauncherItems', () => {
   it('prepends the workbench and preserves every native desktop action and shortcut', () => {
     vi.stubGlobal('kimiDesktop', {});
     const original = panelLauncherItems(allOpen, t);
-    const bound = panelLauncherItems({ ...allOpen, workbench: true }, t);
-    expect(bound.map(item => item.type)).toEqual(['workbench', 'browser', 'files', 'dashboard', 'btw']);
-    expect(bound.slice(1)).toEqual(original);
+    const bound = panelLauncherItems({ ...allOpen, workbench: true, diff: true, term: true }, t);
+    expect(bound.map(item => item.type)).toEqual(['workbench', 'diff', 'browser', 'term', 'files', 'dashboard', 'btw']);
+    expect(bound.filter(item => !['workbench', 'diff', 'term'].includes(item.type))).toEqual(original);
+    expect(bound.every(item => !item.disabled)).toBe(true);
+    expect(panelLauncherItems({ ...allOpen, workbench: true, term: false }, t).some(item => item.type === 'term')).toBe(false);
   });
 
-  it('prepends the workbench to the same web actions without claiming desktop capabilities', () => {
-    const bound = panelLauncherItems({ ...allOpen, workbench: true }, t);
-    expect(bound.map(item => item.type)).toEqual(['workbench', 'files', 'dashboard', 'btw']);
-    expect(bound.slice(1)).toEqual(panelLauncherItems(allOpen, t));
+  it('offers changes on the web without desktop browser or terminal actions', () => {
+    const bound = panelLauncherItems({ ...allOpen, workbench: true, diff: true, term: true }, t);
+    expect(bound.map(item => item.type)).toEqual(['workbench', 'diff', 'files', 'dashboard', 'btw']);
+    expect(bound.slice(2)).toEqual(panelLauncherItems(allOpen, t));
+    expect(bound.every(item => !item.disabled && item.keys.length === 0)).toBe(true);
+    const unavailable = panelLauncherItems({ ...allOpen, workbench: true, diff: false, browser: false }, t);
+    expect(unavailable.find(item => item.type === 'diff')?.disabled).toBe(true);
+    expect(unavailable.some(item => item.type === 'browser')).toBe(false);
   });
 
   it('omits Changes and Terminal while preserving the remaining order and availability', () => {

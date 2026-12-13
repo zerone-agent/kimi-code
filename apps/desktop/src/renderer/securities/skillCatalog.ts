@@ -1,4 +1,5 @@
 import { kimiFinanceSkills, securitiesTaskPrompt, workbenchPluginId, workbenchSkillName, type SecuritiesSkill } from '../components/securities/catalog';
+import { roleInstructions } from './roleTasks';
 import { openFinanceSkills } from '../components/securities/openFinanceCatalog';
 import type { ZeroneSkill } from '../components/securities/zeroneSkills';
 import { marketBriefPrompt, recommendationSkill, workbenchRecommendations } from './recommendations';
@@ -62,10 +63,17 @@ export function workbenchComposerMethods(role: Role, local: readonly SecuritiesS
   const presets = items.map(recommendationSkill);
   const ids = new Set(presets.map(skill => skill.id));
   const available = [...presets, ...local.filter(skill => !ids.has(skill.id))];
-  return installedWorkbenchMethods(role, available, [...installed, ...ids]).map(method => ({
-    ...method,
-    recommendationPrompt: items.find(item => item.skillId === method.id)?.prompt,
-    ...(role === 'research' && method.id === 'morning' ? { alternatePrompt: marketBriefPrompt } : {}),
-    presetOnly: !installed.includes(method.id),
-  }));
+  return installedWorkbenchMethods(role, available, [...installed, ...ids]).map(method => {
+    const preset = presets.find(skill => skill.id === method.id);
+    const instructions = preset && roleInstructions(method.id, preset.prompt);
+    const previous = preset && roleInstructions(method.id, preset.prompt, true);
+    const legacyPrompts = previous && previous !== instructions ? [method.prompt, previous] : [method.prompt];
+    return {
+      ...method,
+      ...(instructions ? { legacyPrompts, prompt: instructions } : {}),
+      recommendationPrompt: items.find(item => item.skillId === method.id)?.prompt,
+      ...(role === 'research' && method.id === 'morning' ? { alternatePrompt: marketBriefPrompt } : {}),
+      presetOnly: !installed.includes(method.id),
+    };
+  });
 }

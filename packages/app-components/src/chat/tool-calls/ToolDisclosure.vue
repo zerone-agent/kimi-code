@@ -64,7 +64,7 @@ const chevronLabel = computed(() =>
       </span>
     </div>
     <div v-if="expandable" class="tl-body" :class="{ open }" :inert="!open">
-      <div class="tl-body-inner">
+      <div class="tl-body-inner transcript-guide">
         <div class="tl-body-content">
           <slot name="body" />
         </div>
@@ -189,23 +189,11 @@ const chevronLabel = computed(() =>
   grid-template-rows: minmax(0, 1fr);
 }
 .tl-body-inner {
+  --transcript-guide-gutter: var(--tl-gutter);
   position: relative;
   min-height: 0;
   overflow: hidden;
   padding-left: var(--tl-indent);
-}
-.tl-body-inner::before {
-  content: '';
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  left: calc((var(--tl-gutter) - var(--p-hairline)) / 2);
-  width: var(--p-hairline);
-  background-image: repeating-linear-gradient(
-    to bottom,
-    var(--color-line) 0 2px,
-    transparent 2px 4px
-  );
 }
 .tl-body-content {
   padding-top: 6px;
@@ -303,3 +291,5 @@ const chevronLabel = computed(() =>
   flex: none;
 }
 </style>
+
+<style scoped src="../transcript-guide.css" />

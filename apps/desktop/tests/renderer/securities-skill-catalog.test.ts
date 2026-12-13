@@ -50,3 +50,13 @@ it('binds all eight recommendations to bundled methods without changing installe
   }
   expect(installed).toEqual(['industry']);
 });
+
+it('路演任务要求核对发布依据，旧技能仍可识别，其他岗位没有路演推荐', () => {
+  const sales = workbenchComposerMethods('sales', [], []);
+  const task = sales.find(method => method.id === 'roadshow')!;
+  expect(task.prompt).toContain('引用复核');
+  expect(task.prompt).toContain('不可用');
+  expect(task.recommendationPrompt).toContain('分发依据');
+  expect(task.legacyPrompts?.some(text => text.includes('路演资料清单') && !text.includes('引用复核'))).toBe(true);
+  expect(workbenchComposerMethods('banking', [], []).map(method => method.id)).not.toContain('roadshow');
+});
