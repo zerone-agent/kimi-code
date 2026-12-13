@@ -428,12 +428,12 @@ onMounted(() => {
           </EmptyState>
         </template>
         <template v-else>
-          <header class="kb-reader-bar">
-            <div class="kb-reader-heading">
+          <header class="yanxu-preview-header">
+            <div class="yanxu-preview-heading">
               <h1 :title="selected.title">{{ selected.title }}</h1>
               <p>{{ scopeLabel(selected) }} · {{ displayMeta(selected) }}</p>
             </div>
-            <div class="kb-toolbar">
+            <div class="yanxu-preview-actions">
               <template v-if="editing">
                 <Button variant="secondary" @click="cancelEdit">{{ t('common.cancel') }}</Button>
                 <Button variant="primary" icon="check" @click="saveEdit">{{ t('library.saveVersion') }}</Button>
@@ -598,12 +598,7 @@ onMounted(() => {
 .kb-pager button:disabled { opacity: 0.45; cursor: default; }
 .kb-hint { font-size: 12px; color: var(--color-text-muted); line-height: 1.7; margin: 0 0 10px; }
 .kb-reader { display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--color-bg); }
-.kb-reader-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 48px; padding: 8px 16px; border-bottom: 1px solid var(--color-line); flex-wrap: wrap; }
-.kb-reader-heading { flex: 1 1 180px; min-width: 0; }
-.kb-reader-heading h1 { font-size: 20px; font-weight: 600; line-height: 1.35; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.kb-reader-heading p { font-size: 11px; color: var(--color-text-muted); margin: 3px 0 0; }
-.kb-toolbar { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-.kb-toolbar :deep(.ui-icon-button) { border: 1px solid var(--color-line); border-radius: var(--yanxu-control-radius); }
+.yanxu-preview-actions :deep(.ui-icon-button) { border: 1px solid var(--color-line); border-radius: var(--yanxu-control-radius); }
 .kb-document-scroll { background: var(--color-surface); overflow: auto; min-height: 0; flex: 1; }
 .kb-document { box-sizing: border-box; max-width: calc(var(--yanxu-page-width) - 2 * var(--yanxu-page-gutter)); margin: 12px auto 32px; width: calc(100% - 2 * var(--yanxu-page-gutter)); padding: 16px clamp(14px, 3vw, 24px) 20px; background: var(--color-bg); border: 1px solid var(--color-line); border-radius: var(--yanxu-card-radius); min-width: 0; overflow-wrap: anywhere; }
 .kb-title-editor { font-size: 20px; font-weight: 600; margin: 0 0 12px; box-sizing: border-box; }

@@ -35,13 +35,17 @@ export function useCustomDashboard(api: DashboardApi, workspaceId: Readonly<Ref<
     const signal = scope.signal;
     loading.value = true;
     try {
-      const result = await api.list(workspaceId.value, { signal });
+      const projectId = workspaceId.value;
+      const listed = await api.list(undefined, { signal });
       if (signal.aborted || current !== generation || version !== mutationVersion) return;
+      const result = projectId ? listed.filter(item => !item.workspace_id || item.workspace_id === projectId) : listed;
       boards.value = result.map(item => {
         const currentBoard = boards.value.find(existing => existing.id === item.id);
         return currentBoard && currentBoard.revision > item.revision ? currentBoard : item;
       });
-      if (!result.some(item => item.id === activeId.value)) activeId.value = result[0]?.id ?? '';
+      if (!result.some(item => item.id === activeId.value)) {
+        activeId.value = result.find(item => item.workspace_id === projectId && projectId !== undefined)?.id ?? result[0]?.id ?? '';
+      }
     } catch (cause) {
       if (!signal.aborted && current === generation) error.value = cause instanceof Error ? cause.message : String(cause);
     } finally {

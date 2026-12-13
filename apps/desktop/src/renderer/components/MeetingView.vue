@@ -300,8 +300,8 @@ onMounted(() => {
           </EmptyState>
         </template>
         <template v-else>
-          <header class="mt-meeting-head">
-            <div>
+          <header class="yanxu-preview-header">
+            <div class="yanxu-preview-heading">
               <h1>{{ active.title }}</h1>
               <p>
                 {{ active.date }}
@@ -309,13 +309,18 @@ onMounted(() => {
                 <span v-if="active.savedAssetId" class="mt-status">{{ t('meeting.savedInLibrary') }}</span>
               </p>
             </div>
-            <div class="mt-head-actions">
+            <div class="yanxu-preview-actions">
               <Button variant="secondary" size="sm" icon="download" :disabled="meetings.writesLocked" @click="download('minutes')">{{ t('meeting.exportMinutes') }}</Button>
               <Button variant="secondary" size="sm" icon="settings" :disabled="meetings.writesLocked" @click="openSave">{{ t('meeting.saveSettings') }}</Button>
             </div>
           </header>
           <nav class="mt-preview-tabs" :aria-label="t('meeting.content')">
-            <SegmentedControl :model-value="meetings.previewTab" :options="tabOptions" @update:model-value="setTab" />
+            <SegmentedControl
+              :model-value="meetings.previewTab"
+              :options="tabOptions"
+              size="sm"
+              @update:model-value="setTab"
+            />
           </nav>
           <div class="mt-document-scroll">
             <div class="mt-document-wrap">
@@ -483,14 +488,8 @@ onMounted(() => {
 .mt-muted { font-size: 12px; color: var(--color-text-muted); }
 .mt-workspace { display: flex; flex-direction: column; min-width: 0; min-height: 0; position: relative; }
 .mt-sync-banner { margin: 0; padding: 8px 14px; border-bottom: 1px solid var(--color-line); background: color-mix(in srgb, var(--color-warning) 12%, var(--color-bg)); color: var(--color-text-2); font-size: 11px; }
-.mt-meeting-head { display: flex; align-items: flex-start; justify-content: space-between; flex-wrap: wrap; gap: 8px 16px; padding: 14px 16px 10px; border-bottom: 1px solid var(--color-line); flex: none; }
-.mt-meeting-head > div:first-child { flex: 1 1 300px; min-width: 0; }
-.mt-meeting-head h1 { font-size: 20px; font-weight: 600; line-height: 1.35; margin: 0 0 6px; overflow-wrap: anywhere; }
-.mt-meeting-head > div > p:last-child { font-size: 11px; color: var(--color-text-muted); display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 0; }
 .mt-status { color: var(--color-accent); font-size: 11px; padding: 2px 6px; border-radius: 4px; background: var(--color-accent-soft); }
-.mt-head-actions { display: flex; flex-wrap: wrap; gap: 6px; }
 .mt-preview-tabs { padding: 6px 16px; border-bottom: 1px solid var(--color-line); flex: none; }
-.mt-preview-tabs :deep(.ui-seg__item.is-on) { background: var(--color-accent-soft); color: var(--color-accent); }
 .mt-document-scroll { background: var(--color-surface); overflow: auto; min-height: 0; flex: 1; }
 .mt-document-wrap { box-sizing: border-box; max-width: var(--yanxu-page-width); margin: 0 auto; padding: 12px var(--yanxu-page-gutter) 32px; }
 .mt-warning { margin: 0 0 8px; font-size: 12px; color: var(--color-warning); background: var(--color-warning-soft); padding: 10px 12px; border-radius: 6px; }

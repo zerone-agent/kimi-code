@@ -52,12 +52,33 @@ it('rolls back a failed edit and reads the newer server revision without silent 
   scope.stop();
 });
 
+it('shows global and current project boards together while creating boards in the project', async () => {
+  const global = createDashboard('Global', false);
+  const project = createDashboard('Project', false, 'current');
+  const unrelated = createDashboard('Unrelated', false, 'other');
+  const api = fixture(global);
+  api.list = vi.fn(async id => id ? [project] : [global, unrelated, project]);
+  const scope = effectScope();
+  try {
+    const model = scope.run(() => useCustomDashboard(api, ref('current'), ref(false)))!;
+    await model.reload();
+    expect(model.boards.value.map(board => board.id)).toEqual([global.id, project.id]);
+    model.activeId.value = global.id;
+    expect(model.board.value?.title).toBe('Global');
+    expect(await model.create('New board', false)).toBe(true);
+    expect(api.create).toHaveBeenCalledWith({ title: 'New board', preset: false, workspace_id: 'current' });
+    expect(model.board.value?.workspace_id).toBe('current');
+  } finally {
+    scope.stop();
+  }
+});
+
 it('does not leak a late board list across workspace changes', async () => {
   const pending = Promise.withResolvers<Dashboard[]>();
   const initial = createDashboard('First', false, 'first');
   const second = createDashboard('Second', false, 'second');
   const api = fixture(initial);
-  api.list = vi.fn(id => id === 'first' ? pending.promise : Promise.resolve([second]));
+  api.list = vi.fn(async () => [second]).mockImplementationOnce(() => pending.promise);
   const workspace = ref<string | undefined>('first');
   const scope = effectScope();
   const model = scope.run(() => useCustomDashboard(api, workspace, ref(false)))!;

@@ -3720,3 +3720,4 @@ const conversationPaneBindings = computed(() => ({
 </style>
 
 <style src="./securities/yanxu-theme.css"></style>
+<style src="./hostedChat/hosted-chat.css"></style>
