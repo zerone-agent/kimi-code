@@ -9,6 +9,7 @@ export function useCustomDashboard(api: DashboardApi, workspaceId: Readonly<Ref<
   const saving = ref(false);
   const error = ref('');
   const quotes = shallowRef<Record<string, MarketSnapshot>>({});
+  const watchlistQuotes = shallowRef<Record<string, Record<string, MarketSnapshot>>>({});
   const series = shallowRef<Record<string, MarketSeries>>({});
   const marketErrors = ref<Record<string, string>>({});
   const refreshing = ref(false);
@@ -122,6 +123,8 @@ export function useCustomDashboard(api: DashboardApi, workspaceId: Readonly<Ref<
 
   const marketKey = computed(() => JSON.stringify({
     board: board.value?.id,
+    historyWorkspace: board.value?.workspace_id ?? board.value?.execution_workspace_id,
+
     widgets: board.value?.widgets.map(widget => ({ id: widget.id, kind: widget.kind, symbols: widget.config.symbols, adjustment: widget.config.adjustment, period: widget.config.period, refresh: widget.config.refresh_seconds })),
     views: board.value?.placements.map(item => ({ id: item.id, widget_id: item.widget_id, view: item.view })),
   }));
@@ -137,10 +140,11 @@ export function useCustomDashboard(api: DashboardApi, workspaceId: Readonly<Ref<
       if (!widget.config.symbols.length) return;
       due.set(widget.id, Date.now() + widget.config.refresh_seconds * 1000);
       try {
-        const result = await api.quotes(widget.config.symbols, { signal });
+        const result = await api.quotes(widget.config.symbols, { signal, ...(widget.kind === 'watchlist' ? { dashboardId: current.id } : {}) });
         if (!valid()) return;
         const incoming = Object.fromEntries(result.map(item => [item.security.symbol, item]));
-        quotes.value = { ...quotes.value, ...incoming };
+        if (widget.kind === 'watchlist') watchlistQuotes.value = { ...watchlistQuotes.value, [widget.id]: incoming };
+        else quotes.value = { ...quotes.value, ...incoming };
         delete marketErrors.value[widget.id];
       } catch (cause) {
         if (valid()) marketErrors.value[widget.id] = cause instanceof Error ? cause.message : String(cause);
@@ -155,7 +159,7 @@ export function useCustomDashboard(api: DashboardApi, workspaceId: Readonly<Ref<
       due.set(placement.id, Date.now() + widget.config.refresh_seconds * 1000);
       jobs.push((async () => {
         try {
-          const result = await api.series(symbol, Number(placement.view.period ?? widget.config.period), widget.config.adjustment, { signal });
+          const result = await api.series(symbol, Number(placement.view.period ?? widget.config.period), widget.config.adjustment, { signal, dashboardId: current.id });
           if (!valid()) return;
           series.value = { ...series.value, [placement.id]: result };
           delete marketErrors.value[placement.id];
@@ -206,6 +210,7 @@ export function useCustomDashboard(api: DashboardApi, workspaceId: Readonly<Ref<
     boards.value = [];
     activeId.value = '';
     quotes.value = {};
+    watchlistQuotes.value = {};
     series.value = {};
     error.value = '';
     void reload();
@@ -231,5 +236,5 @@ export function useCustomDashboard(api: DashboardApi, workspaceId: Readonly<Ref<
     marketScope.abort();
     clearTimeout(timer);
   });
-  return { boards, activeId, board, loading, saving, error, quotes, series, marketErrors, refreshing, now, reload, save, create, remove, refresh, accept, readCurrent };
+  return { boards, activeId, board, loading, saving, error, quotes, watchlistQuotes, series, marketErrors, refreshing, now, reload, save, create, remove, refresh, accept, readCurrent };
 }

@@ -10,8 +10,8 @@ export const dashboardRevisionSchema = z.strictObject({ expected_revision: z.num
 export const saveDashboardSchema = dashboardRevisionSchema.extend({ dashboard: dashboardSchema });
 export const grantDashboardSchema = z.strictObject({ session_id: z.string().min(1).max(200), workspace_id: z.string().min(1).max(200), target: dashboardEditTargetSchema });
 export const saveDashboardStateSchema = dashboardRevisionSchema.extend({ state: dashboardWidgetStateSchema });
-export const dashboardQuotesSchema = z.strictObject({ symbols: z.array(securitySymbolSchema).min(1).max(50) });
-export const dashboardSeriesQuerySchema = z.strictObject({ symbol: securitySymbolSchema, days: z.number().int().min(1).max(300), adjustment: z.enum(['none', 'forward', 'backward']) });
+export const dashboardQuotesSchema = z.strictObject({ dashboard_id: dashboardIdSchema.optional(), symbols: z.array(securitySymbolSchema).min(1).max(50) });
+export const dashboardSeriesQuerySchema = z.strictObject({ dashboard_id: dashboardIdSchema.optional(), symbol: securitySymbolSchema, days: z.number().int().min(1).max(300), adjustment: z.enum(['none', 'forward', 'backward']) });
 
 export const dashboardSecuritySchema = z.object({
   symbol: z.string(), name: z.string(), market: z.enum(['CN', 'HK', 'US']), exchange: z.string(), currency: z.string(), kind: z.enum(['stock', 'index']),

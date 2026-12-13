@@ -1,6 +1,8 @@
+import { writeFile } from 'node:fs/promises';
+import { createDatasourceHistory, createDatasourceQuote } from '#/app/dashboard/datasourceHistory';
 import { deferred } from '@moonshot-ai/testkit/fixtures';
 import { describe, expect, it, vi } from 'vitest';
-import { DashboardMarketData } from '#/app/dashboard/marketData';
+import { DashboardMarketData, type MarketSeries } from '#/app/dashboard/marketData';
 
 const now = Date.parse('2026-12-12T08:00:00Z');
 
@@ -185,4 +187,73 @@ describe('dashboard market data', () => {
     await expect(source.series('sh600519', 0, 'none')).rejects.toThrow();
     expect(request).not.toHaveBeenCalled();
   });
+});
+
+it('caches authorized history apart from public Tencent quotes and history', async () => {
+  const { request, source } = setup();
+  request.mockResolvedValueOnce(new Response(quoteResponse()));
+  request.mockResolvedValueOnce(new Response(seriesResponse()));
+  const read = vi.fn(async (): Promise<MarketSeries> => ({
+    security: { symbol: 'sh600519', name: 'Example Security', market: 'CN', exchange: 'SSE', currency: 'CNY', kind: 'stock' },
+    adjustment: 'forward',
+    bars: [{ date: '2026-12-10', open: 100, high: 103, low: 99, close: 101, volume: 50 }, { date: '2026-12-11', open: 101, high: 103, low: 99, close: 102, volume: 60 }],
+    volume_unit: 'shares', source: 'Kimi Datasource', source_time: '2026-12-11', fetched_at: new Date(now).toISOString(),
+  }));
+  const history = { workspaceId: 'example-workspace', read };
+  expect((await source.series('sh600519', 2, 'forward', undefined, history)).source).toBe('Kimi Datasource');
+  expect((await source.series('sh600519', 2, 'forward', undefined, history)).bars.at(-1)?.close).toBe(102);
+  expect(read).toHaveBeenCalledTimes(1);
+  expect((await source.snapshots(['sh600519']))[0]?.source).toBe('Tencent Finance');
+  expect((await source.series('sh600519', 2, 'forward')).source).toBe('Tencent Finance');
+});
+
+it.each([
+  ['sh600519', 'CN', 'SSE', 'CNY', '600519.SH'],
+  ['hk00700', 'HK', 'HKEX', 'HKD', '0700.HK'],
+  ['usAAPL', 'US', 'NASDAQ', 'USD', 'AAPL.O'],
+] as const)('reads daily OHLCV for %s and checks the source ticker and currency', async (symbol, market, exchange, currency, ticker) => {
+  let returnedCurrency: string = currency;
+  const history = createDatasourceHistory({
+    withTool: async (workspaceId, tool, signal, run) => {
+      expect(workspaceId).toBe('example-workspace');
+      expect(tool).toBe('call_data_source_tool');
+      return run({ signal, call: async args => {
+        const params = args.params as Record<string, string>;
+        expect(params).toMatchObject({ ticker, interval: 'D', adjust: 'none' });
+        await writeFile(params.file_path!, [
+          'open,high,low,close,volume,thscode,time,thsname_cn,thsname_en,currency',
+          `100.0,103.0,99.0,102.0,60.0,${ticker},20261210,NA,NA,${returnedCurrency}`,
+          `102.0,105.0,101.0,104.0,70.0,${ticker},20261211,NA,NA,${returnedCurrency}`,
+        ].join('\n'));
+        return { text: 'ok' };
+      } });
+    },
+  }, 'example-workspace');
+  const security = { symbol, market, exchange, currency, kind: 'stock' as const, name: 'Example Security' };
+  const result = await history(security, 2, 'none', now);
+  expect(result).toMatchObject({ security, source: 'Kimi Datasource · stock_finance_data', source_time: '2026-12-11' });
+  expect(result?.bars.at(-1)).toEqual({ date: '2026-12-11', open: 102, high: 105, low: 101, close: 104, volume: 70 });
+  returnedCurrency = 'invalid';
+  await expect(history(security, 2, 'none', now)).rejects.toThrow('security identity mismatch');
+});
+
+it('labels confirmed mainland quotes while preserving the Tencent fallback for uncovered symbols', async () => {
+  const { request, source } = setup();
+  const leaseCall = vi.fn(async (args: Record<string, unknown>) => {
+    const params = args.params as Record<string, string>;
+    expect(params.ticker).toBe('600519.SH');
+    await writeFile(params.file_path!, 'ts_code,time,open,close,high,low,vol,amount,pct_change,pct_change_1m\n600519.SH,202612111500,102,102,102,102,147400,227290800,2,0.03\n');
+    return { text: 'ok' };
+  });
+  const read = createDatasourceQuote({
+    withTool: async (_workspaceId, _tool, signal, run) => run({ signal, call: leaseCall }),
+  }, 'example-workspace');
+  request.mockResolvedValueOnce(new Response([quoteResponse('sh600519'), quoteResponse('hk00700')].join('\n')));
+  const snapshots = await source.snapshots(['sh600519', 'hk00700'], undefined, { workspaceId: 'example-workspace', read });
+  expect(snapshots.map(row => [row.security.symbol, row.price, row.change_percent, row.source_time, row.source])).toEqual([
+    ['sh600519', 102, 2, '2026-12-11T07:00:00.000Z', 'Kimi Datasource · stock_finance_data'],
+    ['hk00700', 102, 2, '2026-12-11T08:08:42.000Z', 'Tencent Finance'],
+  ]);
+  expect(leaseCall).toHaveBeenCalledTimes(1);
+  expect((await source.snapshots(['sh600519', 'hk00700']))[0]?.source).toBe('Tencent Finance');
 });

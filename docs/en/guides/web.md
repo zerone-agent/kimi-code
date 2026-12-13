@@ -162,7 +162,9 @@ Drag a card's title to move it, drag its lower-right corner to resize it, and pr
 
 Edit a watchlist to search securities by name or code, then check their market and currency before adding them. Reorder or empty the list; selecting a security changes only its explicitly linked chart. Charts support 60, 150, or 300 days, moving averages, and price adjustment. Indices use unadjusted data. Heatmaps cover the selected sample, not the whole market. Market clocks estimate regular sessions without a holiday calendar.
 
-Quotes come from Tencent's public data source and show source timestamps. The latest daily candle may still be in progress. A failed refresh keeps the last successful data and shows the failure; fetch time never replaces quote time. Automatic refresh runs only while the page is visible. Background updates require a separate scheduled task.
+Enable the Kimi Datasource plugin in a trusted project and sign in to use its A-share watchlist quotes and its unadjusted or forward-adjusted daily candles for supported Shanghai, Shenzhen, Hong Kong, and Nasdaq stocks. Choose an execution project first on a global dashboard. Search, indices, and heatmaps use public Tencent Finance data. The dashboard can also fall back to Tencent when the plugin has no usable data. Cards share the Kimi Datasource label, and the API's `source` field records the actual provider.
+
+The dashboard shows source timestamps. The latest Tencent daily candle may still be in progress. A failed refresh keeps the last successful data and shows the failure. Fetch time never replaces quote time. Automatic refresh runs only while the page is visible. Background updates require a separate scheduled task.
 
 The dashboard has no chat input. Choose an execution project and click **用对话修改** (Modify in chat) to open a new chat with the dashboard, selected card, or HTML element context in its draft. Add your instructions and send them yourself; opening the chat does not call the model. Changes use the project's existing trust and approval rules.
 
