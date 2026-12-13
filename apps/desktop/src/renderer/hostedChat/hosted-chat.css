@@ -1,14 +1,3 @@
-.hosted-chat-page-head {
-  display: flex;
-  flex: none;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  min-height: 48px;
-  padding: 8px var(--yanxu-page-gutter);
-  border-bottom: 1px solid var(--color-line);
-}
-.hosted-chat-page-head h1 { margin: 0; font-size: 18px; font-weight: 600; }
 .hosted-chat-page-content {
   box-sizing: border-box;
   width: 100%;

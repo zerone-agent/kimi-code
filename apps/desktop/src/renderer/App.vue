@@ -49,6 +49,7 @@ import HostedChatView from './hostedChat/HostedChatView.vue';
 import HostedChatCredentialsSettings from './hostedChat/HostedChatCredentialsSettings.vue';
 import HostedChatPluginsView from './hostedChat/HostedChatPluginsView.vue';
 import HostedChatInspirationView from './hostedChat/HostedChatInspirationView.vue';
+import type { HostedInspirationCard } from './hostedChat/defaults';
 import { hostedSessions, refreshHostedSessions } from './hostedChat/api';
 import { createHostedChatSetup } from './hostedChat/setup';
 import ReplyResults from './securities/ReplyResults.vue';
@@ -288,10 +289,13 @@ const showChatPanels = computed(() => workbenchState.active ? workbenchPanelRead
 const workbenchSharedRequest = ref(0);
 const workbenchRef = ref<InstanceType<typeof SecuritiesWorkbench> | null>(null);
 const hostedChatSection = client.hostedChatSection;
+const hostedChatNeedsTopDrag = computed(() => isMacosDesktop && !isMobile.value && (
+  !client.hostedChatId.value || hostedChatSection.value === 'plugins' || hostedChatSection.value === 'inspiration'
+));
 const hostedChatSetup = createHostedChatSetup(t);
 const hostedChatSettingsRequested = ref(false);
-function useHostedInspiration(prompt: string): void {
-  hostedChatSetup.useInspiration(prompt);
+function useHostedInspiration(prompt: string, card: HostedInspirationCard): void {
+  hostedChatSetup.useInspiration(prompt, card);
   client.openHostedChat();
 }
 const mobileViewLabel = computed(() => {
@@ -3556,9 +3560,9 @@ const conversationPaneBindings = computed(() => ({
     <div
       v-if="!workbenchState.active && mainView === 'hostedChat'"
       class="hosted-chat conversation-layout"
-      :class="{ 'conversation-page-with-drag': isMacosDesktop && !isMobile }"
+      :class="{ 'conversation-page-with-drag': hostedChatNeedsTopDrag }"
     >
-      <div v-if="isMacosDesktop && !isMobile" class="conversation-top-drag macos-desktop" aria-hidden="true" />
+      <div v-if="hostedChatNeedsTopDrag" class="conversation-top-drag macos-desktop" aria-hidden="true" />
       <HostedChatPluginsView
         v-if="hostedChatSection === 'plugins'"
         :setup="hostedChatSetup"

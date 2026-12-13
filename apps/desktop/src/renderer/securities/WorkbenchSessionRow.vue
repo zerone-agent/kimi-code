@@ -3,21 +3,21 @@ import { ref } from 'vue';
 import { measureSidebarSessionTitle } from '@moonshot-ai/app-components/support';
 import { Icon } from '@moonshot-ai/app-ui';
 
-defineProps<{ title: string; statusLabel: string; archived: boolean; selected: boolean; desktop?: boolean; time?: string }>();
+defineProps<{ title: string; statusLabel: string; archived: boolean; selected: boolean; desktop?: boolean; time?: string; hideActions?: boolean }>();
 const titleBox = ref<HTMLElement | null>(null);
 const titleText = ref<HTMLElement | null>(null);
 const emit = defineEmits<{ open: []; rename: []; archive: [] }>();
 </script>
 
 <template>
-  <div class="session-line" :class="{ selected, 'sidebar-session-row': desktop, on: desktop && selected }" @mouseenter="desktop && measureSidebarSessionTitle(titleBox, titleText)">
-    <button class="session" type="button" :aria-current="selected ? 'true' : undefined" @click="emit('open')">
+  <div class="session-line" :class="{ selected, 'sidebar-session-row': desktop, on: desktop && selected, 'no-actions': hideActions }" @mouseenter="desktop && measureSidebarSessionTitle(titleBox, titleText)">
+    <button class="session" type="button" :title="title" :aria-current="selected ? 'true' : undefined" @click="emit('open')">
       <span ref="titleBox" class="session-title" :class="{ 'sidebar-session-title': desktop }"><span ref="titleText" :class="{ 'sidebar-session-title-inner': desktop }">{{ title }}</span></span>
       <small v-if="statusLabel">{{ statusLabel }}</small>
     </button>
     <div class="session-meta">
       <span v-if="desktop && time" class="sidebar-session-time">{{ time }}</span>
-      <div class="session-actions">
+      <div v-if="!hideActions" class="session-actions">
         <button class="icon small" type="button" aria-label="重命名会话" @click="emit('rename')"><Icon name="pencil" size="sm" /></button>
         <button class="icon small" type="button" :aria-label="archived ? '恢复会话' : '归档会话'" @click="emit('archive')">
           <Icon :name="archived ? 'undo' : 'archive'" size="sm" />
@@ -142,7 +142,7 @@ const emit = defineEmits<{ open: []; rename: []; archive: [] }>();
   opacity: 1;
   pointer-events: auto;
 }
-.sidebar-session-row:is(:hover, :focus-within) .sidebar-session-time {
+.sidebar-session-row:not(.no-actions):is(:hover, :focus-within) .sidebar-session-time {
   visibility: hidden;
 }
 .sidebar-session-row .icon.small {

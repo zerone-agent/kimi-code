@@ -11,8 +11,9 @@ import { OpenInMenu } from '@moonshot-ai/app-components';
 import { track } from '@moonshot-ai/app-client/contracts';
 import { useKimiWebClient } from '@moonshot-ai/app-client/client';
 import { sessionViewsStore, workspacesStore } from '@moonshot-ai/app-client/stores';
-import { Icon, IconButton, Kbd, Menu, MenuItem, Tooltip, useImeComposition } from '@moonshot-ai/app-ui';
+import { Icon, IconButton, Kbd, Menu, MenuItem } from '@moonshot-ai/app-ui';
 import { resolvedBindingKeys } from '../../composables/useShortcuts';
+import SessionHeaderTitle from './SessionHeaderTitle.vue';
 import ViewToggles from './ViewToggles.vue';
 
 const { t } = useI18n();
@@ -247,40 +248,17 @@ function onToggleDebugContext(): void {
   emit('toggleDebugContext');
 }
 
-const renaming = ref(false);
-const renameValue = ref('');
-const renameInputRef = ref<HTMLInputElement | null>(null);
-const { handleCompositionStart, handleCompositionEnd, isComposingKeyEvent } = useImeComposition();
+const editableTitle = ref<InstanceType<typeof SessionHeaderTitle> | null>(null);
 
-async function startRename(): Promise<void> {
+function startRename(): void {
   closeMenu();
   if (!sessionId.value) return;
   track('session_menu_action', { action: 'rename' });
-  renaming.value = true;
-  renameValue.value = sessionViews.activeSessionTitle;
-  await nextTick();
-  try {
-    renameInputRef.value?.focus();
-    renameInputRef.value?.select();
-  } catch {
-    // jsdom may not implement focus/select
-  }
+  void editableTitle.value?.startRename();
 }
 
-function commitRename(): void {
-  const newTitle = renameValue.value.trim();
-  if (newTitle && sessionId.value && newTitle !== sessionViews.activeSessionTitle.trim()) {
-    void client.renameSession(sessionId.value, newTitle);
-  }
-  renaming.value = false;
-}
-function onRenameEnter(e: KeyboardEvent): void {
-  if (isComposingKeyEvent(e)) return;
-  commitRename();
-}
-
-function cancelRename(): void {
-  renaming.value = false;
+function renameSession(title: string): void {
+  if (sessionId.value) void client.renameSession(sessionId.value, title);
 }
 
 function togglePin(): void {
@@ -334,22 +312,7 @@ const isDev = import.meta.env.DEV;
       <span v-if="isDev" class="ch-dev" :title="t('header.devBadge')">DEV</span>
       <span v-if="workspaceName" class="ch-ws">{{ workspaceName }}</span>
       <span v-if="workspaceName && sessionTitle" class="ch-sep">/</span>
-      <input
-        v-if="renaming"
-        ref="renameInputRef"
-        v-model="renameValue"
-        class="ch-rename"
-        type="text"
-        @keydown.enter.stop="onRenameEnter"
-        @keydown.esc.stop="cancelRename"
-        @compositionstart="handleCompositionStart"
-        @compositionend="handleCompositionEnd"
-        @blur="commitRename"
-        @click.stop
-      />
-      <Tooltip v-else-if="sessionTitle" :text="sessionTitle">
-        <span class="ch-ses">{{ sessionTitle }}</span>
-      </Tooltip>
+      <SessionHeaderTitle ref="editableTitle" :session-id="sessionId ?? undefined" :title="sessionTitle" :rename-label="t('header.renameSession')" @rename="renameSession" />
     </div>
 
     <IconButton
@@ -456,66 +419,11 @@ const isDev = import.meta.env.DEV;
   </header>
 </template>
 
+<style scoped src="./session-header.css" />
+
 <style scoped>
-.chat-header {
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  height: var(--panel-head-h, 48px);
-  padding: 0 16px;
-  border-bottom: var(--p-hairline) solid var(--color-line);
-  background: var(--color-bg);
-  font-family: var(--font-ui);
-  min-width: 0;
-  user-select: none;
-  container-type: inline-size;
-}
-.chat-header.macos-desktop {
-  -webkit-app-region: drag;
-}
-.chat-header.macos-desktop button,
-.chat-header.macos-desktop input {
-  -webkit-app-region: no-drag;
-}
-:global(.app.sidebar-collapsed .chat-header) {
-  padding-left: var(--header-collapsed-clearance);
-}
-:global(.app.sidebar-collapsed.custom-titlebar .chat-header) {
-  padding-left: var(--space-4);
-}
-:global(.app.sidebar-collapsed.macos-desktop .chat-header) {
-  padding-left: var(--header-collapsed-clearance-macos);
-}
-:global(.app.fullscreen.sidebar-collapsed.macos-desktop .chat-header) {
-  padding-left: var(--header-collapsed-clearance);
-}
-.ch-id { display: flex; align-items: center; gap: 6px; min-width: 0; flex: none; max-width: 46%; }
 .ch-ws { color: var(--color-text-muted); font-size: var(--text-base); font-weight: var(--weight-medium); flex: none; }
 .ch-sep { color: var(--color-text-faint); flex: none; }
-.ch-ses {
-  color: var(--color-text);
-  font-size: var(--text-base);
-  font-weight: var(--weight-medium);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.ch-rename {
-  flex: 1;
-  min-width: 0;
-  font-size: var(--text-base);
-  font-weight: var(--weight-medium);
-  color: var(--color-text);
-  background: var(--color-bg);
-  border: var(--p-hairline) solid var(--color-accent);
-  border-radius: var(--radius-xs);
-  padding: 2px 5px;
-  outline: none;
-  user-select: text;
-}
-
-.ch-spacer { flex: 1; min-width: 0; }
 .ch-menu-grow { flex: 1; min-width: 0; }
 .ch-menu-check { color: var(--color-accent); }
 

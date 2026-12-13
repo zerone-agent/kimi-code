@@ -3,8 +3,9 @@ import { createApp, defineComponent, h, nextTick, type App } from 'vue';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { createKimiI18n } from '@moonshot-ai/app-i18n';
 import { IconResolverKey } from '@moonshot-ai/app-ui';
-import { createDashboard, createDashboardWidget, type Dashboard, type DashboardApi } from '@moonshot-ai/app-core/api';
+import { createDashboard, createDashboardWidget, type Dashboard, type DashboardApi, type MarketSnapshot } from '@moonshot-ai/app-core/api';
 import CustomDashboard from '../src/dashboard/CustomDashboard.vue';
+import DashboardWidgetContent from '../src/dashboard/DashboardWidgetContent.vue';
 import DashboardWidgetEditor from '../src/dashboard/DashboardWidgetEditor.vue';
 
 let app: App | undefined;
@@ -55,6 +56,29 @@ async function mount(initial: Dashboard) {
   await nextTick();
   return { api, current: () => persisted, root: host, modified };
 }
+
+it('lays out weighted heatmap tiles independently of the text labels', () => {
+  const board = createDashboard('Securities', true);
+  const widget = board.widgets.find(item => item.kind === 'heatmap')!;
+  const placement = board.placements.find(item => item.widget_id === widget.id)!;
+  const symbols = ['sh600519', 'sz300750'];
+  widget.config.symbols = symbols;
+  const now = '2026-01-01T00:00:00Z';
+  const quotes = Object.fromEntries(symbols.map((symbol, index): [string, MarketSnapshot] => [symbol, {
+    security: { symbol, name: index === 0 ? '示例证券甲' : '示例证券乙', market: 'CN', exchange: 'example', currency: 'CNY', kind: 'stock' },
+    price: 10, change: 1, change_percent: 10, open: null, high: null, low: null, previous_close: null, volume: null, volume_unit: 'shares',
+    market_cap: index === 0 ? 300 : 100, source_time: now, fetched_at: now, source: 'example',
+  }]));
+  host = document.createElement('div');
+  app = createApp({ render: () => h(DashboardWidgetContent, { widget, placement, quotes, now: Date.parse(now), loading: false }) });
+  app.mount(host);
+
+  const tiles = [...host.querySelectorAll<HTMLElement>('.heat-cell')];
+  expect(tiles.map(tile => tile.style.width)).toEqual(['75%', '25%']);
+  expect(tiles[0]?.querySelector('.heat-name')?.textContent).toBe('示例证券甲');
+  expect(tiles[0]?.querySelector('.heat-change')?.textContent).toBe('+10.00%');
+  expect(host.querySelector('.heatmap svg')).toBeNull();
+});
 
 it('opens conversation editing through a button while keeping the dashboard free of a chat composer', async () => {
   const board = createDashboard('Securities', true, 'workspace');

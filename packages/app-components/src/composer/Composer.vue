@@ -1916,12 +1916,18 @@ function restoreDraftEntries(entries: AttachmentEntry[]): void {
   remintMediaPreviews();
 }
 
-function insertPrompt(value: string, position: 'start' | 'end' = 'end'): boolean {
+function insertPrompt(value: string, position: 'start' | 'end' | 'replace' = 'end'): boolean {
   if (editor === null) return false;
-  const current = editor.getText();
-  const separator = current.trim() ? '\n\n' : '';
-  if (position === 'start') editor.insertTextAt(0, `${value}${separator}`);
-  else editor.insertTextAt(current.length, `${separator}${value}`);
+  if (position === 'replace') {
+    editor.setText(value);
+    text.value = editor.getText();
+    handleInput();
+  } else {
+    const current = editor.getText();
+    const separator = current.trim() ? '\n\n' : '';
+    if (position === 'start') editor.insertTextAt(0, `${value}${separator}`);
+    else editor.insertTextAt(current.length, `${separator}${value}`);
+  }
   editor.focus();
   return true;
 }
@@ -4334,6 +4340,8 @@ watch(() => client.activeSessionId.value, () => { closeDropdown(); closePermDrop
 </div>
 </template>
 
+<style scoped src="./composer-controls.css" />
+
 <style scoped>
 .composer {
   padding: 7px var(--dock-inline-right, 16px) 12px var(--dock-inline-left, 16px);
@@ -4429,45 +4437,10 @@ watch(() => client.activeSessionId.value, () => { closeDropdown(); closePermDrop
   }
 }
 
-.composer-card {
-  --composer-control-size: var(--space-8);
-  --composer-send-size: var(--composer-control-size);
-  --composer-control-inset: var(--space-2);
-  --composer-valve-floor: 4em;
-  --composer-valve-expand-margin: 3.4em;
-  position: relative;
-  border: var(--p-hairline) solid var(--color-composer-line);
-  border-radius: var(--radius-composer);
-  corner-shape: var(--corner-shape-composer);
-  background: var(--color-composer-bg);
-  box-shadow: var(--shadow-input);
-  user-select: none;
-  container-type: inline-size;
-}
-.composer-card::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  border: inherit;
-  border-color: var(--color-composer-focus-line);
-  border-radius: var(--radius-composer);
-  corner-shape: var(--corner-shape-composer);
-  opacity: 0;
-  pointer-events: none;
-  transition: opacity var(--duration-slow) var(--ease-in-out);
-}
-.composer-card:focus-within::after {
-  opacity: 1;
-}
-
 .file-input-hidden {
   display: none;
 }
 
-.cin-wrap {
-  position: relative;
-  padding: 14px 16px 8px;
-}
 .composer-card.has-media .cin-wrap {
   padding-top: var(--p-composer-media-inset);
 }
@@ -4850,44 +4823,6 @@ watch(() => client.activeSessionId.value, () => { closeDropdown(); closePermDrop
   }
 }
 
-.send {
-  width: var(--composer-send-size);
-  height: var(--composer-send-size);
-  border-radius: var(--radius-full);
-  background: var(--color-send-bg);
-  color: var(--color-send-icon);
-  border: none;
-  box-shadow: var(--shadow-send);
-  padding: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-  flex-shrink: 0;
-  transition: background var(--duration-slow) var(--ease-out), transform var(--duration-fast) var(--ease-out), box-shadow var(--duration-slow) var(--ease-out);
-  position: relative;
-}
-
-.send:hover:not(:disabled) {
-  background: var(--color-send-bg-hover);
-  box-shadow: var(--shadow-send-hover);
-}
-
-.send:active {
-  transform: scale(0.92);
-}
-
-.send:disabled {
-  cursor: not-allowed;
-  background: var(--color-send-bg-disabled);
-  color: var(--color-send-icon-disabled);
-  opacity: var(--opacity-send-disabled);
-}
-
-.send:disabled:active {
-  transform: none;
-}
-
 .send.is-starting:disabled {
   background: var(--color-send-bg);
   color: var(--color-send-icon);
@@ -4900,43 +4835,9 @@ watch(() => client.activeSessionId.value, () => { closeDropdown(); closePermDrop
   stroke: color-mix(in srgb, var(--color-send-icon) 32%, transparent);
 }
 
-.send svg {
-  flex: none;
-  width: var(--composer-send-icon-size);
-  height: var(--composer-send-icon-size);
-}
-
-.stop {
-  width: var(--composer-send-size);
-  height: var(--composer-send-size);
-  border-radius: var(--radius-full);
-  background: var(--color-subtle);
-  color: var(--color-stop-glyph);
-  border: none;
-  box-shadow: var(--shadow-xs);
-  padding: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-  flex-shrink: 0;
-  transition: background 0.16s ease, color 0.16s ease, transform 0.12s ease;
-}
-.stop.is-armed {
+.stop.is-armed:not(:hover) {
   background: var(--color-danger-soft);
   color: var(--color-danger);
-}
-.stop:hover {
-  background: var(--color-danger);
-  color: var(--color-text-on-accent);
-}
-.stop:active {
-  transform: scale(0.92);
-}
-.stop svg {
-  flex: none;
-  width: var(--composer-send-icon-size);
-  height: var(--composer-send-icon-size);
 }
 .stop-esc {
   font-family: var(--font-ui);
@@ -4945,15 +4846,6 @@ watch(() => client.activeSessionId.value, () => { closeDropdown(); closePermDrop
   letter-spacing: 0.02em;
   line-height: 1;
   transform: scale(0.72);
-}
-
-.toolbar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2);
-  padding: var(--space-1) var(--composer-control-inset) var(--composer-control-inset);
-  position: relative;
 }
 
 .menu-measure {

@@ -1,0 +1,17 @@
+.securities-composer :deep(.composer-card) {
+  --radius-composer: 14px;
+  --composer-send-size: 34px;
+  --color-composer-focus-line: #2b3f94;
+  border: 1px solid #ccd4e1;
+  background: #fff;
+  box-shadow: none;
+  padding: 4px 10px 6px;
+}
+.securities-composer :deep(.send) { border-radius: 8px; }
+.securities-composer :deep(.send:enabled) { background: #2b3f94; color: #fff; }
+.securities-composer :deep(.composer-attach) { width: 30px; height: 30px; border: 1px solid #e0e5ee; border-radius: 6px; color: #5f6b7c; }
+.securities-composer :deep(.toolbar) { padding: 6px 10px 8px; gap: 10px; }
+.securities-composer :deep(.toolbar-left), .securities-composer :deep(.toolbar-right) { gap: 10px; }
+.securities-composer :deep(.composer-card:focus-within) { border-color: #2b3f94; box-shadow: 0 0 0 3px #2b3f9414; }
+.securities-composer :deep(.send svg) { width: 19px; height: 19px; }
+.securities-composer :deep(.send:enabled:hover) { background: #23347c; }

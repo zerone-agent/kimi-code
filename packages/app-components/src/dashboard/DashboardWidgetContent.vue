@@ -34,6 +34,8 @@ function clock(place: typeof clockPlaces[number]) {
   const minute = Number(parts['hour']) * 60 + Number(parts['minute']);
   return { time: `${parts['hour']}:${parts['minute']}:${parts['second']}`, open: !['Sat', 'Sun'].includes(parts['weekday'] ?? '') && place.sessions.some(([start, end]) => minute >= start! && minute < end!) };
 }
+const heatmapWidth = 800;
+const heatmapHeight = 280;
 const heatmap = computed(() => {
   const valid = entries.value.filter((entry): entry is { symbol: string; quote: MarketSnapshot } => !!entry.quote);
   const weighted = valid.length > 0 && valid.every(entry => entry.quote.market_cap !== null && entry.quote.market_cap > 0);
@@ -59,7 +61,7 @@ const heatmap = computed(() => {
       split(items.slice(partition), x, y + h * fraction, w, h * (1 - fraction));
     }
   }
-  split(valid.toSorted((a, b) => (b.quote.market_cap ?? 1) - (a.quote.market_cap ?? 1)), 0, 0, 800, 280);
+  split(valid.toSorted((a, b) => (b.quote.market_cap ?? 1) - (a.quote.market_cap ?? 1)), 0, 0, heatmapWidth, heatmapHeight);
   return { nodes, weighted };
 });
 function heatColor(value: number | null) {
@@ -94,7 +96,24 @@ function deleteTask(id: string) { emit('update', { ...props.widget, config: { ..
       <p v-else class="empty">{{ loading ? '正在获取历史行情…' : activeSymbol ? '历史行情尚未就绪' : '编辑卡片，选择一只证券开始观察。' }}</p>
     </template>
     <template v-else-if="widget.kind === 'heatmap'">
-      <svg v-if="heatmap.nodes.length" class="heatmap" viewBox="0 0 800 280" preserveAspectRatio="none" role="img" aria-label="样本证券涨跌热力图"><g v-for="node in heatmap.nodes" :key="node.entry.symbol"><rect :x="node.x + 1" :y="node.y + 1" :width="Math.max(0, node.w - 2)" :height="Math.max(0, node.h - 2)" :fill="heatColor(node.entry.quote.change_percent)" /><text v-if="node.w > 80 && node.h > 35" :x="node.x + node.w / 2" :y="node.y + node.h / 2 - 5" text-anchor="middle">{{ node.entry.quote.security.name.slice(0, Math.floor(node.w / 16)) }}</text><text v-if="node.w > 65 && node.h > 55" :x="node.x + node.w / 2" :y="node.y + node.h / 2 + 18" text-anchor="middle" class="heat-change">{{ change(node.entry.quote.change_percent) }}</text><title>{{ node.entry.quote.security.name }} · {{ change(node.entry.quote.change_percent) }} · {{ sourceTime(node.entry.quote.source_time) }}</title></g></svg>
+      <div v-if="heatmap.nodes.length" class="heatmap" role="img" aria-label="样本证券涨跌热力图">
+        <div
+          v-for="node in heatmap.nodes"
+          :key="node.entry.symbol"
+          class="heat-cell"
+          :style="{
+            left: `${node.x / heatmapWidth * 100}%`,
+            top: `${node.y / heatmapHeight * 100}%`,
+            width: `${node.w / heatmapWidth * 100}%`,
+            height: `${node.h / heatmapHeight * 100}%`,
+            backgroundColor: heatColor(node.entry.quote.change_percent),
+          }"
+          :title="`${node.entry.quote.security.name} · ${change(node.entry.quote.change_percent)} · ${sourceTime(node.entry.quote.source_time)}`"
+        >
+          <span class="heat-name">{{ node.entry.quote.security.name }}</span>
+          <span class="heat-change">{{ change(node.entry.quote.change_percent) }}</span>
+        </div>
+      </div>
       <p v-else class="empty">{{ loading ? '正在获取样本行情…' : '暂无样本行情' }}</p>
       <div class="heat-legend"><span>样本 {{ heatmap.nodes.length }}/{{ widget.config.symbols.length }}</span><span>{{ heatmap.weighted ? '面积：样本总市值' : '面积：等面积（市值缺失）' }}</span><span>颜色：日涨跌幅</span><span class="negative">跌</span><span class="heat-scale" /><span class="positive">涨</span></div>
     </template>
@@ -139,8 +158,35 @@ small, .empty { color: var(--color-text-muted); font-size: 10px; }
 .range-switch { display: flex; gap: 3px; }
 .range-switch button { padding: 4px 8px; font-size: 11px; border-radius: 4px; color: var(--color-text-muted); }
 .range-switch .selected { color: var(--color-text); background: color-mix(in srgb, var(--color-text) 7%, transparent); }
-.heatmap { width: 100%; flex: 1; min-height: 100px; }
-.heatmap text { fill: var(--color-text); font-size: 16px; font-family: inherit; }.heatmap .heat-change { font-size: 13px; }
+.heatmap { position: relative; width: 100%; flex: 1; min-height: 100px; }
+.heat-cell {
+  position: absolute;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  border: 1px solid transparent;
+  background-clip: padding-box;
+  overflow: hidden;
+  text-align: center;
+  color: var(--color-text);
+  container-type: size;
+}
+.heat-name, .heat-change {
+  min-width: 0;
+  padding-inline: 4px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.heat-name { font-size: 14px; line-height: 20px; }
+.heat-change { font-size: 12px; line-height: 16px; }
+@container (width < 72px) or (height < 39px) {
+  .heat-name { display: none; }
+}
+@container (width < 48px) or (height < 18px) {
+  .heat-change { display: none; }
+}
 .heat-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; color: var(--color-text-muted); font-size: 9px; }
 .heat-scale { width: 48px; height: 5px; background: linear-gradient(90deg, #26825b, #e7e7e5, #d64d3d); }
 .clock-list { flex: 1; display: grid; align-content: space-between; gap: 14px; }
