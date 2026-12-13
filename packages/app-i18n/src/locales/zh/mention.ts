@@ -3,6 +3,7 @@ export default {
   searchingFor: '正在搜索“{query}”…',
   noMatch: '无匹配',
   skills: '技能',
+  knowledge: '资料与会议',
   sessions: '会话',
   backToMentions: '返回',
   project: '项目',

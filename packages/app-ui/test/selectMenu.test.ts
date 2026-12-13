@@ -120,6 +120,27 @@ describe('computeSelectMenuLayout', () => {
     });
     expect(tinyViewport.style.width).toBe('284px');
   });
+
+  it('keeps a widened menu aligned to the trigger end unless the viewport edge intervenes', () => {
+    const { style } = computeSelectMenuLayout({
+      ...VIEWPORT,
+      anchor: { top: 100, bottom: 138, left: 600, width: 150 },
+      menuHeight: 200,
+      minWidth: 320,
+      align: 'end',
+    });
+    expect(style).toMatchObject({ left: '430px', width: '320px' });
+
+    const narrow = computeSelectMenuLayout({
+      ...VIEWPORT,
+      anchor: { top: 100, bottom: 138, left: 100, width: 150 },
+      menuHeight: 200,
+      minWidth: 320,
+      align: 'end',
+      viewportWidth: 300,
+    });
+    expect(narrow.style).toMatchObject({ left: '8px', width: '284px' });
+  });
 });
 
 describe('shouldBlockBehindScroll', () => {

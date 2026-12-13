@@ -6,7 +6,7 @@ import { Button } from '@moonshot-ai/app-ui';
 import { availableLocales, setLocale, type LocaleCode } from '../../i18n';
 import { type OAuthLoginProviderCallbacks } from '@moonshot-ai/app-client/composables';
 import { track } from '../../lib/track';
-import BrandLogo from './BrandLogo.vue';
+import YanxuBrandMark from '../securities/YanxuBrandMark.vue';
 import OnboardingLoginStep from './OnboardingLoginStep.vue';
 
 const { t, locale } = useI18n();
@@ -115,10 +115,10 @@ function onAgentRunsLoginSuccess(): void {
 </script>
 
 <template>
-  <div class="wizard" role="dialog" aria-modal="true" :aria-label="t('onboarding.welcome.title')">
+  <div class="wizard yanxu-theme" role="dialog" aria-modal="true" :aria-label="t('onboarding.welcome.title')">
     <div class="wiz-body">
       <section v-if="step === 'preferences'" class="wiz-step">
-        <BrandLogo :size="72" />
+        <YanxuBrandMark :size="72" />
         <h1 class="wiz-title">{{ t('onboarding.welcome.title') }}</h1>
         <p class="wiz-sub">{{ t('onboarding.welcome.subtitle') }}</p>
 
@@ -171,7 +171,7 @@ function onAgentRunsLoginSuccess(): void {
 
       <!-- Step 2 — model service (Kimi login) -->
       <section v-else class="wiz-step">
-        <BrandLogo :size="72" />
+        <YanxuBrandMark :size="72" />
         <h1 class="wiz-title">{{ t('onboarding.login.title') }}</h1>
         <p class="wiz-sub">{{ t('onboarding.login.subtitle') }}</p>
         <!-- The login body floats to the vertical middle of the space between
@@ -238,7 +238,7 @@ function onAgentRunsLoginSuccess(): void {
   z-index: var(--z-modal);
   display: flex;
   flex-direction: column;
-  background: var(--color-bg);
+  background: var(--color-surface);
   color: var(--color-text);
   overflow-y: auto;
   font-family: var(--font-ui);
@@ -271,7 +271,7 @@ function onAgentRunsLoginSuccess(): void {
 }
 .wiz-title {
   margin: var(--space-4) 0 0;
-  font-size: var(--text-2xl);
+  font-size: clamp(26px, 4vw, 30px);
   font-weight: var(--weight-semibold);
   line-height: var(--leading-tight);
   color: var(--color-text);
@@ -302,7 +302,7 @@ function onAgentRunsLoginSuccess(): void {
   align-items: center;
   background: var(--color-surface-raised);
   border: var(--p-hairline) solid var(--color-line);
-  border-radius: var(--radius-lg);
+  border-radius: 8px;
   font-family: var(--font-ui);
   cursor: pointer;
   transition: border-color var(--duration-fast) var(--ease-out),

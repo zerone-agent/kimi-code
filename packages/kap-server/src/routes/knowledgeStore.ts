@@ -8,6 +8,7 @@ import {
   knowledgeStoreWriteResponseSchema,
 } from '../protocol/rest-knowledge-store';
 import type { KnowledgeStore } from '../services/knowledge/knowledgeStore';
+import { EDITABLE_FILE_MAX_BYTES } from '../services/writableHostFiles';
 
 interface Handler {
   (req: { id: string; body?: unknown; params?: unknown }, reply: { send(payload: unknown): unknown }): Promise<void> | void;
@@ -59,5 +60,9 @@ export function registerKnowledgeStoreRoutes(app: RouteHost, store: KnowledgeSto
       }
     },
   );
-  app.put(writeRoute.path, writeRoute.options, writeRoute.handler as Handler);
+  app.put(
+    writeRoute.path,
+    { ...writeRoute.options, bodyLimit: EDITABLE_FILE_MAX_BYTES },
+    writeRoute.handler as Handler,
+  );
 }

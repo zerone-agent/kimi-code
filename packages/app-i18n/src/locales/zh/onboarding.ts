@@ -3,14 +3,14 @@ export default {
   back: '上一步',
   skip: '跳过',
   welcome: {
-    title: '欢迎使用 Kimi Code',
-    subtitle: '为专业开发者打造的 AI 编程工作台',
+    title: '欢迎使用华泰研序',
+    subtitle: '证券智能工作助手',
     languageLabel: '语言',
     themeLabel: '外观',
   },
   login: {
     title: '选择配置模型',
-    subtitle: '选择驱动 Kimi Code 的模型服务，之后可在「设置」中更改。',
+    subtitle: '选择驱动华泰研序的模型服务，之后可在「设置」中更改。',
     kimiTitle: '登录 Kimi 账号',
     kimiHint: '使用 Kimi 会员权益，开箱即用',
     kimiCnTitle: 'Kimi Code',

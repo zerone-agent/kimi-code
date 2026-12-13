@@ -23,6 +23,8 @@ const props = withDefaults(defineProps<{
   size?: 'sm' | 'md';
   disabled?: boolean;
   error?: boolean;
+  openAtStart?: boolean;
+  fitMenuToOptions?: boolean;
 }>(), {
   placeholder: '',
   size: 'md',
@@ -43,6 +45,8 @@ trackMenuSurface(open, listRef);
 
 const MENU_GAP_FALLBACK = 4;
 const VIEWPORT_MARGIN_FALLBACK = 8;
+const FITTED_MENU_MIN_WIDTH = 240;
+const FITTED_MENU_MAX_WIDTH = 320;
 
 let scrollLockAttached = false;
 let gestureLock = false;
@@ -81,6 +85,11 @@ function positionMenu(): void {
   if (!trigger || !menu) return;
   menu.style.maxHeight = '';
   const rect = trigger.getBoundingClientRect();
+  let minWidth = hasDescriptions.value ? 360 : 0;
+  if (props.fitMenuToOptions) {
+    menu.style.width = 'max-content';
+    minWidth = Math.max(FITTED_MENU_MIN_WIDTH, Math.min(menu.offsetWidth, FITTED_MENU_MAX_WIDTH));
+  }
   menuStyle.value = computeSelectMenuLayout({
     anchor: rect,
     menuHeight: menu.offsetHeight,
@@ -88,14 +97,15 @@ function positionMenu(): void {
     viewportHeight: window.innerHeight,
     gap: menuGap,
     margin: viewportMargin,
-    minWidth: hasDescriptions.value ? 360 : 0,
+    minWidth,
+    align: props.fitMenuToOptions ? 'end' : 'start',
   }).style;
 }
 
 function openMenu(): void {
   if (props.disabled || open.value) return;
   open.value = true;
-  activeIndex.value = selectedIndex.value >= 0
+  activeIndex.value = !props.openAtStart && selectedIndex.value >= 0
     ? selectedIndex.value
     : props.options.findIndex((option) => !option.disabled);
   menuGap = readSpacePx('--space-1', MENU_GAP_FALLBACK);
@@ -103,7 +113,7 @@ function openMenu(): void {
   addScrollLock();
   void nextTick(() => {
     positionMenu();
-    void nextTick(centerActiveOption);
+    if (!props.openAtStart) void nextTick(centerActiveOption);
   });
 }
 
@@ -128,7 +138,10 @@ function selectOption(option: SelectOption): void {
 }
 
 function moveActive(delta: 1 | -1): void {
-  if (!open.value) openMenu();
+  if (!open.value) {
+    openMenu();
+    if (props.openAtStart) return;
+  }
   if (props.options.length === 0) return;
   let index = activeIndex.value;
   for (let step = 0; step < props.options.length; step += 1) {
@@ -296,6 +309,7 @@ onUnmounted(() => {
         :id="listboxId"
         ref="listRef"
         class="ui-select__menu"
+        :class="{ 'ui-select__menu--fit-options': fitMenuToOptions }"
         :style="menuStyle"
         role="listbox"
         @pointerdown="onMenuPointerDown"
@@ -322,10 +336,10 @@ onUnmounted(() => {
             <Icon class="ui-select__check" name="check" size="sm" />
             <img v-if="option.icon" class="ui-select__icon ui-select__icon--option" :src="option.icon" alt="" />
             <span v-if="option.description" class="ui-select__option-content">
-              <span>{{ option.label }}</span>
+              <span class="ui-select__option-label" :title="fitMenuToOptions ? option.label : undefined">{{ option.label }}</span>
               <span class="ui-select__option-description">{{ option.description }}</span>
             </span>
-            <span v-else>{{ option.label }}</span>
+            <span v-else class="ui-select__option-label" :title="fitMenuToOptions ? option.label : undefined">{{ option.label }}</span>
             <Icon v-if="option.trailingIcon" class="ui-select__trailing" :name="option.trailingIcon" size="sm" />
           </button>
         </template>
@@ -441,6 +455,12 @@ onUnmounted(() => {
 .ui-select__option--with-description { align-items: flex-start; padding: var(--space-2); }
 .ui-select__option--with-description .ui-select__check { margin-top: 3px; }
 .ui-select__option-content { display: flex; min-width: 0; flex-direction: column; gap: var(--space-05); }
+.ui-select__menu--fit-options .ui-select__option-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .ui-select__option-description {
   color: var(--color-text-faint);
   font-size: var(--text-xs);

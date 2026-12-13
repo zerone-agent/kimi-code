@@ -7,7 +7,24 @@ import { watchBrowserControlPresentation } from './lib/browserControlPresentatio
 import { showBrowserTab, openBrowserLinkTab } from './lib/browserTabVisibility';
 import { browserControlOutOfView, createBrowserLiveView } from './lib/browserLiveView';
 import { browserFaviconSignature, createBrowserFaviconSource } from './lib/browserFavicons';
-import { commandArgumentText, commandPromptContent, composerSnapshotFromMetadata, skillActivationArgs } from '@moonshot-ai/app-client/lib';
+import {
+  assetReferenceFile,
+  captureQuoteSource,
+  commandArgumentText,
+  commandPromptContent,
+  composerSnapshotFromMetadata,
+  createAppViewportVarsWriter,
+  hasMeetingContent,
+  knowledgeAtPrompt,
+  meetingReferenceFile,
+  openFileAttachment,
+  PANEL_QUOTE_CONTAINER,
+  restoreSendDraftAtOrigin,
+  skillActivationArgs,
+  sweepPendingQuotes,
+  type MeetingItem,
+  type SelectionActionPayload,
+} from '@moonshot-ai/app-client/lib';
 import type { ComposerDocumentSnapshot } from '@moonshot-ai/app-composer/model';
 import { BrowserFaviconSourceKey, BrowserLiveViewKey, BrowserReceiptReaderKey, ComposerBrowserReferenceHostKey, ComposerNativeMenuHostKey } from '@moonshot-ai/app-components';
 import { registerBrowserOverlayMenu } from './lib/browserOverlayMenu';
@@ -28,6 +45,12 @@ import SecuritiesCapabilities from './components/securities/SecuritiesCapabiliti
 import { useSecurities } from './components/securities/useSecurities';
 import type { SecuritiesSkill } from './components/securities/catalog';
 import Sidebar from './components/Sidebar.vue';
+import HostedChatView from './hostedChat/HostedChatView.vue';
+import HostedChatCredentialsSettings from './hostedChat/HostedChatCredentialsSettings.vue';
+import HostedChatPluginsView from './hostedChat/HostedChatPluginsView.vue';
+import HostedChatInspirationView from './hostedChat/HostedChatInspirationView.vue';
+import { hostedSessions, refreshHostedSessions } from './hostedChat/api';
+import { createHostedChatSetup } from './hostedChat/setup';
 import SecuritiesWorkbench from './securities/Workbench.vue';
 import { activeDesk as activeSecuritiesDesk, activeSession as activeSecuritiesSession, bindKimiSession, newSession as newSecuritiesSession, openSession as openSecuritiesSession, createDesk as createSecuritiesDesk, makeId as makeSecuritiesId, securities as workbenchState, type Material as SecuritiesMaterial, type Role as SecuritiesRole, type Session as SecuritiesSession } from './securities/state';
 import { copyWorkbenchDraft, provisionKey, readPendingProvision } from './securities/provisioning';
@@ -72,7 +95,6 @@ import { useConfirmDialog, useSelectionQuoteBubble, useUpdateStatus } from '@moo
 import { runComposerMenuEdit } from '@moonshot-ai/app-composer/runtime';
 import { startMentionTooltip } from '@moonshot-ai/app-composer/transcript';
 import type { AttachmentEntry } from '@moonshot-ai/app-composer/features/attachment';
-import { sweepPendingQuotes, captureQuoteSource, PANEL_QUOTE_CONTAINER, type SelectionActionPayload } from '@moonshot-ai/app-client/lib';
 import type { ColorScheme, FontScale, PromptAttachment, PromptEnvelope, ChatGateVerdict } from '@moonshot-ai/app-client/client';
 import type { OpenMediaRequest, ToolMedia, TurnAttachment, WorkspaceView } from './types';
 import { usePageTitle } from '@moonshot-ai/app-client/composables';
@@ -81,7 +103,6 @@ import { usePanelTabs } from '@moonshot-ai/app-client/composables';
 import { panelApiKey, type PanelApi, type BrowserTabPayload, type BtwTabPayload, type CompactionTabPayload, type FileTabPayload, type PanelLauncherType, type TermTabPayload, type TurnDiffTabPayload, DRAFT_CONTEXT_KEY_PREFIX } from '@moonshot-ai/app-client/panel';
 import { panelLauncherItems } from './lib/panelLauncher';
 import { useIsMobile } from '@moonshot-ai/app-client/composables';
-import { createAppViewportVarsWriter, openFileAttachment, restoreSendDraftAtOrigin } from '@moonshot-ai/app-client/lib';
 import type { FilePreviewRequest, SwarmMember } from '@moonshot-ai/app-core/client';
 import { collectTurnAttachmentImages } from '@moonshot-ai/app-core/client';
 import ServerAuthDialog from './components/ServerAuthDialog.vue';
@@ -259,9 +280,26 @@ async function openTaskConversation(source: TaskSessionSource, anchor?: { turnNu
     client.notify({ severity: 'warning', title: t('workspace.taskCenter.notFound') });
   }
 }
-const nonChatViews = new Set(['dashboard', 'taskCenter', 'capabilities', 'meetings', 'library']);
+const nonChatViews = new Set(['dashboard', 'taskCenter', 'capabilities', 'meetings', 'library', 'hostedChat']);
 const showChatPanels = computed(() => !workbenchState.active && !nonChatViews.has(client.mainView.value));
 const workbenchSharedRequest = ref(0);
+const hostedChatSection = client.hostedChatSection;
+const hostedChatSetup = createHostedChatSetup(t);
+const hostedChatSettingsRequested = ref(false);
+function useHostedInspiration(prompt: string): void {
+  hostedChatSetup.useInspiration(prompt);
+  client.openHostedChat();
+}
+const mobileViewLabel = computed(() => {
+  if (showChatPanels.value) return '';
+  if (client.mainView.value === 'taskCenter') return t('workspace.taskCenter.title');
+  if (client.mainView.value === 'capabilities') return '插件';
+  if (client.mainView.value === 'hostedChat') {
+    return hostedChatSection.value ? t(`hostedChat.sections.${hostedChatSection.value}`) : t('hostedChat.chatTab');
+  }
+  return t('workspace.market.dashboard');
+});
+watch(client.initialized, (ready) => { if (ready) void refreshHostedSessions().catch(() => undefined); }, { immediate: true });
 const showNativeWorkbench = computed(() => workbenchState.active && !workbenchState.selecting && Boolean(activeSecuritiesSession()));
 const workbenchOptions = computed(() => workbenchState.desks.map((desk) => ({ id: desk.id, name: desk.name })));
 const workbenchSkillRole = computed(() => {
@@ -568,7 +606,10 @@ function togglePinFromHeader(id: string): void {
   });
 });
 
-usePageTitle({ title: desktopBridge ? 'Kimi Code' : client.documentBaseTitle });
+usePageTitle({
+  title: () => desktopBridge || client.documentBaseTitle.value === 'Kimi Code' ? '华泰研序' : client.documentBaseTitle.value,
+  animateFavicon: false,
+});
 
 const statusPanelModel = computed(() =>
   client.models.value.find((m) => m.id === client.status.value.modelId),
@@ -1694,9 +1735,6 @@ function returnFromCapabilities(): void {
   else workspaces.openNewSessionDraft();
 }
 
-watch(client.experimentalFlags, flags => {
-  if (client.mainView.value === 'capabilities' && flags['securities_workspace'] !== true) workspaces.openNewSessionDraft();
-});
 const panelTabsRef = ref<InstanceType<typeof PanelTabs> | null>(null);
 
 const layoutMotion = useLayoutMotion({
@@ -1810,6 +1848,40 @@ const {
   },
   openQuickModelMenu: (targetSid?: string) => conversationPaneRef.value?.openModelMenu(targetSid),
 });
+
+function openHostedChatCredentials(): void {
+  hostedChatSettingsRequested.value = true;
+  openProviderSettings();
+}
+
+function onHostedChatCredentialsSaved(): void {
+  if (hostedChatSettingsRequested.value) {
+    hostedChatSettingsRequested.value = false;
+    showSettings.value = false;
+    showMobileSettings.value = false;
+    settingsInitialTab.value = undefined;
+    mobileSettingsInitialTab.value = undefined;
+  }
+  hostedChatSetup.reloadAfterCredentialsChange();
+  hostedSessions.value = [];
+  void refreshHostedSessions().catch(() => undefined);
+}
+
+watch([showSettings, showMobileSettings], ([desktopOpen, mobileOpen]) => {
+  if (!desktopOpen && !mobileOpen) hostedChatSettingsRequested.value = false;
+});
+
+let promptedForHostedChatCredentials = false;
+watchEffect(() => {
+  if (mainView.value !== 'hostedChat' || hostedChatSection.value === 'inspiration' || hostedChatSetup.config.value?.configured) {
+    promptedForHostedChatCredentials = false;
+    return;
+  }
+  if (hostedChatSetup.config.value?.configured !== false || !initialized.value || !uiPreferencesSynced.value) return;
+  if (showServerAuth.value || interruptiveOverlayOpen.value || promptedForHostedChatCredentials) return;
+  promptedForHostedChatCredentials = true;
+  openHostedChatCredentials();
+}, { flush: 'post' });
 
 useCliSessionImportNotice({
   enabled: computed(() => initialized.value && !showOnboarding.value),
@@ -2965,7 +3037,17 @@ function wireKnowledgeStores(): void {
   const meetings = meetingsStore();
   library.setToast(notifyKnowledge);
   meetings.setToast(notifyKnowledge);
-  meetings.setLibraryBridge({ create: (spec) => library.create(spec), select: (id) => library.select(id) });
+  meetings.setLibraryBridge({
+    create: (spec) => library.create(spec),
+    select: (id) => library.select(id),
+    removeAssets: (ids) => library.removeAssets(ids),
+    removeByMeetingIds: (ids) => library.removeByMeetingIds(ids),
+  });
+  library.setAttachHandler((snapshot, containerId) => {
+    void containerId;
+    void snapshot;
+    return false;
+  });
   library.setContainers([]);
   void library.hydrate();
   void meetings.hydrate();
@@ -2973,7 +3055,6 @@ function wireKnowledgeStores(): void {
 
 function openMeetingsView(): void {
   wireKnowledgeStores();
-  meetingsStore().pause();
   client.openMeetings();
 }
 
@@ -2988,10 +3069,38 @@ function openKnowledgeAsset(assetId?: string): void {
   client.openLibrary();
 }
 
-function startMeetingConversation(): void {
-  wireKnowledgeStores();
+function injectKnowledgeIntoChat(files: File[], prompt: string): boolean {
   handleCreateSession();
+  void nextTick(() => {
+    const pane = conversationPaneRef.value;
+    if (!pane?.insertKnowledgeReference || !pane.insertKnowledgeReference(files, prompt)) {
+      notifyKnowledge(t('meeting.discussReady'));
+    }
+  });
+  return true;
+}
+
+function startMeetingConversation(meeting: MeetingItem): void {
+  wireKnowledgeStores();
+  if (!hasMeetingContent(meeting)) {
+    notifyKnowledge(t('meeting.discussEmpty'));
+    return;
+  }
+  const file = meetingReferenceFile(meeting);
+  const files = file ? [file] : [];
+  injectKnowledgeIntoChat(files, knowledgeAtPrompt(meeting.title, 'meeting'));
   notifyKnowledge(t('meeting.discussReady'));
+}
+
+function referenceLibraryAsset(payload: { assetId: string; containerId: string }): void {
+  wireKnowledgeStores();
+  const library = libraryStore();
+  const asset = library.ensureAsset(payload.assetId);
+  if (!asset) return;
+  library.attachToWorkspace(asset.id, payload.containerId);
+  const file = assetReferenceFile(asset);
+  injectKnowledgeIntoChat([file], knowledgeAtPrompt(asset.title, 'library'));
+  notifyKnowledge(t('library.referenceConfirm'));
 }
 
 function setColorSchemeFromSettings(
@@ -3184,6 +3293,9 @@ const conversationPaneBindings = computed(() => ({
         :col-width="workbenchState.active ? workbenchSidebarWidth : sideWidth"
         @select="workbenchState.active = false; handleSelectSession($event)"
         @create="workbenchState.active = false; runShortcutAction('newSession', 'button')"
+        @open-hosted-chat="workbenchState.active = false; client.openHostedChat($event)"
+        @open-hosted-chat-section="workbenchState.active = false; client.openHostedChatSection($event)"
+        @switch-area="workbenchState.active = false; client.switchSidebarArea($event)"
         @open-task-center="workbenchState.active = false; client.openTaskCenter()"
         @open-dashboard="workbenchState.active = false; client.openDashboard()"
         @open-meetings="workbenchState.active = false; openMeetingsView()"
@@ -3229,7 +3341,7 @@ const conversationPaneBindings = computed(() => ({
     <MobileTopBar
       v-else
       :workspace="showChatPanels ? visibleWorkspace : null"
-      :label="showChatPanels ? '' : mainView === 'capabilities' ? '插件' : t(mainView === 'taskCenter' ? 'workspace.taskCenter.title' : 'workspace.market.dashboard')"
+      :label="mobileViewLabel"
       :session-title="showChatPanels ? sessionViews.activeSessionTitle : ''"
       :status="showChatPanels ? activeDisplayStatus : 'idle'"
       @open-switcher="showMobileSwitcher = true"
@@ -3269,12 +3381,34 @@ const conversationPaneBindings = computed(() => ({
       v-bind="conversationPaneBindings"
     />
 
+    <HostedChatPluginsView
+      v-if="!workbenchState.active && mainView === 'hostedChat' && hostedChatSection === 'plugins'"
+      class="hosted-chat"
+      :setup="hostedChatSetup"
+      :key="hostedChatSetup.credentialsRevision.value"
+      @open-draft="client.openHostedChat()"
+      @configure-credentials="openHostedChatCredentials"
+    />
+    <HostedChatInspirationView
+      v-else-if="!workbenchState.active && mainView === 'hostedChat' && hostedChatSection === 'inspiration'"
+      class="hosted-chat"
+      @choose="useHostedInspiration"
+      @back="client.openHostedChat()"
+    />
+    <HostedChatView
+      v-else-if="!workbenchState.active && mainView === 'hostedChat'"
+      :id="client.hostedChatId.value"
+      :research="hostedChatSection === 'research'"
+      :setup="hostedChatSetup"
+      @open="client.openHostedChat($event)"
+      @configure-credentials="openHostedChatCredentials"
+    />
 
     <!-- Session admin page (/admin/sessions): a full-pane main view switched
          with ConversationPane via v-show so the chat keeps its state. -->
     <WorkspaceTaskCenterView v-if="!workbenchState.active && mainView === 'taskCenter'" :mobile="isMobile" @conversation="openTaskConversation" @add-workspace="requestWorkspaceDialog()" />
     <WorkspaceDashboardView v-if="!workbenchState.active && (mainView === 'dashboard' || client.dashboardTarget.value)" :mobile="isMobile" />
-    <SecuritiesCapabilities v-if="!workbenchState.active && mainView === 'capabilities' && client.experimentalFlags.value['securities_workspace']" @prompt="openSecuritiesTask" @plugin="(title, text) => openSecuritiesTask(undefined, text, title)" @back="returnFromCapabilities" />
+    <SecuritiesCapabilities v-if="!workbenchState.active && mainView === 'capabilities'" @prompt="openSecuritiesTask" @plugin="(title, text) => openSecuritiesTask(undefined, text, title)" @back="returnFromCapabilities" />
     <SessionAdminView
       v-show="!workbenchState.active && mainView === 'sessionAdmin'"
       :batch-running="sessionAdminBatchRunning"
@@ -3284,13 +3418,13 @@ const conversationPaneBindings = computed(() => ({
     <MeetingView
       v-if="!workbenchState.active && mainView === 'meetings'"
       :mobile="isMobile"
-      @navigate-workspace="openKnowledgeAsset"
       @start-conversation="startMeetingConversation"
     />
     <LibraryView
       v-if="!workbenchState.active && mainView === 'library'"
       :mobile="isMobile"
       @navigate-workspace="openKnowledgeAsset"
+      @reference-asset="referenceLibraryAsset"
     />
 
     <PanelTabs
@@ -3460,7 +3594,11 @@ const conversationPaneBindings = computed(() => ({
       @login="() => { showSettings = false; openLogin(); }"
       @logout="confirmLogout"
       @close="showSettings = false; settingsInitialTab = undefined; settingsBrowserSection = 'settings'"
-    />
+    >
+      <template #provider-credentials>
+        <HostedChatCredentialsSettings :on-saved="onHostedChatCredentialsSaved" :focus-on-open="hostedChatSettingsRequested" />
+      </template>
+    </SettingsDialog>
     </ErrorBoundary>
 
     <!-- Status panel overlay (/status) — renders current client state -->
@@ -3557,6 +3695,9 @@ const conversationPaneBindings = computed(() => ({
       :groups="mobileWorkspaceGroups"
       :flat-sessions="flatSessions"
       :pinned-sessions="pinnedSessions"
+      :area="mainView === 'hostedChat' ? 'chat' : 'work'"
+      :hosted-chat-id="client.hostedChatId.value"
+      :hosted-chat-section="hostedChatSection"
       :flat-has-more="flatSessionsHasMore"
       :flat-loading-more="flatSessionsLoadingMore"
       @open-task-center="client.openTaskCenter()"
@@ -3567,6 +3708,9 @@ const conversationPaneBindings = computed(() => ({
       :attention-by-workspace="attentionByWorkspace"
       @select="handleSelectSession($event)"
       @create="runShortcutAction('newSession', 'button')"
+      @open-hosted-chat="client.openHostedChat($event)"
+      @open-hosted-chat-section="client.openHostedChatSection($event)"
+      @switch-area="client.switchSidebarArea($event)"
       @create-in-workspace="handleCreateSessionInWorkspace($event)"
       @add-workspace="requestWorkspaceDialog()"
       @rename="(id, title) => renameSession(id, title)"
@@ -3610,7 +3754,11 @@ const conversationPaneBindings = computed(() => ({
       @set-font-scale="setFontScaleFromSettings($event, 'mobile_settings')"
       @login="() => { showMobileSettings = false; openLogin(); }"
       @logout="confirmLogout"
-    />
+    >
+      <template #provider-credentials>
+        <HostedChatCredentialsSettings :on-saved="onHostedChatCredentialsSaved" />
+      </template>
+    </MobileSettingsSheet>
     </div>
     <UpdateDialog v-if="updateTracker.dialogOpen.value" />
     <PrPreviewModal v-if="prPreview.available.value || prPreview.modalOpen.value" v-model:open="prPreview.modalOpen.value" />
@@ -3735,7 +3883,8 @@ const conversationPaneBindings = computed(() => ({
 .app > .side { grid-column: 1; grid-row: 1 / -1; }
 .side-handle { grid-column: 2; grid-row: 1 / -1; }
 .app:not(.mobile) > .con { grid-column: 3; grid-row: 1; }
-
+.app:not(.mobile) > .hosted-chat { grid-column: 3; grid-row: 1; }
+.app.mobile > .hosted-chat { grid-column: 1; grid-row: 2; }
 .right-panel-live {
   position: absolute;
   top: var(--space-1);
@@ -3920,3 +4069,5 @@ const conversationPaneBindings = computed(() => ({
   -webkit-app-region: no-drag;
 }
 </style>
+
+<style src="./securities/yanxu-theme.css"></style>

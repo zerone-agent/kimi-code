@@ -23,6 +23,7 @@ interface WorkspaceInventory {
 type Route = 'local' | 'session' | 'sessionSync' | 'localSession' | 'workspace' | 'strictWorkspace' | 'file' | 'custom';
 
 const ROUTES = {
+  getDashboardApi: 'local',
   dispose: 'custom',
   getHealth: 'local',
   getMeta: 'local',

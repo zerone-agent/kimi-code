@@ -58,6 +58,31 @@ afterEach(() => {
 });
 
 describe('desktop mobile switcher workspace label', () => {
+  it('opens Chat by default and starts a hosted session from its navigation', async () => {
+    const state = reactive<{ area: 'work' | 'chat' }>({ area: 'work' });
+    const open = vi.fn();
+    const dismiss = vi.fn();
+    app = createApp({ render: () => h(MobileSwitcherSheet, {
+      modelValue: true, groups: [], activeWorkspaceId: null, activeId: '', flatSessions: [], pinnedSessions: [],
+      area: state.area,
+      onSwitchArea: (area: 'work' | 'chat') => { state.area = area; },
+      onOpenHostedChat: open, 'onUpdate:modelValue': dismiss,
+    }) }).use(createKimiI18n({ locale: 'en' }));
+    app.mount(host);
+    const chat = [...host.querySelectorAll('button')].find(item => item.textContent?.trim() === 'Chat');
+    expect(chat).toBeDefined();
+    chat!.click();
+    await nextTick();
+    const navigation = host.querySelector('nav[aria-label="Chat"]');
+    expect(navigation).not.toBeNull();
+    const create = [...navigation!.querySelectorAll('button')].find(item => item.textContent?.trim() === 'New Session');
+    expect(create).toBeDefined();
+    create!.click();
+    expect(open).toHaveBeenCalledOnce();
+    expect(open).toHaveBeenCalledWith(undefined);
+    expect(dismiss).toHaveBeenCalledWith(false);
+  });
+
   it('opens the global task center without a selected project and dismisses the switcher', () => {
     const open = vi.fn();
     const dismiss = vi.fn();

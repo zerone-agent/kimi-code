@@ -1,36 +1,12 @@
 <script setup lang="ts">
-import { onBeforeUnmount, ref } from 'vue';
+import { ref } from 'vue';
+import { useClassAnimation } from '@moonshot-ai/app-ui';
 
 const svgRef = ref<SVGSVGElement | null>(null);
-let blinkTimer: ReturnType<typeof setTimeout> | undefined;
-let enterTimer: ReturnType<typeof setTimeout> | undefined;
-
-function blinkOnce(): void {
-  const el = svgRef.value;
-  if (!el) return;
-  el.classList.remove('blink-now');
-  void el.getBoundingClientRect();
-  el.classList.add('blink-now');
-  clearTimeout(blinkTimer);
-  blinkTimer = setTimeout(() => el.classList.remove('blink-now'), 300);
-}
-
-function playEntrance(): void {
-  const el = svgRef.value;
-  if (!el) return;
-  el.classList.remove('peek-enter');
-  void el.getBoundingClientRect();
-  el.classList.add('peek-enter');
-  clearTimeout(enterTimer);
-  enterTimer = setTimeout(() => el.classList.remove('peek-enter'), 700);
-}
+const blinkOnce = useClassAnimation(svgRef, 'blink-now', 300);
+const playEntrance = useClassAnimation(svgRef, 'peek-enter', 700);
 
 defineExpose({ playEntrance });
-
-onBeforeUnmount(() => {
-  clearTimeout(blinkTimer);
-  clearTimeout(enterTimer);
-});
 </script>
 
 <template>

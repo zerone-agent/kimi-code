@@ -1,0 +1,390 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { createApp, h, ref, type App } from 'vue';
+import { createKimiI18n } from '@moonshot-ai/app-i18n';
+import HostedChatView from '../../src/renderer/hostedChat/HostedChatView.vue';
+import HostedChatPluginsView from '../../src/renderer/hostedChat/HostedChatPluginsView.vue';
+import HostedChatInspirationView from '../../src/renderer/hostedChat/HostedChatInspirationView.vue';
+import HostedChatCredentialsSettings from '../../src/renderer/hostedChat/HostedChatCredentialsSettings.vue';
+import { createHostedChatSetup } from '../../src/renderer/hostedChat/setup';
+import { hostedChatApi, type HostedEvent } from '../../src/renderer/hostedChat/api';
+
+vi.mock('../../src/renderer/hostedChat/api', async (importOriginal) => ({
+  ...await importOriginal<typeof import('../../src/renderer/hostedChat/api')>(),
+  hostedChatApi: {
+    config: vi.fn(), create: vi.fn(), message: vi.fn(), upload: vi.fn(), session: vi.fn(),
+    events: vi.fn(), files: vi.fn(), artifacts: vi.fn(), stream: vi.fn(), agentCapabilities: vi.fn(), saveAgentCapabilities: vi.fn(),
+    credentials: vi.fn(), saveCredentials: vi.fn(),
+  },
+  refreshHostedSessions: vi.fn().mockResolvedValue(undefined),
+}));
+
+let app: App | undefined;
+let host: HTMLElement | undefined;
+
+afterEach(() => {
+  app?.unmount();
+  host?.remove();
+  localStorage.clear();
+  vi.unstubAllGlobals();
+  vi.clearAllMocks();
+});
+
+const session = {
+  id: 'sesn_example', title: 'Summarize this file', status: 'running',
+  agent_id: 'agent_example', environment_id: 'env_ready', updated_at: '2026-01-01T00:00:00Z',
+} as const;
+
+beforeEach(() => {
+  vi.mocked(hostedChatApi.config).mockResolvedValue({
+    configured: true,
+    agents: [
+      { id: 'agent_project', name: 'Default', scope: 'project' },
+      { id: 'agent_research', name: 'Research', scope: 'project' },
+      { id: 'agent_example', name: 'Default', scope: 'official', tools: [{ type: 'agent_toolset', name: 'agent_toolset_20261101' }] },
+      { id: 'agent_finance_research', name: '金融调研', scope: 'official' },
+      { id: 'agent_finance_briefing', name: '金融简报', scope: 'project' },
+    ],
+    environments: [
+      { id: 'env_old', name: '默认执行环境', scope: 'official', config: { type: 'cloud' }, build_status: 'ready' },
+      { id: 'env_building', name: '默认执行环境 (20261101)', scope: 'official', config: { type: 'cloud' }, build_status: 'building' },
+      { id: 'env_ready', name: '默认执行环境 (20261101)', scope: 'official', config: { type: 'cloud' }, build_status: 'ready' },
+    ],
+    skills: [
+      { id: 'skill_example', name: 'summarize-documents', display_name: 'Summarize', description: 'Summarize documents', status: 'active', icon_url: 'https://images.example.test/skill.png' },
+      { id: 'skill_research', name: 'research', display_name: 'Research', description: 'Plan research', status: 'active' },
+    ],
+    plugins: [
+      { id: 'plg_example', display_name: 'Document search', description: 'Search documents', status: 'active', icon_url: 'https://images.example.test/plugin.png' },
+      { id: 'plg_linked', display_name: 'Database', description: 'Query records', status: 'active' },
+    ],
+    capability_error: null,
+  });
+  vi.mocked(hostedChatApi.agentCapabilities).mockImplementation(async (id) => ({
+    id, version: '1', editable: id !== 'agent_example', skill_ids: ['skill_example'], plugin_ids: id === 'agent_example' ? ['plg_linked'] : [],
+  }));
+  vi.mocked(hostedChatApi.saveAgentCapabilities).mockImplementation(async (id, _version, changes) => ({
+    id, version: '2', editable: true, skill_ids: ['skill_example'], plugin_ids: [], ...changes,
+  }));
+  vi.mocked(hostedChatApi.create).mockResolvedValue(session);
+  vi.mocked(hostedChatApi.upload).mockResolvedValue({ id: 'file_example', name: 'notes.txt' });
+  vi.mocked(hostedChatApi.session).mockResolvedValue(session);
+  vi.mocked(hostedChatApi.events).mockResolvedValue({ items: [{ id: 'evt_example', type: 'user.message', data: { content: [{ type: 'text', text: 'Summarize this file' }] } }] });
+  vi.mocked(hostedChatApi.files).mockResolvedValue([]);
+  vi.mocked(hostedChatApi.artifacts).mockResolvedValue({ items: [] });
+  vi.mocked(hostedChatApi.stream).mockImplementation(() => new Promise(() => undefined));
+});
+
+function mountChat(initialId?: string) {
+  const id = ref(initialId);
+  const research = ref(false);
+  const pluginsOpen = ref(false);
+  const inspirationOpen = ref(false);
+  const i18n = createKimiI18n({ locale: 'en' });
+  const setup = createHostedChatSetup(i18n.global.t);
+  const root = document.createElement('div');
+  host = root;
+  document.body.append(root);
+  app = createApp({ render: () => inspirationOpen.value
+    ? h(HostedChatInspirationView, { onChoose: (prompt) => { setup.useInspiration(prompt); id.value = undefined; inspirationOpen.value = false; }, onBack: () => { inspirationOpen.value = false; } })
+    : pluginsOpen.value
+      ? h(HostedChatPluginsView, { setup, onOpenDraft: () => { pluginsOpen.value = false; } })
+      : h(HostedChatView, { setup, id: id.value, research: research.value, onOpen: (value) => { id.value = value; research.value = false; } }),
+  }).use(i18n);
+  app.mount(root);
+  return { root, pluginsOpen, inspirationOpen, setup, id, research };
+}
+
+it('shows the saved key status inside the editable password field', async () => {
+  vi.mocked(hostedChatApi.credentials).mockResolvedValue({ source: 'local' });
+  vi.mocked(hostedChatApi.saveCredentials).mockResolvedValue({ source: 'local' });
+  const onSaved = vi.fn();
+  const root = document.createElement('div');
+  host = root;
+  document.body.append(root);
+  app = createApp({ render: () => h(HostedChatCredentialsSettings, { onSaved }) }).use(createKimiI18n({ locale: 'en' }));
+  app.mount(root);
+  const form = root.querySelector('form')!;
+  const input = form.querySelector<HTMLInputElement>('input[type="password"]')!;
+  const save = form.querySelector<HTMLButtonElement>('button[type="submit"]')!;
+
+  await vi.waitFor(() => expect(input.placeholder).toBe('Saved locally'));
+  expect(input.getAttribute('aria-label')).toBe('KHA API key');
+  expect(input.value).toBe('');
+  expect(save.disabled).toBe(true);
+
+  input.value = 'example-replacement';
+  input.dispatchEvent(new Event('input', { bubbles: true }));
+  await vi.waitFor(() => expect(save.disabled).toBe(false));
+  form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+  await vi.waitFor(() => expect(onSaved).toHaveBeenCalledOnce());
+  expect(hostedChatApi.saveCredentials).toHaveBeenCalledExactlyOnceWith('example-replacement');
+  expect(input.value).toBe('');
+  expect(input.placeholder).toBe('Saved locally');
+});
+
+it('fills a new Chat with a securities work template before sending', async () => {
+  const { root } = mountChat();
+  const templates = [...root.querySelectorAll<HTMLButtonElement>('[aria-label="Securities Q&A templates"] button')];
+  expect(root.querySelector('h1')?.textContent).toBe('华泰证券 · 研序');
+  expect(templates.map((button) => button.querySelector('strong')?.textContent)).toEqual([
+    'Read the market', 'Compare companies', 'Track an industry', 'Prepare a morning briefing',
+  ]);
+  templates[0]?.click();
+  await vi.waitFor(() => expect(root.querySelector('textarea')?.value).toContain('Chinese A-share market'));
+  expect(hostedChatApi.create).not.toHaveBeenCalled();
+});
+
+it('starts a research template with the official research agent and keeps the regular Chat draft', async () => {
+  const name = '金融深度研究助手';
+  vi.mocked(hostedChatApi.config).mockResolvedValueOnce({
+    configured: true,
+    agents: [
+      { id: 'agent_example', name: 'Default', scope: 'official', tools: [{ type: 'agent_toolset', name: 'agent_toolset_20261101' }] },
+      { id: 'agent_research_copy', name, scope: 'project' },
+      { id: 'agent_deep_research', name, scope: 'official', tools: [{ type: 'agent_toolset', name: 'agent_toolset_20260901' }] },
+    ],
+    environments: [
+      { id: 'env_ready', name: 'Default execution environment (20261101)', scope: 'official', config: { type: 'cloud' } },
+      { id: 'env_research', name: 'Default execution environment (20260901)', scope: 'official', config: { type: 'cloud' } },
+    ],
+    skills: [],
+    plugins: [],
+    capability_error: null,
+  });
+  const researchSession = { ...session, agent_id: 'agent_deep_research', environment_id: 'env_research' };
+  vi.mocked(hostedChatApi.create).mockResolvedValueOnce(researchSession);
+  vi.mocked(hostedChatApi.session).mockResolvedValueOnce(researchSession);
+  const { root, id, research } = mountChat();
+  const field = () => root.querySelector<HTMLTextAreaElement>('textarea')!;
+  const attach = (file: File) => {
+    const picker = root.querySelector('input[type="file"]')!;
+    Object.defineProperty(picker, 'files', { value: [file], configurable: true });
+    picker.dispatchEvent(new Event('change', { bubbles: true }));
+  };
+  field().value = 'Regular Chat draft';
+  field().dispatchEvent(new Event('input', { bubbles: true }));
+  attach(new File(['Regular notes'], 'chat.txt'));
+  research.value = true;
+  await vi.waitFor(() => expect(root.textContent).toContain('Securities deep research · From questions to evidence and findings'));
+  expect(root.querySelector('h1')?.textContent).toBe('华泰证券 · 研序');
+  expect(field().value).toBe('');
+  expect(root.textContent).not.toContain('chat.txt');
+  expect(root.querySelector('button[aria-label="Switch agent"]')).toBeNull();
+  const templates = [...root.querySelectorAll<HTMLButtonElement>('[aria-label="Research templates"] button')];
+  expect(templates.map((button) => button.querySelector('strong')?.textContent)).toEqual([
+    'Industry research', 'Company comparison', 'Financial quality', 'Policy impact',
+  ]);
+  const companyComparison = templates.find((button) => button.textContent?.includes('Company comparison'))!;
+  companyComparison.click();
+  const researchAttachment = new File(['Research notes'], 'research.txt');
+  attach(researchAttachment);
+  const send = root.querySelector<HTMLButtonElement>('button[aria-label="Start research"]')!;
+  await vi.waitFor(() => expect(send.disabled).toBe(false));
+  const question = field().value.replace('[companies or tickers]', 'Company A and Company B');
+  field().value = question;
+  field().dispatchEvent(new Event('input', { bubbles: true }));
+  expect(question).toContain('Compare Company A and Company B');
+  expect(hostedChatApi.create).not.toHaveBeenCalled();
+  send.click();
+
+  await vi.waitFor(() => expect(root.querySelector('article.user')).not.toBeNull());
+  expect(hostedChatApi.create).toHaveBeenCalledExactlyOnceWith('agent_deep_research', 'env_research', question.slice(0, 80));
+  expect(hostedChatApi.upload).toHaveBeenCalledExactlyOnceWith(session.id, researchAttachment);
+  expect(hostedChatApi.upload).toHaveBeenCalledBefore(vi.mocked(hostedChatApi.message));
+  expect(hostedChatApi.message).toHaveBeenCalledExactlyOnceWith(session.id, question, expect.any(String));
+  id.value = undefined;
+  await vi.waitFor(() => expect(field().value).toBe('Regular Chat draft'));
+  expect(root.textContent).toContain('chat.txt');
+});
+
+it('keeps research as a draft when the official research agent is unavailable', async () => {
+  const { root, research } = mountChat();
+  research.value = true;
+  await vi.waitFor(() => expect(root.textContent).toContain('The Financial Deep Research Agent is unavailable in this catalog.'));
+  const input = root.querySelector('textarea')!;
+  input.value = 'Compare two companies';
+  input.dispatchEvent(new Event('input', { bubbles: true }));
+  await vi.waitFor(() => expect(root.querySelector<HTMLButtonElement>('button[aria-label="Start research"]')?.disabled).toBe(true));
+  expect(hostedChatApi.create).not.toHaveBeenCalled();
+});
+
+it('brings an inspiration prompt into a new chat with the Default agent', async () => {
+  const { root, inspirationOpen, setup } = mountChat();
+  await vi.waitFor(() => expect(root.querySelector('[aria-label="Switch agent"]')?.textContent).toContain('Default'));
+  setup.agentId.value = 'agent_research';
+  inspirationOpen.value = true;
+  await vi.waitFor(() => expect(root.textContent).toContain('Morning briefing'));
+  const card = Array.from(root.querySelectorAll<HTMLButtonElement>('.hosted-inspiration-card'))
+    .find((button) => button.textContent?.includes('Morning briefing'))!;
+  card.click();
+
+  await vi.waitFor(() => expect(root.querySelector('textarea')?.value).toContain('investment research morning briefing'));
+  expect(root.querySelector('[aria-label="Switch agent"]')?.textContent).toContain('Default');
+  expect(hostedChatApi.create).not.toHaveBeenCalled();
+  root.querySelector<HTMLButtonElement>('button[aria-label="Send"]')?.click();
+  await vi.waitFor(() => expect(hostedChatApi.create).toHaveBeenCalled());
+  expect(hostedChatApi.create).toHaveBeenCalledWith('agent_example', 'env_ready', expect.stringContaining('investment research morning briefing'));
+});
+
+it('shows and copies Chat messages with timestamps and folds the recorded thinking when the reply completes', async () => {
+  const receivedClipboardText = vi.fn().mockResolvedValue(true);
+  vi.stubGlobal('kimiDesktop', { writeClipboardText: receivedClipboardText });
+  vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
+  vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} unobserve() {} });
+  const started = '2026-01-01T00:00:01Z';
+  const ended = '2026-01-01T00:00:04Z';
+  vi.mocked(hostedChatApi.events).mockResolvedValueOnce({ items: [{
+    id: 'user_message', type: 'user.message', processed_at: started,
+    data: { content: [{ type: 'text', text: 'Summarize this file' }] },
+  }] });
+  let controller: ReadableStreamDefaultController<Uint8Array> | undefined;
+  vi.mocked(hostedChatApi.stream).mockImplementation(async (_id, _cursor, signal) => new Response(new ReadableStream<Uint8Array>({
+    start(streamController) {
+      controller = streamController;
+      signal.addEventListener('abort', () => streamController.close(), { once: true });
+    },
+  })));
+  const push = (event: HostedEvent) => controller?.enqueue(new TextEncoder().encode(`event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`));
+  const { root } = mountChat(session.id);
+  await vi.waitFor(() => expect(controller).toBeDefined());
+  expect(root.querySelector('article.user .msg-time')?.textContent).toBeTruthy();
+  expect(root.querySelector('.working-indicator:not(.idle)')).not.toBeNull();
+  root.querySelector<HTMLButtonElement>('article.user button[aria-label="Copy"]')?.click();
+  await vi.waitFor(() => expect(receivedClipboardText).toHaveBeenCalledExactlyOnceWith('Summarize this file'));
+
+  push({ id: 'start', type: 'agent.thinking_started', processed_at: started });
+  push({ id: 'thought_delta', type: 'agent.delta', data: { kind: 'thinking', delta: 'Checking the document' } });
+  await vi.waitFor(() => expect(root.querySelector('.think.streaming .think-text')?.textContent).toBe('Checking the document'));
+  push({ id: 'thought', type: 'agent.thinking', processed_at: ended, data: { content: [{ type: 'thinking', thinking: 'Checked the document' }] } });
+  push({ id: 'reply', type: 'agent.message', processed_at: ended, data: { content: [{ type: 'text', text: 'Here is the summary.' }] } });
+  push({ id: 'idle', type: 'session.status', data: { status: 'idle' } });
+
+  await vi.waitFor(() => expect(root.querySelector('.working-indicator.idle')).not.toBeNull());
+  expect(root.querySelectorAll('.think')).toHaveLength(1);
+  const disclosure = root.querySelector<HTMLButtonElement>('.think-head');
+  expect(disclosure?.getAttribute('aria-expanded')).toBe('false');
+  expect(disclosure?.textContent).toContain('3s');
+  disclosure?.click();
+  await vi.waitFor(() => expect(disclosure?.getAttribute('aria-expanded')).toBe('true'));
+  expect(root.querySelector('.think.open .think-text')?.textContent).toBe('Checked the document');
+  expect(root.querySelector('article.assistant .msg-time')?.textContent).toBeTruthy();
+  root.querySelector<HTMLButtonElement>('article.assistant button[aria-label="Copy"]')?.click();
+  await vi.waitFor(() => expect(receivedClipboardText).toHaveBeenLastCalledWith('Here is the summary.'));
+});
+
+it('starts a Chat from the first message and includes the staged attachment', async () => {
+  const { root: host } = mountChat();
+  const input = host.querySelector('textarea')!;
+  input.value = 'Summarize this file';
+  input.dispatchEvent(new Event('input', { bubbles: true }));
+  const attachment = new File(['Example notes'], 'notes.txt', { type: 'text/plain' });
+  const picker = host.querySelector('input[type="file"]')!;
+  Object.defineProperty(picker, 'files', { value: [attachment] });
+  picker.dispatchEvent(new Event('change', { bubbles: true }));
+  const button = host.querySelector<HTMLButtonElement>('button[aria-label="Send"]')!;
+  await vi.waitFor(() => expect(button.disabled).toBe(false));
+  expect(document.querySelector('[role="dialog"]')).toBeNull();
+  expect(hostedChatApi.create).not.toHaveBeenCalled();
+  button.click();
+
+  await vi.waitFor(() => expect(host?.querySelector('article.user')?.textContent).toContain('Summarize this file'));
+  expect(hostedChatApi.create).toHaveBeenCalledExactlyOnceWith('agent_example', 'env_ready', 'Summarize this file');
+  expect(hostedChatApi.upload).toHaveBeenCalledExactlyOnceWith(session.id, attachment);
+  expect(hostedChatApi.upload).toHaveBeenCalledBefore(vi.mocked(hostedChatApi.message));
+  expect(hostedChatApi.message).toHaveBeenCalledExactlyOnceWith(session.id, 'Summarize this file', expect.any(String));
+  expect(host.querySelector('textarea')?.value).toBe('');
+});
+
+it.each([
+  { preferredScope: 'project', scopes: ['official', 'project'] },
+  { preferredScope: 'official', scopes: ['official'] },
+])('defaults to the $preferredScope financial modeling agent when available', async ({ preferredScope, scopes }) => {
+  const name = '金融投研建模助手';
+  vi.mocked(hostedChatApi.config).mockResolvedValueOnce({
+    configured: true,
+    agents: [{ id: 'agent_example', name: 'Default', scope: 'official' }, ...scopes.map((scope) => ({ id: `agent_modeling_${scope}`, name, scope }))],
+    environments: [{ id: 'env_ready', name: 'Cloud' }],
+    skills: [],
+    plugins: [],
+    capability_error: null,
+  });
+  const { root, pluginsOpen } = mountChat();
+  await vi.waitFor(() => expect(root.querySelector('[aria-label="Switch agent"]')?.textContent).toContain(name));
+  pluginsOpen.value = true;
+  await vi.waitFor(() => expect(hostedChatApi.agentCapabilities).toHaveBeenCalledExactlyOnceWith(`agent_modeling_${preferredScope}`));
+});
+
+it('shows the full skill and plugin catalog for a read-only agent and checks its linked items', async () => {
+  const { root, pluginsOpen } = mountChat();
+  pluginsOpen.value = true;
+
+  await vi.waitFor(() => expect(root.querySelector('input[aria-label="Summarize"]:checked:disabled')).not.toBeNull());
+  expect(root.querySelector('input[aria-label="Research"]:not(:checked):disabled')).not.toBeNull();
+
+  const pluginTab = [...root.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find((tab) => tab.textContent?.includes('Linked plugins'));
+  pluginTab?.click();
+  await vi.waitFor(() => expect(root.querySelector('input[aria-label="Database"]:checked:disabled')).not.toBeNull());
+  expect(root.querySelector('input[aria-label="Document search"]:not(:checked):disabled')).not.toBeNull();
+});
+
+it('loads, saves and switches agent configurations while preserving the chat draft', async () => {
+  const { root: host, pluginsOpen } = mountChat();
+  const composerAgent = () => host.querySelector<HTMLButtonElement>('button[aria-label="Switch agent"]');
+  await vi.waitFor(() => expect(composerAgent()?.textContent).toContain('Default'));
+
+  const draft = host.querySelector('textarea')!;
+  draft.value = 'Summarize this file';
+  draft.dispatchEvent(new Event('input', { bubbles: true }));
+  const attachment = new File(['Example notes'], 'notes.txt', { type: 'text/plain' });
+  const picker = host.querySelector('input[type="file"]')!;
+  Object.defineProperty(picker, 'files', { value: [attachment] });
+  picker.dispatchEvent(new Event('change', { bubbles: true }));
+  pluginsOpen.value = true;
+
+  const agent = () => host.querySelector<HTMLButtonElement>('[role="combobox"][aria-label="Agent"]');
+  const skill = () => host.querySelector<HTMLInputElement>('input[aria-label="Summarize"]');
+  await vi.waitFor(() => expect(skill()?.checked).toBe(true));
+  expect(skill()?.disabled).toBe(true);
+  agent()?.click();
+  await vi.waitFor(() => expect(document.querySelector('[role="listbox"]')).not.toBeNull());
+  const options = Array.from(document.querySelectorAll<HTMLButtonElement>('[role="option"]'));
+  expect(options.slice(0, 2).map((option) => option.textContent)).toEqual(['金融简报', '金融调研']);
+  expect(options[0]?.classList.contains('is-active')).toBe(true);
+  const research = options.find((option) => option.textContent === 'Research');
+  research?.click();
+  await vi.waitFor(() => expect(agent()?.textContent).toContain('Research'));
+
+  await vi.waitFor(() => expect(skill()?.checked).toBe(true));
+  expect(skill()?.closest('label')?.querySelector('img')?.getAttribute('src')).toBe('https://images.example.test/skill.png');
+  skill()?.click();
+  const pluginTab = Array.from(host.querySelectorAll<HTMLButtonElement>('[role="tab"]')).find((tab) => tab.textContent?.trim() === 'Linked plugins');
+  pluginTab?.click();
+  const plugin = () => host.querySelector<HTMLInputElement>('input[aria-label="Document search"]');
+  await vi.waitFor(() => expect(plugin()).not.toBeNull());
+  expect(plugin()?.closest('label')?.querySelector('img')?.getAttribute('src')).toBe('https://images.example.test/plugin.png');
+  plugin()?.click();
+  expect(hostedChatApi.saveAgentCapabilities).not.toHaveBeenCalled();
+  const save = Array.from(host.querySelectorAll<HTMLButtonElement>('button')).find((button) => button.textContent?.trim() === 'Save configuration');
+  await vi.waitFor(() => expect(save?.disabled).toBe(false));
+  save?.click();
+  await vi.waitFor(() => expect(host.textContent).toContain('Configuration saved'));
+  expect(hostedChatApi.saveAgentCapabilities).toHaveBeenCalledExactlyOnceWith('agent_research', '1', { skill_ids: [], plugin_ids: ['plg_example'] });
+  const back = Array.from(host.querySelectorAll<HTMLButtonElement>('header button')).find((button) => button.textContent?.trim() === 'Back to new session');
+  back?.click();
+
+  await vi.waitFor(() => expect(host.querySelector('textarea')?.value).toBe('Summarize this file'));
+  expect(composerAgent()?.textContent).toContain('Default');
+  composerAgent()?.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+  await vi.waitFor(() => expect(document.querySelector('[role="listbox"]')).not.toBeNull());
+  expect(document.querySelector('[role="option"].is-active')?.textContent).toBe('金融简报');
+  Array.from(document.querySelectorAll<HTMLButtonElement>('[role="option"]')).find((option) => option.textContent === 'Research')?.click();
+  await vi.waitFor(() => expect(composerAgent()?.textContent).toContain('Research'));
+  expect(host.textContent).toContain('notes.txt');
+  expect(hostedChatApi.create).not.toHaveBeenCalled();
+  host.querySelector<HTMLButtonElement>('button[aria-label="Send"]')?.click();
+
+  await vi.waitFor(() => expect(host?.querySelector('article.user')?.textContent).toContain('Summarize this file'));
+  expect(hostedChatApi.create).toHaveBeenCalledExactlyOnceWith('agent_research', 'env_ready', 'Summarize this file');
+  expect(hostedChatApi.upload).toHaveBeenCalledExactlyOnceWith(session.id, attachment);
+});

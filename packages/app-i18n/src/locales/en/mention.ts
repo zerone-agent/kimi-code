@@ -3,6 +3,7 @@ export default {
   searchingFor: 'Searching for “{query}”…',
   noMatch: 'No matches',
   skills: 'Skills',
+  knowledge: 'Library & meetings',
   sessions: 'Sessions',
   backToMentions: 'Back',
   project: 'Project',

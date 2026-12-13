@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed } from 'vue';
-import { Icon } from '@moonshot-ai/app-ui';
+import { computed, ref } from 'vue';
+import SecuritiesIcon from './SecuritiesIcon.vue';
 import { useKimiWebClient } from '@moonshot-ai/app-client/client';
 import {
   securitiesRoles,
@@ -16,12 +16,17 @@ const emit = defineEmits<{
 const client = useKimiWebClient();
 const { role, skills, error, selectRole, bindWorkspace, workspaceByRole } =
   useSecurities();
-const taskIcons: Record<string, string> = {
-  morning: 'file-text',
+const taskIcons: Partial<Record<string, InstanceType<typeof SecuritiesIcon>['$props']['name']>> = {
+  morning: 'announcements',
   industry: 'search',
-  review: 'check',
+  review: 'checklist',
   followup: 'clock',
-  account: 'histogram',
+  account: 'accounts',
+};
+const taskDescriptions: Record<string, string> = {
+  morning: '根据已选行情准备一份晨会简报',
+  industry: '帮我阅读今天关注的 10 家公司的公告，只告诉我发生了哪些重要变化，并附上原文出处。',
+  review: '帮我检查研究报告里的数字、时间和引用来源。',
 };
 const tasks = computed(() =>
   skills.value.filter(
@@ -32,7 +37,10 @@ const activeRole = computed(
   () => securitiesRoles.find((item) => item.id === role.value)!,
 );
 
+const roleSwitch = ref<HTMLDetailsElement>();
+
 function changeRole(next: SecuritiesRole): void {
+  if (roleSwitch.value) roleSwitch.value.open = false;
   if (!selectRole(next)) return;
   const workspaceId = workspaceByRole.value[next];
   if (
@@ -63,7 +71,9 @@ function chooseTask(skill: SecuritiesSkill): void {
   <section class="securities-home">
     <div class="home-rec-heading">
       <span>证券工作推荐</span>
-      <div class="role-picker" role="group" aria-label="当前岗位">
+      <details ref="roleSwitch" class="role-switch">
+        <summary>{{ activeRole.topics }}</summary>
+        <div class="role-picker" role="group" aria-label="当前岗位">
         <button
           v-for="item in securitiesRoles"
           :key="item.id"
@@ -74,164 +84,53 @@ function chooseTask(skill: SecuritiesSkill): void {
           {{ item.title }}
         </button>
       </div>
+      </details>
     </div>
-    <p class="home-topics">{{ activeRole.topics }}</p>
     <div class="home-rec-grid">
       <button
-        v-for="(skill, index) in tasks"
+        v-for="skill in tasks"
         :key="skill.id"
         type="button"
         class="home-recommendation"
-        :class="{ primary: index === 0 }"
         @click="chooseTask(skill)"
       >
         <span class="home-rec-icon" aria-hidden="true"
-          ><Icon :name="taskIcons[skill.id] ?? 'skill'"
+          ><SecuritiesIcon :name="taskIcons[skill.id] ?? 'announcements'"
         /></span>
         <span
           ><b>{{ skill.id === 'morning' ? '准备晨会简报' : skill.title }}</b
-          ><small :title="skill.description"
-            >{{ skill.prompt.split('。')[0] }}。</small
-          ><small class="task-output">产物 · {{ skill.output }}</small></span
+          ><small :title="`${skill.description} · 产物 · ${skill.output}`"
+            >{{ taskDescriptions[skill.id] ?? skill.prompt.split('。')[0] }}</small></span
         >
-        <Icon
-          class="arrow"
-          name="arrow-up-right"
-          size="sm"
-          aria-hidden="true"
-        />
+        <SecuritiesIcon class="arrow" name="arrow-right" />
       </button>
     </div>
     <p v-if="error" class="error" role="alert">{{ error }}</p>
-    <p class="conversation-note">
-      点击推荐即可开始对话，按需补充公司、时间与资料。
-    </p>
+
   </section>
 </template>
 
 <style scoped>
-.securities-home {
-  width: min(760px, 100%);
-  margin: 54px auto 36px;
-  color: #3d4d40;
-  text-align: left;
-}
-.home-rec-heading {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  font-size: 12px;
-}
-.role-picker {
-  display: flex;
-  gap: 4px;
-  padding: 3px;
-  background: #f5f6f2;
-  border-radius: 7px;
-}
-.role-picker button {
-  padding: 6px 12px;
-  font-size: 11px;
-  border: 0;
-  border-radius: 5px;
-  background: transparent;
-  color: #8b958b;
-  cursor: pointer;
-}
-.role-picker button[aria-pressed='true'] {
-  background: #fff;
-  color: #31543c;
-  box-shadow: 0 1px 4px #2030200d;
-}
-.home-topics {
-  color: #9aa199;
-  font-size: 10px;
-  margin: 7px 0 12px;
-}
-.home-rec-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 9px;
-}
-.home-recommendation {
-  display: flex;
-  align-items: center;
-  gap: 11px;
-  min-width: 0;
-  min-height: 72px;
-  padding: 12px;
-  border: 1px solid #e6e9e5;
-  border-radius: 9px;
-  text-align: left;
-  background: #fff;
-  cursor: pointer;
-}
-.home-recommendation:hover {
-  background: #f8faf7;
-  border-color: #b1c1a6;
-}
-.home-recommendation.primary {
-  background: #fbfcfa;
-  border-color: #e7ece5;
-}
-.home-rec-icon {
-  display: grid;
-  place-items: center;
-  flex: none;
-  width: 31px;
-  height: 31px;
-  border-radius: 8px;
-  background: #edf3ec;
-  color: #42654c;
-  font-size: 16px;
-}
-.home-recommendation > span:nth-child(2) {
-  display: grid;
-  gap: 4px;
-  min-width: 0;
-}
-.home-recommendation b {
-  color: #3d4d40;
-  font-size: 12px;
-  font-weight: 550;
-}
-.home-recommendation small {
-  color: #8b958b;
-  font-size: 10px;
-  line-height: 1.7;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.home-recommendation .task-output {
-  color: #6d856d;
-}
-.arrow {
-  margin-left: auto;
-  color: #a1aaa1;
-}
-.conversation-note {
-  margin: 12px 0;
-  color: #9aa199;
-  font-size: 10px;
-  line-height: 1.8;
-}
-.error {
-  color: #a85d48;
-  font-size: 12px;
-}
-button:focus-visible,
-select:focus-visible {
-  outline: 2px solid #648369;
-  outline-offset: 3px;
-}
-@media (max-width: 650px) {
-  .home-rec-grid {
-    grid-template-columns: 1fr;
-  }
-  .role-picker button {
-    padding: 5px 8px;
-  }
+.securities-home { width: 100%; margin: 36px auto 0; color: #202938; text-align: left; }
+.home-rec-heading { display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px; font-size: 14px; font-weight: 500; }
+.role-switch { position: relative; font-size: 12px; color: #657287; }
+summary { list-style: none; cursor: pointer; }
+summary:hover { color: #2b3f94; }
+.role-picker { position: absolute; right: 0; top: 100%; z-index: 1; display: grid; background: white; border: 1px solid #e0e5ee; border-radius: 8px; padding: 4px; }
+.role-picker button { padding: 8px 14px; border-radius: 6px; white-space: nowrap; }
+.role-picker button:hover, .role-picker button[aria-pressed='true'] { background: #eef1fb; color: #2b3f94; }
+button { cursor: pointer; font: inherit; color: inherit; border: 0; background: white; }
+.home-rec-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.home-recommendation { display: flex; align-items: center; gap: 12px; min-width: 0; min-height: 78px; padding: 14px; border: 1px solid #e0e5ee; border-radius: 10px; text-align: left; }
+.home-recommendation:hover { background: #f5f7fa; border-color: #cad3f0; }
+.home-rec-icon { display: grid; place-items: center; flex: none; width: 36px; height: 36px; border-radius: 8px; background: #eef1fb; color: #2b3f94; }
+.home-recommendation > span:nth-child(2) { display: grid; gap: 4px; min-width: 0; }
+.home-recommendation b { font-size: 14px; font-weight: 500; }
+.home-recommendation small { color: #5f6b7c; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.arrow { width: 16px; height: 16px; flex: none; margin-left: auto; color: #657287; }
+.error { color: #b53242; font-size: 12px; }
+button:focus-visible, summary:focus-visible { outline: 2px solid #2b3f94; outline-offset: 2px; }
+@container (max-width: 640px) {
+  .home-rec-grid { grid-template-columns: 1fr; }
 }
 </style>

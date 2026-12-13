@@ -331,6 +331,7 @@ export const VERBS = {
   expectGoal: { on: ['tui', 'desktop', 'web'], absentBecause: NO_GOAL_OVER_ACP, checksInterface: true },
   expectTodos: { on: SURFACES, checksInterface: true },
   addProvider: { on: ['desktop', 'web'], absentBecause: PROVIDERS_IN_SETTINGS, checksInterface: false },
+  openHostedChatCredentials: { on: ['desktop', 'web'], absentBecause: 'Only Desktop and Web have Work and Chat sidebar areas and a Hosted Chat credentials form.', checksInterface: true },
   deleteProvider: { on: ['desktop', 'web'], absentBecause: PROVIDERS_IN_SETTINGS, checksInterface: false },
   sendWithoutModel: { on: ['desktop', 'web'], absentBecause: PROVIDERS_IN_SETTINGS, checksInterface: true },
   sendWithoutSignIn: { on: ['desktop', 'web'], absentBecause: SIGN_IN_BEFORE_THE_FIRST_MESSAGE, checksInterface: true },
@@ -731,6 +732,7 @@ interface VerbSignatures {
   expectGoal(state: GoalState): Promise<void>;
   expectTodos(todos: readonly TodoItem[]): Promise<void>;
   addProvider(provider: CustomProvider): Promise<void>;
+  openHostedChatCredentials(): Promise<void>;
   deleteProvider(name: string): Promise<void>;
   sendWithoutModel(text: string): Promise<void>;
   sendWithoutSignIn(text: string): Promise<void>;

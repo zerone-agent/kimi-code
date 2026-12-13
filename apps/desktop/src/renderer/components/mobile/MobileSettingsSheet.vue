@@ -335,7 +335,9 @@ function toggleAutoSessionTitle(): void {
         </span>
       </button>
       <div class="providers-page">
-        <ProvidersPanel @login="emit('login')" />
+        <ProvidersPanel @login="emit('login')">
+          <template #credentials><slot name="provider-credentials" /></template>
+        </ProvidersPanel>
       </div>
     </template>
     <div v-else-if="fontPageTarget" class="font-page">

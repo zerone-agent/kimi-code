@@ -167,13 +167,16 @@ interface EmptyConversationSeen {
   openIn: string | null | undefined;
 }
 
-function emptyConversationSeen(): EmptyConversationSeen {
+async function emptyConversationSeen(): Promise<EmptyConversationSeen> {
+  host.querySelector<HTMLButtonElement>('[aria-label="查看工作上下文"]')!.click();
+  await nextTick();
+  const context = document.querySelector('[role="dialog"]')!;
   mocks.terminalToggle.mockClear();
-  host.querySelector<HTMLButtonElement>('.ws-home-action')!.click();
+  context.querySelector<HTMLButtonElement>('.ws-home-action')!.click();
   return {
-    paths: [...host.querySelectorAll('.ws-home-path')].map((path) => path.textContent),
+    paths: [...context.querySelectorAll('.ws-home-path')].map((path) => path.textContent),
     terminal: mocks.terminalToggle.mock.lastCall?.[0],
-    openIn: host.querySelector('.ws-home .open-in')?.getAttribute('data-work-dir'),
+    openIn: context.querySelector('.ws-home .open-in')?.getAttribute('data-work-dir'),
   };
 }
 
@@ -290,19 +293,19 @@ describe('session panel roots', () => {
     expect(rootsSeen()).toEqual(sameRootEverywhere('/repo', ['/repo', '/shared']));
   });
 
-  it('shows the same root on the page of a session without turns', async () => {
+  it('shows the same root in the work context of a session without turns', async () => {
     sessionsStore().setActiveSessionId('wt');
     mountEmptyConversation();
     await nextTick();
-    expect(emptyConversationSeen()).toEqual({ paths: ['/repo-wt', '/shared'], terminal: '/repo-wt', openIn: '/repo-wt' });
+    expect(await emptyConversationSeen()).toEqual({ paths: ['/repo-wt', '/shared'], terminal: '/repo-wt', openIn: '/repo-wt' });
 
     sessionsStore().setActiveSessionId('main');
     await nextTick();
-    expect(emptyConversationSeen()).toEqual({ paths: ['/repo', '/shared'], terminal: '/repo', openIn: '/repo' });
+    expect(await emptyConversationSeen()).toEqual({ paths: ['/repo', '/shared'], terminal: '/repo', openIn: '/repo' });
 
     sessionsStore().setActiveSessionId(undefined);
     await nextTick();
-    expect(emptyConversationSeen()).toEqual({ paths: ['/repo', '/shared'], terminal: '/repo', openIn: '/repo' });
+    expect(await emptyConversationSeen()).toEqual({ paths: ['/repo', '/shared'], terminal: '/repo', openIn: '/repo' });
   });
 
   it('gives every panel the project primary directory on the draft page', async () => {

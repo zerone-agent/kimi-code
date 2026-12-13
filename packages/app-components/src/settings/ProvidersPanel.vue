@@ -150,6 +150,8 @@ function onManagedRow(): void {
           </button>
         </div>
 
+        <slot name="credentials" />
+
         <h4 class="pp-group-title">{{ t('providers.groupCustom') }}</h4>
         <div class="settings-group settings-group-divided">
           <div v-if="customProviders.length === 0" class="pp-empty">

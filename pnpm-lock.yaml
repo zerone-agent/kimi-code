@@ -810,6 +810,9 @@ importers:
       undici:
         specifier: ^7.27.1
         version: 7.27.1
+      uuid:
+        specifier: 14.0.1
+        version: 14.0.1
       xstate:
         specifier: ^5.32.5
         version: 5.32.5
@@ -1072,6 +1075,9 @@ importers:
       fuse.js:
         specifier: ^7.5.0
         version: 7.5.0
+      linkedom:
+        specifier: 0.18.12
+        version: 0.18.12
       partial-json:
         specifier: 0.1.7
         version: 0.1.7

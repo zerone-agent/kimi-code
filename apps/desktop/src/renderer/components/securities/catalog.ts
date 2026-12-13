@@ -313,7 +313,7 @@ export const kimiFinanceSkills: readonly SecuritiesSkill[] = ([
   source: 'public',
   publisher: 'Kimi 目录 · 工作台版',
   kimiOfficial: true,
-  date: '',
+  date: '12-12',
   ...kimiFinanceWorkflows[id],
 }) satisfies SecuritiesSkill);
 

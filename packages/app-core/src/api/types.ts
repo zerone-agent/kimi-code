@@ -1649,6 +1649,7 @@ export type PromptPredictionCancelReason =
   | 'shutdown';
 
 export interface KimiWebApi {
+  getDashboardApi?(): import('./dashboard').DashboardApi;
   dispose(): void;
   getHealth(): Promise<{ status: 'ok'; uptimeSec: number }>;
   getMeta(options?: ReadRequestOptions): Promise<ServerMeta>;

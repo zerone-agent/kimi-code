@@ -350,23 +350,6 @@ function genBrandLogo(kit) {
   ].join('\n');
 }
 
-function genSidebarLogo(kit) {
-  const W = 32;
-  const s = W / kit.vbW;
-  const H = fmt(kit.vbH * s);
-  const inner = markInner(kit, s, {
-    gradIdAttr: 'id="chLogoFace"',
-    gradFillAttr: 'fill="url(#chLogoFace)"',
-    chevronStroke: '#fff',
-    indent: '              ',
-  });
-  return [
-    `            <svg ref="logoRef" class="ch-logo" viewBox="0 0 ${W} ${H}" fill="none" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Kimi Code" @click="onLogoClick">`,
-    ...inner,
-    '            </svg>',
-  ].join('\n');
-}
-
 function spliceBrandMark(file, block, srcName) {
   const src = fs.readFileSync(file, 'utf8');
   const m = src.match(/^([ \t]*)<!-- brand-mark:start/m);
@@ -382,12 +365,9 @@ function spliceBrandMark(file, block, srcName) {
 
 function buildComponentMarks() {
   const whiteKit = parseKitSvg(path.join(KIT, 'White Background.svg'));
-  const originalKit = parseKitSvg(path.join(KIT, 'Original Logo.svg'));
   const brandLogo = genBrandLogo(whiteKit);
-  const sidebarLogo = genSidebarLogo(originalKit);
   const app = path.join(ROOT, 'apps', 'desktop', 'src', 'renderer');
   spliceBrandMark(path.join(app, 'components/onboarding/BrandLogo.vue'), brandLogo, 'White Background.svg');
-  spliceBrandMark(path.join(app, 'components/Sidebar.vue'), sidebarLogo, 'Original Logo.svg');
 }
 
 const channelsOnly = process.argv.includes('--channels-only');

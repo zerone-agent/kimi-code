@@ -3,6 +3,7 @@ import { hasDesktopBridge, isDesktop } from '@moonshot-ai/app-core/lib';
 
 export interface UsePageTitleOptions {
   title?: MaybeRefOrGetter<string>;
+  animateFavicon?: boolean;
 }
 
 export interface FaviconKeyframe {
@@ -94,12 +95,12 @@ function prerenderFaviconFrames(): ReadonlyMap<FaviconKeyframe['id'], string> | 
   }
 }
 
-export function usePageTitle({ title = 'Kimi Code' }: UsePageTitleOptions = {}): void {
+export function usePageTitle({ title = 'Kimi Code', animateFavicon = true }: UsePageTitleOptions = {}): void {
   watchEffect(() => {
     if (typeof document !== 'undefined') document.title = toValue(title);
   });
 
-  if (inDesktopShell() || typeof document === 'undefined' || !document.head) {
+  if (!animateFavicon || inDesktopShell() || typeof document === 'undefined' || !document.head) {
     return;
   }
 

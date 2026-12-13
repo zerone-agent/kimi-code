@@ -35,6 +35,12 @@ describe('ICONS registry', () => {
       expect(ICONS[name].svg).toContain('currentColor');
     }
   });
+
+  it('registers the apps-add icon with three tiles and a plus sign', () => {
+    expect(ICONS['apps-add'].svg).toContain('M4 5a1 1 0 0 1 1-1h4');
+    expect(ICONS['apps-add'].svg).toContain('M14 7h6M17 4v6');
+    expect(ICONS['apps-add'].svg).toContain('stroke="currentColor"');
+  });
 });
 
 describe('getIcon', () => {

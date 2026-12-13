@@ -1,10 +1,12 @@
 
 export { default as ErrorBoundary } from './ErrorBoundary.vue';
+export { default as CustomDashboard } from './dashboard/CustomDashboard.vue';
 export { default as AppToasts } from './AppToasts.vue';
 export * from './composer/browserReferences';
 export * from './chat/tool-calls/browserReceipts';
 export * from './chat/tool-calls/browserLive';
 export { default as FilePreview } from './FilePreview.vue';
+export { default as DashboardHtmlWidget } from './dashboard/DashboardHtmlWidget.vue';
 export {
   default as FilePreviewPanel,
   type FilePreviewPanelPreview,
@@ -143,6 +145,7 @@ export { default as ProviderBrandIcon } from './settings/ProviderBrandIcon.vue';
 export { default as ProviderForm } from './settings/ProviderForm.vue';
 export { default as ProvidersPanel } from './settings/ProvidersPanel.vue';
 export { default as PluginsPanel } from './settings/PluginsPanel.vue';
+export { default as PluginIcon } from './settings/PluginIcon.vue';
 export { default as HostsPanel } from './settings/HostsPanel.vue';
 export { default as WorktreesPanel } from './settings/WorktreesPanel.vue';
 export { default as WorktreeManageDialogHost } from './worktree/ManageDialogHost.vue';

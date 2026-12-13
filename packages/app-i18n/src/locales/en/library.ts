@@ -38,4 +38,13 @@ export default {
   recentHint: 'Recently updated',
   emptyTitle: 'Make every output a starting point for the next task',
   emptyDesc: 'Select an asset on the left, or save a workspace artifact to the library.',
+  delete: 'Delete asset',
+  deleteConfirm: 'Delete this asset? This cannot be undone.',
+  referenceTitle: 'Reference in workspace',
+  referenceTarget: 'Target',
+  referenceCurrent: 'Current chat',
+  referenceConfirm: 'Confirm reference',
+  referenceHint: 'Keeps a version snapshot. Later edits will not overwrite the referenced copy.',
+  localPath: 'Local folder',
+  pageLabel: 'Page {page} / {total}',
 };

@@ -9,19 +9,19 @@ selfTest('openDashboard', {
         model.script(say('Ready.'));
         await product.send('Open the workspace.');
         await product.waitIdle();
-        await product.openDashboard('empty');
+        await product.openDashboard('populated');
         await product.openSession('Open the workspace.');
       },
     },
   },
   negative: {
-    'rejects an empty board when saved cards are expected': {
+    'rejects a populated board when an empty board is expected': {
       run: async ({ product, model }) => {
         model.script(say('Ready.'));
         await product.send('Open the workspace.');
         await product.waitIdle();
-        await product.openDashboard('empty');
-        await expect(product.openDashboard('populated')).rejects.toThrow('found empty');
+        await product.openDashboard('populated');
+        await expect(product.openDashboard('empty')).rejects.toThrow('found populated');
         await product.openSession('Open the workspace.');
       },
     },

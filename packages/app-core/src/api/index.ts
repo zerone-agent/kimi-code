@@ -1,5 +1,6 @@
 
 export { DaemonKimiWebApi } from './daemon/client';
+export * from './dashboard';
 export type { DaemonKimiWebApiOptions } from './daemon/client';
 export { createKimiWebApi } from './createKimiWebApi';
 export type { HostRoutingControls } from './hostRouting';

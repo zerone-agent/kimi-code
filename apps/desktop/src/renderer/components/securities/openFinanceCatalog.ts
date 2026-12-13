@@ -31,7 +31,7 @@ export const openFinanceSkills: readonly OpenFinanceSkill[] = ([
     symbol: title.slice(0, 1),
     publisher: 'Anthropic · Apache-2.0',
     source: 'public',
-    date: '',
+    date: '12-12',
     repository: `https://github.com/${financeRepo}/blob/${financeRevision}/${path}`,
     markdown: `${rawFinance}/${path}`,
   };

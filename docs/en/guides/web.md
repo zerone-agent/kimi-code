@@ -1,6 +1,6 @@
 # Using Kimi Code in the browser
 
-Kimi Code Web is the browser-based graphical interface built into Kimi Code CLI: run `kimi web` in a terminal, and you can start sessions, chat, handle approvals, and review file changes in a browser — a friendlier interface, while sessions and data still live entirely on your machine.
+Kimi Code Web is the browser-based graphical interface built into Kimi Code CLI: run `kimi web` in a terminal, and you can start sessions, chat, handle approvals, and review file changes in a browser — a friendlier interface, while regular sessions and their data still live entirely on your machine. Hosted Chat sessions run in Kimi Hosted Agents.
 
 ![Kimi Code Web UI](../../media/kimi-web-ui.jpg)
 
@@ -62,6 +62,24 @@ Sidebar pins, order and layout, and whether you finished onboarding are kept in 
 
 The web UI supports only a subset of the CLI's slash commands — see [Common slash commands](#common-slash-commands) above. Everything else usually has a point-and-click equivalent in the UI (the settings page, the model picker, the account menu, the task panel).
 
+### Hosted Chat {#hosted-chat}
+
+Chat is available by default on desktop and web and no longer appears under experimental features. An old `hosted_chat = false` setting or `KIMI_CODE_EXPERIMENTAL_HOSTED_CHAT=0` environment variable does not disable Chat. The sidebar shows **Work** for projects and regular sessions and **Chat** for hosted sessions and their history. **Inspiration** in Chat offers prompt cards for securities work.
+
+Chat still requires a KHA API key. If the key is missing when you open Chat, Kimi Code opens **Settings → Model Providers**. Under **Kimi Hosted Agents**, save a KHA API key with access to hosted agents. The key is stored in the server’s local configuration directory, and you can return to Chat as soon as you save it. `KIMI_HOSTED_AGENTS_API_KEY=YOUR_API_KEY` remains available as a fallback; the saved key takes priority.
+
+Select a card in **Inspiration** to open a new session with its prompt filled in and the Default agent selected. Review or edit the prompt before sending. In **Chat**, select **New Session**, type a message, and send it to create a hosted session and start the first task. Chat generates the title from your first message. When **金融投研建模助手** is available, Chat selects it by default and gives the project version priority if both versions are available. Otherwise, Chat tries to select a default agent. Use the selector at the bottom right of the message box to switch the agent for this session. Choose the execution environment for the next session in **Plugins**.
+
+The **华泰证券 · 研序** new session page offers four templates for reviewing the market, comparing companies, tracking an industry, and preparing a morning briefing. Select a card to fill the message box with an editable prompt. In **Deep Research**, you can enter a question, add attachments, or start with a template for industry research, company comparison, financial quality, or policy impact. Edit the prompt and select **Start research** to start a hosted session with the official Financial Deep Research Agent. Research and regular Chat drafts are saved separately. You can reopen a research session from the Chat history.
+
+In **Plugins**, select an agent to browse the full skill and plugin catalog. The items currently linked to the agent are checked. You can add or remove links for project agents. **Save configuration** creates a new agent version in KHA. New sessions use the latest version, and existing sessions use the version they started with. Official agent configurations are read-only. Select **Back to new session** to continue your draft.
+
+Use the plus button to add files of up to 20 MiB each. Files selected for a new Chat are attached before its first message is sent. Chat history and messages come from the remote session. The controls below each message let you copy its text and see when it was sent. Expand **Thinking** when KHA supplies thinking events. Drafts and edits to text output files are saved in this browser. You can stop a running task or explicitly resubmit the last message after a failure.
+
+The output panel lists delivered, versioned KHA artifacts and files in the remote `output` directory. You can edit and export local copies of text files, preview PDFs and images, and download other formats.
+
+Hosted Chat runs in the cloud and does not need a local working directory. KHA controls remote file availability and account permissions.
+
 How the two sides compare:
 
 <div class="feature-compare-table">
@@ -84,7 +102,7 @@ The file panel previews Office documents, PDF, CSV, images, audio, and video by 
 
 Clicking a file in the file tree keeps a tab named after the file. Clicking the same file again activates its existing tab and reloads the file content. You can switch, reorder, and close tabs individually, including in projects without a session. Switching tabs preserves the preview position of open files. Hidden audio and video pause; switch back to resume playback from the same position. Closing a tab releases its preview resources.
 
-Maximize a file, diff, dashboard, or other preview panel in the desktop app or Web UI, then click the "Tell Kimi what to do" capsule at the bottom to show the current main conversation's history and message box. Scroll up to read previous messages and load older history as needed. Switching between these preview tabs preserves your unsent draft and whether the overlay is expanded or collapsed; collapsing it also keeps your draft.
+Maximize a file, diff, or other preview panel in the desktop app or Web UI, then click the "Tell Kimi what to do" capsule at the bottom to show the current main conversation's history and message box. Scroll up to read previous messages and load older history as needed. Switching between these preview tabs preserves your unsent draft and whether the overlay is expanded or collapsed; collapsing it also keeps your draft. Dashboards do not show the chat overlay. Switch back to chat when needed; **用对话修改** (Modify in chat) on a custom dashboard carries the selected content's context with you.
 
 Browser and terminal panels are available only in the desktop app and use the same capsule. Browser chat floats over the original webpage. Expanding or collapsing it preserves the webpage's dimensions and scroll position, and the webpage outside the overlay remains clickable, editable, and scrollable.
 
@@ -111,12 +129,14 @@ CSV files can switch between table and source views; file links with line number
 
 ## Securities workspace {#securities-workspace}
 
-Enable **证券办公** (Securities workspace) under experimental features in Settings to open the Yanxu new-chat page and the **插件** (Plugins) sidebar entry. Both desktop and web support this feature, with Chinese interface text.
+The Yanxu new-chat page and the **插件** (Plugins) sidebar entry are available by default on desktop and web, with Chinese interface text. This feature is generally available and no longer appears under experimental features. The old `securities_workspace` setting and `KIMI_CODE_EXPERIMENTAL_SECURITIES_WORKSPACE` environment variable no longer control its visibility.
+
+On desktop, you can also open the securities workbench from **Work → 我的工作台** (My workbenches). On your first visit, select the **证券分析师** (Securities analyst) or **投资顾问** (Investment advisor) preset and confirm the workbench name. Existing workbenches and sessions appear below this entry; select a session to continue the conversation.
 
 1. Select **证券分析师** (Securities analyst) or **投资顾问** (Investment advisor) on the new-chat page. Use the work-context control below the composer to choose a workspace. Switching roles restores the workspace previously selected for that role.
 2. Select a morning brief, daily industry intelligence, research-report review, client follow-up or account explanation to send the task and start a conversation. The current draft and attached materials are included. The conversation requests any missing company or client scope, dates and materials.
 
-Below the composer, **新建项目** (New project), **插件** (Plugins) and **资料库** (Materials) open their corresponding tools. Select the role summary on the right to inspect the work context, switch workspaces and execution environments, and review material scope and selected capabilities.
+Select the role summary below the composer to inspect the work context, switch workspaces and execution environments, and review material scope and selected capabilities. The work context includes **新建项目** (New project), **插件** (Plugins) and **资料库** (Materials). In workspace view, it also shows the current session directory and additional directories. On desktop, you can open a terminal here or use **Open In** to open the local session directory.
 
 In **插件**, find capabilities by category or keyword. **数据与工具** (Data and tools) shares its catalog and installation status with **Plugins** in Settings. Open a plugin's details to install, enable, or authorize it. Once enabled, select **在对话中使用** (Use in conversation). Coverage depends on each service and account permissions.
 
@@ -133,6 +153,22 @@ For an open-source finance skill, preview the instructions and choose **安装�
 **上传技能** (Upload skill) accepts Markdown files and ZIP archives containing one `SKILL.md`. Uploads are limited to 5 MB and skill instructions to 1 MB. Review the name, purpose and instructions, then choose **安装到我的技能** (Install to my skills). Instructions are added to the conversation as a prompt. Role selections, workspace associations and manually uploaded skills are stored in the current browser. Native skills are installed on the server and managed under **Plugins** in Settings.
 
 ## Dashboard {#workspace-dashboard}
+
+Select **Work → Dashboard** in the sidebar. Your first visit opens the securities preset with global indices, a watchlist, daily candles and volume, an A-share sample heatmap, and market clocks. The dashboard interface is in Chinese. Saved market cards remain accessible from the dashboard list.
+
+Drag a card's title to move it, drag its lower-right corner to resize it, and press `Escape` to cancel a drag. Grid and free layouts are saved separately. Narrow screens use a single-column view without overwriting the desktop layout. Focus the move handle and use arrow keys to move, or `Shift` + arrow keys to resize. Create blank or preset dashboards, edit titles, add or duplicate cards, undo removal, and expand cards. Restoring a preset first explains what will be replaced.
+
+Edit a watchlist to search securities by name or code, then check their market and currency before adding them. Reorder or empty the list; selecting a security changes only its explicitly linked chart. Charts support 60, 150, or 300 days, moving averages, and price adjustment. Indices use unadjusted data. Heatmaps cover the selected sample, not the whole market. Market clocks estimate regular sessions without a holiday calendar.
+
+Quotes come from Tencent's public data source and show source timestamps. The latest daily candle may still be in progress. A failed refresh keeps the last successful data and shows the failure; fetch time never replaces quote time. Automatic refresh runs only while the page is visible. Background updates require a separate scheduled task.
+
+The dashboard has no chat input. Choose an execution project and click **用对话修改** (Modify in chat) to open a new chat with the dashboard, selected card, or HTML element context in its draft. Add your instructions and send them yourself; opening the chat does not call the model. Changes use the project's existing trust and approval rules.
+
+Custom HTML supports styles, SVG charts, and DOM interactions such as buttons and inputs. Scripts run in a separate environment and use a host bridge for saved state and data. Direct network access, external libraries, Canvas, and scripts that depend on browser layout are unavailable. Open **管理数据来源** (Manage data sources) on the card to explicitly select and authorize project files or existing tasks. Changed or removed sources require fresh authorization before reuse. Task runs require confirmation. Syntax validation failures preserve the current version; runtime errors appear in the card, with rollback to the previous version available.
+
+Dashboards, layouts, and card state are stored on the current host and survive restarts or browser changes. Simultaneous edits report a conflict and reload rather than silently overwriting another client. Existing project market cards remain accessible from their dashboard entry.
+
+### Saved market cards
 
 Open **Dashboard** from the sidebar to see saved market cards from all visible projects in the desktop app or browser. On a narrow screen, open it from the switcher at the top of the page. Each card shows its project and remains available after you close the original chat. Select a card to see its closing price, trade date, and source.
 

@@ -177,7 +177,7 @@ button.preset:hover { border-color: var(--accent); }
   color: var(--ink);
 }
 .recommend:hover {
-  border-color: #aac4b3;
+  border-color: var(--color-accent-bd);
   background: var(--tint);
 }
 .recommend-icon {
@@ -201,7 +201,7 @@ button.preset:hover { border-color: var(--accent); }
 }
 .recommend b {
   margin-left: auto;
-  color: #9ba9a0;
+  color: var(--muted);
 }
 .demo-note {
   font-size: 11px;
@@ -269,10 +269,10 @@ button.preset:hover { border-color: var(--accent); }
   padding: 0 clamp(20px, 5vw, 72px) 16px;
 }
 .composer {
-  border: 1px solid #d8e0d9;
+  border: 1px solid var(--line);
   border-radius: 10px;
   background: var(--paper);
-  box-shadow: 0 3px 15px #243b3510;
+  box-shadow: 0 3px 15px rgb(32 41 56 / 8%);
   padding: 12px;
 }
 .composer textarea {
@@ -325,7 +325,7 @@ button.preset:hover { border-color: var(--accent); }
   border: 0;
   border-radius: 6px;
   background: var(--accent);
-  color: white;
+  color: var(--color-text-on-accent);
   font-size: 18px;
   width: 31px;
   height: 31px;
@@ -361,7 +361,7 @@ button.preset:hover { border-color: var(--accent); }
   margin-left: auto;
 }
 .error {
-  color: #b14b43;
+  color: var(--color-danger);
 }
 .work-panel {
   width: 370px;
@@ -583,6 +583,7 @@ button.preset:hover { border-color: var(--accent); }
   font-size: 10px;
 }
 .price {
+  font-variant-numeric: tabular-nums;
   font-size: 25px;
   margin: 12px 0;
 }
@@ -590,10 +591,10 @@ button.preset:hover { border-color: var(--accent); }
   font-size: 11px;
 }
 .up {
-  color: #bd4e47;
+  color: var(--yanxu-market-up);
 }
 .down {
-  color: #3f8868;
+  color: var(--yanxu-market-down);
 }
 .chart {
   height: 125px;
@@ -784,7 +785,7 @@ th {
 .modal-backdrop {
   position: fixed;
   inset: 0;
-  background: #162c2580;
+  background: rgb(32 41 56 / 45%);
   z-index: 1000;
   display: flex;
   align-items: center;
@@ -864,7 +865,7 @@ th {
 }
 .modal footer .primary {
   background: var(--accent);
-  color: white;
+  color: var(--color-text-on-accent);
   border-color: var(--accent);
 }
 .settings-modal { border: 1px solid var(--line); font-size: 14px; line-height: 1.6; }

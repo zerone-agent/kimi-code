@@ -26,6 +26,8 @@ import { registerInteractionsRoutes } from './interactions';
 import { registerDebugRoutes } from '../transport/registerDebugRoutes';
 import { registerWorkspaceTaskRoutes } from './workspaceTasks';
 import { registerMarketCardRoutes } from './marketCards';
+import { registerDashboardRoutes } from './dashboard';
+import { registerDashboardBindingRoutes } from './dashboardBindings';
 import { registerMeetingServiceRoutes } from './meetingService';
 import { registerKnowledgeStoreRoutes } from './knowledgeStore';
 import { registerMetaRoute } from './meta';
@@ -43,6 +45,7 @@ import { registerSessionsRoutes } from './sessions';
 import type { HostBridgeManager } from '../services/hosts/hostBridgeManager';
 import { registerImportProvidersRoute } from '../services/hosts/hostProviders';
 import { registerHostsRoutes } from './hosts';
+import { registerHostedChatRoutes } from './hostedChat';
 import { registerShutdownRoutes } from './shutdown';
 import { registerSkillsRoutes } from './skills';
 import { registerToolsRoutes } from './tools';
@@ -156,6 +159,7 @@ export async function registerApiV1Routes(
       });
 
       registerAuthRoute(apiV1 as unknown as Parameters<typeof registerAuthRoute>[0], core);
+      registerHostedChatRoutes(apiV1 as unknown as Parameters<typeof registerHostedChatRoutes>[0], core);
       registerOAuthRoutes(
         apiV1 as unknown as Parameters<typeof registerOAuthRoutes>[0],
         core,
@@ -241,6 +245,8 @@ export async function registerApiV1Routes(
       );
       registerWorkspaceTaskRoutes(apiV1 as unknown as Parameters<typeof registerWorkspaceTaskRoutes>[0], core);
       registerMarketCardRoutes(apiV1 as unknown as Parameters<typeof registerMarketCardRoutes>[0], core);
+      registerDashboardRoutes(apiV1 as unknown as Parameters<typeof registerDashboardRoutes>[0], core);
+      registerDashboardBindingRoutes(apiV1 as unknown as Parameters<typeof registerDashboardBindingRoutes>[0], core);
       registerMeetingServiceRoutes(apiV1 as unknown as Parameters<typeof registerMeetingServiceRoutes>[0]);
       registerKnowledgeStoreRoutes(
         apiV1 as unknown as Parameters<typeof registerKnowledgeStoreRoutes>[0],

@@ -31,3 +31,4 @@ export * from './knowledgeTypes';
 export * from './knowledgeAsset';
 export * from './meetingImport';
 export * from './meetingLogic';
+export * from './knowledgeReference';

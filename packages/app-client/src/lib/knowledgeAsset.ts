@@ -51,7 +51,7 @@ export function sourceLabel(asset: KnowledgeAsset): string {
   if (asset.local && source) return `${source.containerName ?? '工作台'} / ${source.title}`;
   if (!source) return '在资料库中新建';
   const prefix: Record<string, string> = {
-    meeting: '会议纪要',
+    meeting: '会议记录',
     'meeting-transcript': '会议转录',
     artifact: '本地产物',
     sample: '演示资料',

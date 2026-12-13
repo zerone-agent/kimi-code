@@ -1232,7 +1232,7 @@ function visibleShared(item: Material): boolean {
 </script>
 
 <template>
-  <main class="workbench" aria-label="证券工作台演示">
+  <main class="workbench yanxu-theme" aria-label="证券工作台演示">
     <section v-if="securities.selecting || !desk || !session" class="presets-shell">
       <header class="preset-page-head">
         <div><span>华泰研序</span><span> / </span><strong>工作台</strong></div>
