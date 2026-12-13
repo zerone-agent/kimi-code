@@ -113,7 +113,6 @@ export const panelRegistry: Record<PanelTabType, PanelTabDef> = {
     icon: 'folder-tree',
     i18nKey: 'panel.tabs.workbench',
     restorable: false,
-    expandable: false,
   },
   diff: {
     type: 'diff',

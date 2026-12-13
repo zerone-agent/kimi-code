@@ -173,6 +173,7 @@ const props = defineProps<{
     origin: string;
     common: boolean;
     prompt: string;
+    legacyPrompts?: readonly string[];
     recommendationPrompt?: string;
     alternatePrompt?: string;
     presetOnly?: boolean;
@@ -292,15 +293,19 @@ const otherSkills = computed(() => pickerSkills.value.map(skill => {
     remove: () => removeWorkbenchSkill(skill),
   };
 }));
+function matchesMethod(method: WorkbenchMethod, value: string): boolean {
+  return methodContent(method) === value || !!method.legacyPrompts?.some(prompt =>
+    methodContent({ name: method.name, prompt }) === value);
+}
 const selectedMethods = computed(() => parsePastedTextLinks(text.value));
 function isWorkbenchSkillSelected(skill: PickerSkill): boolean {
-  if ('prompt' in skill) return selectedMethods.value.some(link => link.attrs.text === methodContent(skill));
+  if ('prompt' in skill) return selectedMethods.value.some(link => matchesMethod(skill, link.attrs.text));
   void text.value;
   return editor?.getSkillMentions().some((item) => item.name === skill.name && item.path === skill.path) ?? false;
 }
 function removeWorkbenchSkill(skill: PickerSkill): void {
   if ('prompt' in skill) {
-    const link = selectedMethods.value.find(item => item.attrs.text === methodContent(skill));
+    const link = selectedMethods.value.find(item => matchesMethod(skill, item.attrs.text));
     if (link) editor?.replaceTextRange({ start: link.start, end: link.end }, '');
     return;
   }
@@ -316,7 +321,7 @@ function chooseWorkbenchSkill(skill: PickerSkill): void {
         let offset = 0;
         for (const link of selectedMethods.value) {
           if (link.start !== offset || current[link.end] !== ' ' ||
-            !quickSkills.value.some(method => methodContent(method) === link.attrs.text)) break;
+            !quickSkills.value.some(method => matchesMethod(method, link.attrs.text))) break;
           offset = link.end + 1;
         }
         editor.insertTextAt(offset, token + ' ');
@@ -797,7 +802,7 @@ onMounted(() => {
     skillPill: (attrs) => {
       if (!props.workbenchSkillPicker) return;
       const name = 'text' in attrs
-        ? props.workbenchMethods?.find(method => methodContent(method) === attrs.text)?.name
+        ? props.workbenchMethods?.find(method => matchesMethod(method, attrs.text))?.name
         : props.workbenchSkillCatalog?.get(attrs.name)?.title ?? attrs.name;
       return name ? { name, removeLabel: '移除技能 ' + name } : undefined;
     },

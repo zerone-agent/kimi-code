@@ -78,6 +78,8 @@ export default {
   },
   newTab: 'New tab',
   closeTab: 'Close tab',
+  fullscreen: 'Full screen',
+  exitFullscreen: 'Exit full screen',
   expand: 'Expand panel',
   collapse: 'Restore panel',
   previewChatOpen: 'Tell Kimi what to do',
