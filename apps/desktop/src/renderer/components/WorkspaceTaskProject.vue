@@ -16,6 +16,7 @@ const emit = defineEmits<{
   conversation: [source: TaskSessionSource, target?: { turnNumber?: number; toolId?: string; compose?: boolean }];
   open: [target: TaskCenterTarget];
   close: [];
+  emptyChange: [empty: boolean];
 }>();
 const client = useKimiWebClient();
 const projects = workspacesStore();
@@ -114,10 +115,13 @@ const { blob, file, url, fileError, market } = useTaskResultPreview(context, res
   return !!workspace && workspace.hostId === hostId.value;
 }, () => t('workspace.taskCenter.tooLarge'));
 provide(ResolveImageKey, async src => result.value?.kind === 'file' && (src === url.value || src === 'kimi-file://' + result.value.artifactId) ? url.value : '');
+const hideEmptyProject = computed(() => !selected.value && connected.value && supported.value === true &&
+  updatedAt.value !== undefined && !tasks.value.length && !incomplete.value.length && !error.value);
+watch(hideEmptyProject, empty => emit('emptyChange', empty), { immediate: true });
 </script>
 
 <template>
-  <section class="task-project" :data-workspace-id="workspaceId">
+  <section v-if="!hideEmptyProject" class="task-project" :data-workspace-id="workspaceId">
     <template v-if="!dialogTarget">
       <header class="project-header">
         <div><h2>{{ project?.name }}</h2><span v-if="hostName" class="project-host">{{ hostName }}</span></div>
@@ -170,17 +174,17 @@ provide(ResolveImageKey, async src => result.value?.kind === 'file' && (src === 
 
 <style scoped>
 .task-project { min-width: 0; }
-.project-header { display: flex; align-items: center; justify-content: space-between; gap: 20px; margin-bottom: 20px; }
+.project-header { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 12px; }
 h2 { margin: 0; font-size: 18px; font-weight: 600; overflow-wrap: anywhere; }
 .project-host { display: block; margin-top: 6px; color: var(--color-text-muted); font-size: 12px; }
-.empty-tasks { padding: 28px; border: 1px dashed var(--color-line); border-radius: 16px; color: var(--color-text-muted); }
+.empty-tasks { padding: 16px; border: 1px dashed var(--color-line); border-radius: var(--yanxu-card-radius); color: var(--color-text-muted); }
 .empty-tasks > :deep(svg) { display: none; }
 .empty-tasks h3 { margin: 0 0 8px; color: var(--color-text); font-size: 14px; font-weight: 500; }
 .empty-tasks p { margin: 0; font-size: 13px; line-height: 1.7; }
-.create-task { flex: none; border-radius: 12px; }
+.create-task { flex: none; }
 .page-message, [role="alert"] { padding: 12px 16px; border-radius: 12px; background: var(--color-fill-1); font-size: 13px; line-height: 1.65; overflow-wrap: anywhere; }
-.skeleton-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; margin: 16px 0; }
-.skeleton-card { height: 240px; border-radius: 24px; background: var(--color-fill-1); }
+.skeleton-grid { display: grid; grid-template-columns: 1fr 1fr; gap: var(--yanxu-card-gap); margin: 16px 0; }
+.skeleton-card { height: 144px; border-radius: var(--yanxu-card-radius); background: var(--color-fill-1); }
 .task-loading { color: var(--color-text-muted); font-size: 13px; }
 .detail-source { margin: 0 0 24px; color: var(--color-text-muted); font-size: 13px; }
 .detail-back { margin-bottom: 16px; }

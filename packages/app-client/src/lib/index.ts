@@ -29,6 +29,7 @@ export { skillActivationArgs } from './browserReferenceSubmission';
 
 export * from './knowledgeTypes';
 export * from './knowledgeAsset';
+export * from './libraryImport';
 export * from './meetingImport';
 export * from './meetingLogic';
 export * from './knowledgeReference';

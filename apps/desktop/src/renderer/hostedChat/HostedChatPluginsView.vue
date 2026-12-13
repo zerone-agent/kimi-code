@@ -137,13 +137,13 @@ function toggleSelection(id: string, checked: boolean): void {
 </script>
 
 <template>
-  <section class="hosted-chat-plugins">
-    <header class="hosted-chat-plugins-head">
+  <section class="hosted-chat-plugins yanxu-theme yanxu-compact-page">
+    <header class="hosted-chat-page-head">
       <h1>{{ t('hostedChat.sections.plugins') }}</h1>
       <Button variant="secondary" size="sm" icon="chat-new" @click="emit('openDraft')">{{ t('hostedChat.returnToChat') }}</Button>
     </header>
     <div class="hosted-chat-plugins-scroll">
-      <div class="hosted-chat-plugins-content">
+      <div class="hosted-chat-page-content hosted-chat-plugins-content">
         <div v-if="loadingConfig" class="hosted-chat-plugins-loading" role="status">
           <Spinner size="sm" />{{ t('hostedChat.connecting') }}
         </div>
@@ -216,7 +216,7 @@ function toggleSelection(id: string, checked: boolean): void {
                   <PluginIcon :src="item.icon" :fallback-icon="catalog === 'skills' ? 'skill' : 'plugin'" loading="lazy" />
                   <span class="hosted-chat-plugins-name">{{ item.name }}</span>
                 </span>
-                <span v-if="item.description" class="hosted-chat-plugins-description">{{ item.description }}</span>
+                <span v-if="item.description" class="hosted-chat-plugins-description" :title="item.description">{{ item.description }}</span>
               </Checkbox>
             </li>
           </ul>
@@ -246,27 +246,13 @@ function toggleSelection(id: string, checked: boolean): void {
   background: var(--color-bg);
   color: var(--color-text);
 }
-.hosted-chat-plugins-head {
-  display: flex;
-  flex: none;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2);
-  min-height: 56px;
-  padding: var(--space-2) var(--space-5);
-  border-bottom: var(--p-hairline) solid var(--color-line);
-}
-.hosted-chat-plugins-head h1 { font-size: var(--text-base); font-weight: var(--weight-medium); }
 .hosted-chat-plugins-scroll { flex: 1; min-height: 0; overflow: auto; }
 .hosted-chat-plugins-content {
   container-type: inline-size;
   display: flex;
   flex-direction: column;
-  gap: var(--space-4);
-  width: 100%;
+  gap: var(--yanxu-card-gap);
   height: 100%;
-  margin: 0 auto;
-  padding: var(--space-5) var(--space-5) var(--space-6);
 }
 .hosted-chat-plugins-content > :not(.hosted-chat-plugins-list) { flex: none; }
 .hosted-chat-plugins-loading { display: flex; align-items: center; gap: var(--space-2); }
@@ -278,9 +264,9 @@ function toggleSelection(id: string, checked: boolean): void {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--space-3);
-  padding: var(--space-4);
+  padding: 12px;
   border: var(--p-hairline) solid var(--color-line);
-  border-radius: var(--radius-lg);
+  border-radius: var(--yanxu-card-radius);
   background: var(--color-surface);
 }
 .hosted-chat-plugins-fields > * { min-width: 0; }
@@ -291,7 +277,7 @@ function toggleSelection(id: string, checked: boolean): void {
   justify-content: flex-end;
   flex-wrap: wrap;
   gap: var(--space-2);
-  padding: var(--space-3) var(--space-5);
+  padding: 8px var(--yanxu-page-gutter);
   border-top: var(--p-hairline) solid var(--color-line);
 }
 .hosted-chat-plugins-actions > span { margin-inline-end: auto; }
@@ -304,7 +290,7 @@ function toggleSelection(id: string, checked: boolean): void {
   flex: 1;
   grid-template-columns: minmax(0, 1fr);
   align-content: start;
-  gap: var(--space-2);
+  gap: var(--yanxu-card-gap);
   min-height: 120px;
   margin: 0;
   padding: 0 var(--space-1) 0 0;
@@ -317,7 +303,7 @@ function toggleSelection(id: string, checked: boolean): void {
 .hosted-chat-plugins-list > li {
   min-width: 0;
   border: var(--p-hairline) solid var(--color-line);
-  border-radius: var(--radius-md);
+  border-radius: var(--yanxu-card-radius);
   background: var(--color-surface);
 }
 .hosted-chat-plugins-list:not(.is-read-only) > li:hover { background: var(--color-hover); }
@@ -328,11 +314,16 @@ function toggleSelection(id: string, checked: boolean): void {
 .hosted-chat-plugins-summary { display: flex; align-items: center; gap: var(--space-2); }
 .hosted-chat-plugins-name, .hosted-chat-plugins-description { display: block; overflow-wrap: anywhere; }
 .hosted-chat-plugins-name { font-weight: var(--weight-medium); }
-.hosted-chat-plugins-description { margin-top: var(--space-1); color: var(--color-text-muted); font-size: var(--text-sm); }
-@container (min-width: 860px) {
-  .hosted-chat-plugins-list { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.hosted-chat-plugins-description {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  margin-top: var(--space-1);
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
 }
-@container (560px <= width < 860px) {
+@container (min-width: 560px) {
   .hosted-chat-plugins-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @container (max-width: 520px) {

@@ -5,14 +5,12 @@ import { panelLauncherOrder, panelRegistry, type PanelLauncherType } from '@moon
 import { resolvedBindingKeys } from '../composables/useShortcuts';
 import { isDebugModeEnabled } from '@moonshot-ai/app-client/trace';
 
-export function panelLauncherShortcutKeys(type: PanelLauncherType): string[] {
+type PreviewLauncherType = Exclude<PanelLauncherType, 'diff' | 'term'>;
+
+export function panelLauncherShortcutKeys(type: PreviewLauncherType): string[] {
   switch (type) {
-    case 'diff':
-      return resolvedBindingKeys('openDiffTab');
     case 'browser':
       return ['mod', 't'];
-    case 'term':
-      return resolvedBindingKeys('toggleTerminal');
     case 'btw':
       return resolvedBindingKeys('toggleSideChat');
     case 'files':
@@ -33,14 +31,15 @@ export interface PanelLauncherItem {
 }
 
 export function panelLauncherItems(
-  canOpen: Record<Exclude<PanelLauncherType, 'inspector' | 'workbench'>, boolean> & { workbench?: boolean },
+  canOpen: Record<Exclude<PreviewLauncherType, 'inspector' | 'workbench'>, boolean> & { workbench?: boolean },
   t: Translator,
 ): PanelLauncherItem[] {
   const desktop = hasDesktopBridge();
   const debug = isDebugModeEnabled();
   return panelLauncherOrder
     .filter((type) => type !== 'workbench' || canOpen.workbench)
-    .filter((type) => desktop || (type !== 'browser' && type !== 'term'))
+    .filter((type) => type !== 'diff' && type !== 'term')
+    .filter((type) => desktop || type !== 'browser')
     .filter((type) => debug || type !== 'inspector')
     .map((type) => ({
       type,

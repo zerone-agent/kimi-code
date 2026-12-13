@@ -16,6 +16,7 @@ const number = (value: number | null | undefined, digits = 2) => (value === null
 const change = (value: number | null | undefined) => (value === null || value === undefined) ? '—' : `${value > 0 ? '+' : ''}${number(value)}%`;
 const polarity = (value: number | null | undefined) => value === null || value === undefined || value === 0 ? '' : value > 0 ? 'positive' : 'negative';
 function sourceTime(value?: string | null) { return value ? value.replace('T', ' ').replace(/Z$/, ' UTC') : '未提供行情时间'; }
+const datasourceLabel = 'Kimi Datasource';
 const quoteDates = computed(() => entries.value.map(item => item.quote?.source_time).filter((value): value is string => !!value));
 const fetchedDates = computed(() => entries.value.map(item => item.quote?.fetched_at).filter((value): value is string => !!value));
 const latestFetched = computed(() => validSeries.value?.fetched_at ?? fetchedDates.value.toSorted().at(-1));
@@ -106,7 +107,7 @@ function deleteTask(id: string) { emit('update', { ...props.widget, config: { ..
     <slot v-else />
     <p v-if="isMarket && !widget.config.symbols.length && widget.kind !== 'candles'" class="empty">尚未选择证券，点击编辑添加。</p>
     <p v-if="error" class="market-error" role="alert">{{ hasData ? '更新失败，保留上次成功数据。' : '未能获取行情。' }}{{ error }}</p>
-    <footer v-if="isMarket" class="data-source" :class="{ stale }"><span v-if="loading && !hasData">行情加载中…</span><template v-else-if="hasData"><span>{{ stale ? '数据待更新' : '最近报价' }} · {{ sourceTime(oldestQuote) }}</span><span :title="`抓取时间：${sourceTime(latestFetched)}`">{{ validSeries?.source ?? entries.find(entry => entry.quote)?.quote?.source ?? '腾讯行情' }}</span></template><span v-else>尚未获得行情数据</span></footer>
+    <footer v-if="isMarket" class="data-source" :class="{ stale }"><span v-if="loading && !hasData">行情加载中…</span><template v-else-if="hasData"><span>{{ stale ? '数据待更新' : validSeries ? '最近日 K' : '最近报价' }} · {{ sourceTime(oldestQuote) }}</span><span :title="`抓取时间：${sourceTime(latestFetched)}`">{{ datasourceLabel }}</span></template><span v-else>尚未获得行情数据</span></footer>
   </div>
 </template>
 

@@ -25,7 +25,11 @@ export interface KnowledgeMentionCandidate {
   title: string;
   body: string;
   source: 'meeting' | 'library';
+  updatedAt?: number;
 }
+
+const KNOWLEDGE_RECENT_LIMIT = 30;
+const KNOWLEDGE_SEARCH_LIMIT = 40;
 
 export type MentionItem =
   | { kind: 'browser'; browser: BrowserMentionCandidate }
@@ -261,17 +265,38 @@ function rankSessions(sessions: readonly SessionMentionCandidate[], token: strin
     }));
 }
 
+function knowledgeUpdatedAt(knowledge: KnowledgeMentionCandidate): number {
+  return Number.isFinite(knowledge.updatedAt) ? Number(knowledge.updatedAt) : 0;
+}
+
 function rankKnowledge(candidates: readonly KnowledgeMentionCandidate[], token: string): MentionItem[] {
-  const query = token.toLowerCase();
+  const query = token.trim().toLowerCase();
+  if (!query) {
+    return candidates
+      .toSorted((left, right) => knowledgeUpdatedAt(right) - knowledgeUpdatedAt(left))
+      .slice(0, KNOWLEDGE_RECENT_LIMIT)
+      .map((knowledge) => ({ kind: 'knowledge' as const, knowledge }));
+  }
   return candidates
     .map((knowledge, index) => {
       const title = knowledge.title.toLowerCase();
-      const tier = title === query ? 4 : title.startsWith(query) ? 3 : title.includes(query) || query === '' ? 2 : 0;
+      const body = knowledge.body.toLowerCase();
+      const tier = title === query
+        ? 4
+        : title.startsWith(query)
+          ? 3
+          : title.includes(query)
+            ? 2
+            : body.includes(query)
+              ? 1
+              : 0;
       return { knowledge, index, tier, matchPositions: contiguousMatchPositions(knowledge.title, token) };
     })
     .filter(({ tier }) => tier > 0)
-    .toSorted((left, right) => right.tier - left.tier || left.index - right.index)
-    .slice(0, 20)
+    .toSorted((left, right) => right.tier - left.tier
+      || knowledgeUpdatedAt(right.knowledge) - knowledgeUpdatedAt(left.knowledge)
+      || left.index - right.index)
+    .slice(0, KNOWLEDGE_SEARCH_LIMIT)
     .map(({ knowledge, matchPositions }) => ({ kind: 'knowledge' as const, knowledge, matchPositions }));
 }
 

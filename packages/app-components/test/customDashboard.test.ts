@@ -45,7 +45,7 @@ async function mount(initial: Dashboard) {
   };
   host = document.createElement('div');
   document.body.append(host);
-  app = createApp({ render: () => h(CustomDashboard, { api, onModify: modified }) });
+  app = createApp({ render: () => h(CustomDashboard, { api, onModify: modified }, { 'directory-footer': () => h('p', { 'data-testid': 'directory-footer' }, 'Project market cards') }) });
   app.use(createKimiI18n({ locale: 'zh' }));
   app.provide(IconResolverKey, name => defineComponent({ setup: () => () => h('svg', { 'data-icon': name }) }));
   app.mount(host);
@@ -89,6 +89,7 @@ it('remembers closed tabs after remount and reopens them with their cards', asyn
   expect(reopenedRoot.querySelector('.board-header')).toBeNull();
 
   const directory = reopenedRoot.querySelector('[aria-label="全部看板"]')!;
+  expect(directory.lastElementChild?.getAttribute('data-testid')).toBe('directory-footer');
   expect(directory.querySelector('button')?.textContent).toContain('Securities');
   directory.querySelector<HTMLButtonElement>('button')!.click();
   await nextTick();

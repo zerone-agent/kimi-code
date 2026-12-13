@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createApp, h, nextTick, ref, type App, type Ref } from 'vue';
+import { createApp, h, nextTick, ref, type App, type Ref, type Slots } from 'vue';
 import { createKimiI18n } from '@moonshot-ai/app-i18n';
 import { IconResolverKey } from '@moonshot-ai/app-ui';
 import type { AppHost, AppWorkspace, WorkspaceGitBranches } from '@moonshot-ai/app-core/api';
@@ -116,9 +116,9 @@ vi.mock('@moonshot-ai/app-components', async (importOriginal) => {
       ]),
     },
     Composer: {
-      props: { sessionSubmitBlockedReason: String, beforeSubmit: Function },
+      props: { sessionSubmitBlockedReason: String, beforeSubmit: Function, addAction: Object, extraAddItems: Array },
       emits: ['submit'],
-      setup(props: { sessionSubmitBlockedReason?: string; beforeSubmit?: () => boolean }, { emit, expose }: { emit: (event: 'submit', payload: unknown) => void; expose: (api: unknown) => void }) {
+      setup(props: { sessionSubmitBlockedReason?: string; beforeSubmit?: () => boolean; addAction?: object; extraAddItems?: { label: string }[] }, { emit, expose, slots }: { emit: (event: 'submit', payload: unknown) => void; expose: (api: unknown) => void; slots: Slots }) {
         const draft = ref('');
         const input = ref<HTMLTextAreaElement | null>(null);
         const submit = () => {
@@ -137,12 +137,15 @@ vi.mock('@moonshot-ai/app-components', async (importOriginal) => {
         });
         return () => h('form', {
           'data-test-composer': '',
+          'data-add-mode': props.addAction ? 'direct' : 'menu',
+          'data-extra-add-items': props.extraAddItems?.map(item => item.label).join(','),
           onSubmit: (event: Event) => {
             event.preventDefault();
             submit();
           },
         }, [
           props.sessionSubmitBlockedReason,
+          slots['attachment-summary']?.({ count: 0 }),
           h('textarea', { ref: input, 'aria-label': 'Test prompt', value: draft.value, onInput: (event: Event) => { draft.value = (event.target as HTMLTextAreaElement).value; } }),
           h('button', { type: 'submit', 'aria-label': 'Send test prompt' }),
         ]);
@@ -305,6 +308,15 @@ function createPreviewPanel() {
   };
   return { api, expanded, tab, target };
 }
+
+it('uses the standard composer Add menu in Work without a materials count', async () => {
+  const { el } = mountPane(DesktopConversationPane);
+  await nextTick();
+  const composer = el.querySelector('[data-test-composer]');
+  expect(composer?.getAttribute('data-add-mode')).toBe('menu');
+  expect(composer?.getAttribute('data-extra-add-items')?.split(',')).toContain('添加共享资料');
+  expect(composer?.textContent).not.toContain('条证据共享');
+});
 
 it.each([undefined, false, true])('updates the role and recommendations when switching securities workspaces with retired flag %s', async (enabled) => {
   showProjects();
@@ -655,7 +667,7 @@ describe('desktop ConversationPane expanded preview conversation', () => {
     },
   );
 
-  it.each([undefined, false, true])('keeps dashboard previews free of chat while preserving the main conversation with custom dashboard flag %s', async enabled => {
+  it.each([undefined, false, true])('opens the same chat capsule on an expanded dashboard with custom dashboard flag %s', async enabled => {
     showLocalProject();
     mockExperimentalFlags.value = enabled === undefined ? {} : { custom_dashboard: enabled };
     mockActiveSessionId.value = 'session-example';
@@ -671,27 +683,25 @@ describe('desktop ConversationPane expanded preview conversation', () => {
 
     panel.expanded.value = true;
     await nextTick();
-    expect(panel.target.querySelector('.preview-chat-overlay')).toBeNull();
-    expect(panel.target.querySelector('.preview-chat-launcher')).toBeNull();
-    expect(panel.target.querySelector('textarea')).toBeNull();
-    expect(el.querySelector('textarea')).toBe(input);
-    expect(el.querySelector('[data-test-chat]')).toBe(chat);
+    expect(panel.target.querySelector('.preview-chat-launcher')).not.toBeNull();
+    expect(panel.target.querySelector('textarea')).toBe(input);
+    expect(el.contains(input)).toBe(false);
     expect(chat?.textContent).toContain('之前的回复');
-    expect(input.value).toBe('请继续修改看板');
     expect(onSubmit).not.toHaveBeenCalled();
+
+    panel.target.querySelector<HTMLButtonElement>('.preview-chat-launcher')!.click();
+    await nextTick();
+    const openChat = panel.target.querySelector('[data-preview-chat-open="true"]');
+    expect(openChat?.querySelector('textarea')).toBe(input);
+    expect(input.value).toBe('请继续修改看板');
 
     panel.tab.value = { id: 'file-preview', type: 'file' };
     await nextTick();
-    panel.target.querySelector<HTMLButtonElement>('.preview-chat-launcher')!.click();
+    expect(panel.target.querySelector('[data-preview-chat-open="true"]')).toBe(openChat);
+    panel.tab.value = { id: 'project-dashboard', type: 'dashboard' };
     await nextTick();
     expect(panel.target.querySelector('[data-preview-chat-open="true"] textarea')).toBe(input);
     expect(input.value).toBe('请继续修改看板');
-
-    panel.tab.value = { id: 'project-dashboard', type: 'dashboard' };
-    await nextTick();
-    expect(panel.target.querySelector('.preview-chat-overlay')).toBeNull();
-    expect(panel.target.querySelector('.preview-chat-launcher')).toBeNull();
-    expect(el.querySelector('textarea')).toBe(input);
     panel.expanded.value = false;
     await nextTick();
     expect(el.querySelector('[data-test-chat]')).toBe(chat);

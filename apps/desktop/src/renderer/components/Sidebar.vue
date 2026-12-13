@@ -30,7 +30,6 @@ import HistoryNavButtons from './window/HistoryNavButtons.vue';
 import { RcDeviceSwitcher, SessionListPanel, useAnchoredMenu } from '@moonshot-ai/app-components';
 import { hasCustomTitleBar, hasDesktopBridge, isLinuxDesktop, isMacosDesktop } from '@moonshot-ai/app-core/lib';
 import type { WorkspaceView } from '../types';
-import { useVibrancy } from '../composables/useVibrancy';
 import { useSessionMentions, useSidebarTabs } from '@moonshot-ai/app-core/composables';
 import { resolvedBindingKeys, shortcutTooltip } from '../composables/useShortcuts';
 import { canOpenDirectoryInNative, openDirectoryInNative } from '../lib/nativeOpenIn';
@@ -44,7 +43,6 @@ import HostedChatSidebarTabs from '../hostedChat/HostedChatSidebarTabs.vue';
 
 const { t } = useI18n();
 
-const { vibrancy } = useVibrancy();
 
 const desktopBridge = hasDesktopBridge();
 const isDev = import.meta.env.DEV && desktopBridge;
@@ -346,7 +344,6 @@ async function chooseBackend(name: BackendName): Promise<void> {
       'macos-desktop': isMacosDesktop,
       'custom-titlebar': hasCustomTitleBar,
       'history-nav': sessionMentions,
-      vibrancy,
       collapsed,
       moving: moving && !dragging,
     }"
@@ -580,6 +577,9 @@ async function chooseBackend(name: BackendName): Promise<void> {
   --sb-pad-x: 28px;
   --sb-gutter: 16px;
   --sb-gap: 11px;
+  --sb-button-height: 36px;
+  --sb-button-radius: 10px;
+  --sb-button-row-gap: 1px;
   --sb-action-inset: calc((max(var(--text-sm) * var(--leading-tight), var(--p-ic-md)) + 2 * var(--space-2) - var(--icon-button-sm)) / 2);
   --sb-hover: var(--color-hover);
   --sb-selected: var(--color-accent-soft);
@@ -587,12 +587,6 @@ async function chooseBackend(name: BackendName): Promise<void> {
 }
 .side :deep(:is(input, textarea, [contenteditable='true'])) {
   user-select: text;
-}
-.side.macos-desktop.vibrancy { background: var(--color-sidebar-tint, transparent); }
-.side.macos-desktop.vibrancy .ch,
-.side.macos-desktop.vibrancy .sidebar-actions,
-.side.macos-desktop.vibrancy .side-footer {
-  background: transparent;
 }
 .side.moving {
   transition: width var(--motion-layout), visibility var(--motion-layout);
@@ -745,7 +739,7 @@ async function chooseBackend(name: BackendName): Promise<void> {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
-  gap: 3px var(--space-2);
+  gap: var(--sb-button-row-gap) var(--space-2);
   padding: 0 var(--sb-inset) 20px;
   flex: none;
   position: relative;
@@ -757,18 +751,20 @@ async function chooseBackend(name: BackendName): Promise<void> {
 }
 
 .btn-new-chat,
-.dashboard-entry {
+.dashboard-entry,
+.search {
   grid-column: 1 / -1;
-  min-height: 42px;
-  padding: 10px 12px;
+  min-height: var(--sb-button-height);
+  box-sizing: border-box;
+  padding: 6px 12px;
   border: none;
-  border-radius: 7px;
+  border-radius: var(--sb-button-radius);
   font-size: 14px;
   font-weight: 400;
   color: var(--color-text-muted);
 }
 .btn-new-chat {
-  margin-bottom: 9px;
+  margin-bottom: 7px;
   background: var(--color-accent);
   color: var(--color-text-on-accent);
 }
@@ -804,16 +800,11 @@ async function chooseBackend(name: BackendName): Promise<void> {
 }
 
 .search {
-  grid-column: 1 / -1;
   display: flex;
   align-items: center;
   gap: var(--sb-gap);
   width: 100%;
   margin: 0;
-  min-height: 42px;
-  padding: 10px 12px;
-  border: none;
-  border-radius: 7px;
   background: transparent;
   color: var(--color-text);
   font: inherit;
@@ -858,13 +849,6 @@ async function chooseBackend(name: BackendName): Promise<void> {
   padding: 0 var(--space-1);
   overflow: hidden;
 }
-.side.macos-desktop.vibrancy .status-seg {
-  background: var(--color-selected);
-}
-.side.macos-desktop.vibrancy .status-seg :deep(.ui-seg__item.is-on) {
-  background: color-mix(in srgb, var(--color-surface-raised) 72%, transparent);
-}
-
 .side-footer {
   flex: none;
   position: relative;
@@ -955,7 +939,6 @@ async function chooseBackend(name: BackendName): Promise<void> {
   background: var(--color-accent-soft);
   color: var(--color-accent);
   font-weight: 600;
-  border-radius: 7px;
 }
 .sidebar-actions .plugin-entry svg { width: 20px; height: 20px; flex: none; }
 
@@ -964,7 +947,18 @@ async function chooseBackend(name: BackendName): Promise<void> {
 .side-footer :deep(.user-menu-trigger > svg) { width: 32px; height: 32px; padding: 7px; border-radius: 9px; background: var(--color-accent-soft); color: var(--color-accent); }
 .side :deep(.sb-sec-label) { padding: 0 8px 8px; font-size: 12px; font-weight: 400; color: var(--color-text-muted); text-transform: none; }
 .side :deep(.sb-sec-fold) { opacity: 1; }
-.side :deep(.sessions .se) { border-radius: 5px; font-size: 13px; }
+.side :deep(.se) {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  box-sizing: border-box;
+  min-height: var(--sb-button-height);
+  border-radius: var(--sb-button-radius);
+  font-size: 13px;
+}
+.side :deep(.sessions .se + .se),
+.side :deep(.sessions .se.flat + .se.flat) { margin-top: var(--sb-button-row-gap); }
+.side :deep(.pinned--workspace .pin-row + .pin-row) { padding-top: var(--sb-button-row-gap); }
 .side :deep(.se.on) { color: var(--color-accent); }
 .side :deep(.sessions .empty) { padding: 14px 8px; text-align: left; color: var(--color-text-faint); font-size: 12px; }
 </style>

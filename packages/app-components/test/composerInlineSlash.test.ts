@@ -80,11 +80,12 @@ let submitted: string[] = [];
 let sessionSeq = 0;
 let currentSid = '';
 
-function mountComposer(extraAddItems?: { label: string; action: () => void }[]): void {
+function mountComposer(extraAddItems?: { label: string; action: () => void }[], addAction?: { label: string; action: () => void }): void {
   submitted = [];
   app = createApp({
     render: () => h(Composer, {
       extraAddItems,
+      addAction,
       onSubmit: (payload: { text: string }) => { submitted.push(payload.text); },
     }),
   });
@@ -176,6 +177,19 @@ afterEach(() => {
 });
 
 describe('Composer inline slash menu', () => {
+  it('opens the workspace dialog directly on one click without showing the Add menu', async () => {
+    const action = vi.fn();
+    app?.unmount();
+    mountComposer(undefined, { label: '添加共享资料', action });
+    await nextTick();
+    const button = host.querySelector<HTMLButtonElement>('.composer-attach')!;
+    expect(button.getAttribute('aria-label')).toBe('添加共享资料');
+    button.click();
+    await nextTick();
+    expect(action).toHaveBeenCalledOnce();
+    expect(host.querySelector('.add-menu')).toBeNull();
+  });
+
   it('shows and runs multiple workspace-specific Add menu actions', async () => {
     const addMaterials = vi.fn();
     const addPlugin = vi.fn();

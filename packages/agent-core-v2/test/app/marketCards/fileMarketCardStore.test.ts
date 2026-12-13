@@ -15,6 +15,7 @@ import {
   writeFile,
 } from 'node:fs/promises';
 import { join } from 'node:path';
+import { ErrorCodes } from '#/errors';
 import { createTestHome, deferred } from '@moonshot-ai/testkit/fixtures';
 import { expect, it, onTestFinished, vi } from 'vitest';
 import lockfile from 'proper-lockfile';
@@ -271,9 +272,10 @@ it.each(['removed', 'replaced', 'parent-replaced'])(
     expect(await restored.readArtifact('ws', cardId, good.lastAttempt!.runId, 'raw')).toEqual(raw);
   }
 );
-it('does not redirect card creation to an additional directory when the primary root is missing', async () => {
+it('reports a missing primary root even when an additional directory is available', async () => {
   const { store, home, project, update } = await seeded();
   update({ root: join(home.workspace, 'missing'), additionalDirs: [project.root] });
+  await expect(store.list('ws')).rejects.toMatchObject({ code: ErrorCodes.WORKSPACE_NOT_FOUND });
   await expect(store.create('ws', { ...input, idempotencyKey: 'two' }, binding)).rejects.toMatchObject({
     code: 'ENOENT',
   });

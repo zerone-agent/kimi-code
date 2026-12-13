@@ -16,7 +16,7 @@ afterEach(() => {
 });
 
 const t = (key: string) => key;
-const allOpen = { diff: true, browser: true, term: true, btw: true, files: true, dashboard: true };
+const allOpen = { browser: true, btw: true, files: true, dashboard: true };
 
 it('only offers the workbench in a bound conversation', () => {
   expect(panelLauncherItems(allOpen, t).some(item => item.type === 'workbench')).toBe(false);
@@ -29,9 +29,7 @@ describe('panelLauncherShortcutKeys', () => {
   it('renders the resolved macOS glyphs for each launcher entry', () => {
     stubPlatform('MacIntel');
     vi.stubGlobal('kimiDesktop', {});
-    expect(formatShortcutText(panelLauncherShortcutKeys('diff'))).toEqual(['⌃', '⇧', 'G']);
     expect(formatShortcutText(panelLauncherShortcutKeys('browser'))).toEqual(['⌘', 'T']);
-    expect(formatShortcutText(panelLauncherShortcutKeys('term'))).toEqual(['⌃', '`']);
     expect(formatShortcutText(panelLauncherShortcutKeys('btw'))).toEqual(['⌥', '⌘', 'B']);
     expect(formatShortcutText(panelLauncherShortcutKeys('files'))).toEqual(['⇧', '⌘', 'E']);
   });
@@ -39,9 +37,7 @@ describe('panelLauncherShortcutKeys', () => {
   it('renders modifier names on non-Apple platforms', () => {
     stubPlatform('Win32');
     vi.stubGlobal('kimiDesktop', {});
-    expect(formatShortcutText(panelLauncherShortcutKeys('diff'))).toEqual(['Ctrl', 'Shift', 'G']);
     expect(formatShortcutText(panelLauncherShortcutKeys('browser'))).toEqual(['Ctrl', 'T']);
-    expect(formatShortcutText(panelLauncherShortcutKeys('term'))).toEqual(['Ctrl', '`']);
     expect(formatShortcutText(panelLauncherShortcutKeys('btw'))).toEqual(['Alt', 'Ctrl', 'B']);
     expect(formatShortcutText(panelLauncherShortcutKeys('files'))).toEqual(['Shift', 'Ctrl', 'E']);
   });
@@ -49,8 +45,8 @@ describe('panelLauncherShortcutKeys', () => {
   it('follows user shortcut overrides', () => {
     stubPlatform('MacIntel');
     vi.stubGlobal('kimiDesktop', {});
-    setShortcutBinding('openDiffTab', 'ctrl+shift+j');
-    expect(formatShortcutText(panelLauncherShortcutKeys('diff'))).toEqual(['⌃', '⇧', 'J']);
+    setShortcutBinding('toggleFilesPanel', 'ctrl+shift+j');
+    expect(formatShortcutText(panelLauncherShortcutKeys('files'))).toEqual(['⌃', '⇧', 'J']);
   });
 });
 
@@ -59,25 +55,23 @@ describe('panelLauncherItems', () => {
     vi.stubGlobal('kimiDesktop', {});
     const original = panelLauncherItems(allOpen, t);
     const bound = panelLauncherItems({ ...allOpen, workbench: true }, t);
-    expect(bound.map(item => item.type)).toEqual(['workbench', 'diff', 'browser', 'term', 'files', 'dashboard', 'btw']);
+    expect(bound.map(item => item.type)).toEqual(['workbench', 'browser', 'files', 'dashboard', 'btw']);
     expect(bound.slice(1)).toEqual(original);
   });
 
   it('prepends the workbench to the same web actions without claiming desktop capabilities', () => {
     const bound = panelLauncherItems({ ...allOpen, workbench: true }, t);
-    expect(bound.map(item => item.type)).toEqual(['workbench', 'diff', 'files', 'dashboard', 'btw']);
+    expect(bound.map(item => item.type)).toEqual(['workbench', 'files', 'dashboard', 'btw']);
     expect(bound.slice(1)).toEqual(panelLauncherItems(allOpen, t));
   });
 
-  it('orders dashboard with the other launcher entries and applies availability', () => {
+  it('omits Changes and Terminal while preserving the remaining order and availability', () => {
     vi.stubGlobal('kimiDesktop', {});
-    const items = panelLauncherItems({ ...allOpen, term: false }, t);
-    expect(items.map((item) => item.type)).toEqual(['diff', 'browser', 'term', 'files', 'dashboard', 'btw']);
-    expect(items.map((item) => item.disabled)).toEqual([false, false, true, false, false, false]);
+    const items = panelLauncherItems({ ...allOpen, browser: false }, t);
+    expect(items.map((item) => item.type)).toEqual(['browser', 'files', 'dashboard', 'btw']);
+    expect(items.map((item) => item.disabled)).toEqual([true, false, false, false]);
     expect(items.map((item) => item.label)).toEqual([
-      'panel.tabs.diff',
       'panel.tabs.browser',
-      'panel.tabs.term',
       'panel.tabs.files',
       'panel.tabs.dashboard',
       'sideChat.title',
@@ -97,17 +91,17 @@ describe('panelLauncherItems', () => {
   it('hides native entries and shortcut hints without the desktop bridge', () => {
     stubPlatform('MacIntel');
     const items = panelLauncherItems(allOpen, t);
-    expect(items.map((item) => item.type)).toEqual(['diff', 'files', 'dashboard', 'btw']);
-    expect(items.map((item) => item.disabled)).toEqual([false, false, false, false]);
+    expect(items.map((item) => item.type)).toEqual(['files', 'dashboard', 'btw']);
+    expect(items.map((item) => item.disabled)).toEqual([false, false, false]);
     for (const item of items) {
       expect(item.keys, item.type).toEqual([]);
     }
   });
 
   it('keeps availability flags on the remaining entries without the desktop bridge', () => {
-    const items = panelLauncherItems({ ...allOpen, diff: false, dashboard: false }, t);
-    expect(items.map((item) => item.type)).toEqual(['diff', 'files', 'dashboard', 'btw']);
-    expect(items.map((item) => item.disabled)).toEqual([true, false, true, false]);
+    const items = panelLauncherItems({ ...allOpen, dashboard: false }, t);
+    expect(items.map((item) => item.type)).toEqual(['files', 'dashboard', 'btw']);
+    expect(items.map((item) => item.disabled)).toEqual([false, true, false]);
   });
 
   it('lists the inspector last only while debug mode is on', () => {

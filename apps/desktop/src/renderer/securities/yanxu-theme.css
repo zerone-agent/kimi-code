@@ -1,3 +1,24 @@
+:root {
+  --yanxu-page-width: 832px;
+  --yanxu-page-gutter: 16px;
+  --yanxu-card-radius: 14px;
+  --yanxu-control-radius: 10px;
+  --yanxu-control-height: 32px;
+  --yanxu-card-gap: 12px;
+}
+
+.yanxu-compact-page .ui-button:not(.ui-button--text) {
+  box-sizing: border-box;
+  height: var(--yanxu-control-height);
+  padding-inline: 10px;
+  border-radius: var(--yanxu-control-radius);
+  font-size: 13px;
+}
+
+.yanxu-compact-page .ui-button__content {
+  gap: 6px;
+}
+
 .yanxu-theme {
   --color-bg: light-dark(#fff, #181d29);
   --color-surface: light-dark(#f5f7fa, #1e2534);
@@ -36,3 +57,14 @@
 .yanxu-theme :where(button, input, select, textarea):focus-visible {
   outline-color: var(--color-accent);
 }
+
+.yanxu-preview-header { display: flex; align-items: flex-start; justify-content: space-between; flex-wrap: wrap; gap: 8px 16px; padding: 14px 16px 10px; border-bottom: 1px solid var(--color-line); flex: none; }
+.yanxu-preview-heading { flex: 1 1 300px; min-width: 0; }
+.yanxu-preview-heading h1 { font-size: 20px; font-weight: 600; line-height: 1.35; margin: 0 0 6px; overflow-wrap: anywhere; }
+.yanxu-preview-heading > p { font-size: 11px; color: var(--color-text-muted); display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 0; }
+.yanxu-preview-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+
+.yanxu-start-brand h1 { display: flex; align-items: center; justify-content: center; gap: 14px; margin: 0; font-size: 32px; font-weight: 600; line-height: 1.4; letter-spacing: .5px; }
+.yanxu-start-brand h1::before { content: ''; width: 5px; height: 29px; border-radius: 1px; background: #ab392a; }
+.yanxu-start-brand p { margin: 12px 0 0; color: #5f6b7c; font-size: 14px; letter-spacing: 1px; }
+@media (max-width: 650px) { .yanxu-start-brand h1 { font-size: 26px; } }

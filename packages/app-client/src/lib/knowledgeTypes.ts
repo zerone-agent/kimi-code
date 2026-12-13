@@ -1,7 +1,7 @@
 export type AssetScope = 'mine' | 'team' | 'local';
 export type AssetType = 'meeting' | 'note' | 'report';
 export type AssetAccess = 'edit' | 'read';
-export type AssetSourceKind = 'meeting' | 'meeting-transcript' | 'artifact' | 'sample' | 'local';
+export type AssetSourceKind = 'meeting' | 'meeting-transcript' | 'artifact' | 'sample' | 'local' | 'upload';
 
 export interface AssetSource {
   kind: AssetSourceKind;
@@ -10,6 +10,13 @@ export interface AssetSource {
   containerId?: string;
   containerName?: string;
   artifactId?: string;
+}
+
+export interface KnowledgeFileMeta {
+  fileName: string;
+  mediaType: string;
+  base64: string;
+  size: number;
 }
 
 export interface AssetSnapshot {
@@ -37,6 +44,7 @@ export interface KnowledgeAsset {
   updatedAt: string;
   access: AssetAccess;
   local: boolean;
+  file?: KnowledgeFileMeta;
 }
 
 export type LibraryFilter = 'all' | 'recent' | 'local';

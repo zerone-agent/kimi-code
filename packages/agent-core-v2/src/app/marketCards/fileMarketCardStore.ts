@@ -415,7 +415,16 @@ export class FileMarketCardStore {
   private async roots(workspaceId: string, requireAllRoots = false) {
     const project = await this.projects.get(workspaceId);
     if (!project || project.id !== workspaceId) throw new Error2(ErrorCodes.WORKSPACE_NOT_FOUND, 'Workspace not found');
-    const roots = new Set([await realpath(project.root)]);
+    let root: string;
+    try {
+      root = requireAllRoots ? await realpath(project.root) : await availableRoot(project.root);
+    } catch (error) {
+      if (error instanceof MarketCardDirectoryUnavailableError) {
+        throw new Error2(ErrorCodes.WORKSPACE_NOT_FOUND, 'Workspace directory not found');
+      }
+      throw error;
+    }
+    const roots = new Set([root]);
     for (const path of project.additionalDirs) {
       try {
         roots.add(await availableRoot(path));

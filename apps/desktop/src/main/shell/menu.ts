@@ -229,7 +229,6 @@ const MENU_SHORTCUT_DEFAULTS: Record<string, string | null> = {
   newSession: 'mod+n',
   closeSessionView: 'mod+w',
   openFolder: 'mod+o',
-  toggleTerminal: 'ctrl+`',
 };
 
 let menuShortcutOverrides: Record<string, string | null> = {};
@@ -496,7 +495,6 @@ export function menuTemplate(
       {
         id: 'toggle-terminal',
         label: strings.toggleTerminal,
-        accelerator: bindingToAccelerator(menuBinding(shortcutOverrides, 'toggleTerminal')),
         click: () => {
           showMainWindow();
           sendToRenderer(IPC.menuAction, 'toggle-terminal');

@@ -189,6 +189,7 @@ const props = defineProps<{
   deferSubmitReset?: boolean;
   draftScopeKey?: string;
   placeholderText?: string;
+  addAction?: { label: string; action: () => void };
   extraAddItems?: readonly { label: string; icon?: IconName; action: () => void }[];
   extraBuiltinCommands?: readonly SlashCommand[];
   onCaptureScreenshot?: () => void;
@@ -1165,12 +1166,14 @@ const {
         title: item.title,
         body: contextTextOf(item),
         source: 'meeting' as const,
+        updatedAt: item.updatedAt,
       }));
     const assets = libraryStore().assets.map((asset) => ({
       id: asset.id,
       title: asset.title,
       body: asset.body,
       source: 'library' as const,
+      updatedAt: Date.parse(asset.updatedAt) || 0,
     }));
     return [...meetings, ...assets];
   },
@@ -3888,12 +3891,12 @@ watch(() => client.activeSessionId.value, () => { closeDropdown(); closePermDrop
             v-else-if="!isSideChat"
             class="composer-attach"
             size="md"
-            :label="t('composer.addMenu')"
-            :tooltip="t('composer.addMenu')"
-            aria-haspopup="menu"
-            :aria-expanded="addMenuOpen"
+            :label="addAction?.label ?? t('composer.addMenu')"
+            :tooltip="addAction?.label ?? t('composer.addMenu')"
+            :aria-haspopup="addAction ? 'dialog' : 'menu'"
+            :aria-expanded="addAction ? undefined : addMenuOpen"
             @mousedown.prevent
-            @click.stop="toggleAddMenu"
+            @click.stop="addAction ? addAction.action() : toggleAddMenu()"
           >
             <Icon name="plus" />
           </IconButton>

@@ -1,6 +1,8 @@
-import { visibilityClientKind, type Scope } from '@moonshot-ai/agent-core-v2';
+import { IPluginService, IProjectInstanceManager, visibilityClientKind, type Scope } from '@moonshot-ai/agent-core-v2';
 import { IDashboardService } from '@moonshot-ai/agent-core-v2/app/dashboard/dashboardService';
 import { DashboardError } from '@moonshot-ai/agent-core-v2/app/dashboard/dashboardStore';
+import { createDatasourceHistory, createDatasourceQuote } from '@moonshot-ai/agent-core-v2/app/dashboard/datasourceHistory';
+import { KimiDatasourceConnection } from '@moonshot-ai/agent-core-v2/app/marketCards/kimiDatasource';
 import { IDashboardMarketData } from '@moonshot-ai/agent-core-v2/app/dashboard/marketData';
 import { z } from 'zod';
 import { errEnvelope, okEnvelope } from '../envelope';
@@ -32,6 +34,12 @@ export function registerDashboardRoutes(app: GetRouteHost & PostRouteHost, core:
   const service = () => core.accessor.get(IDashboardService);
   const visibility = (req: { headers: Record<string, unknown> }) => visibilityClientKind(callerClientKind(core, req.headers));
   const market = core.accessor.get(IDashboardMarketData);
+  const datasource = new KimiDatasourceConnection(core.accessor.get(IPluginService), core.accessor.get(IProjectInstanceManager));
+  const marketWorkspace = async (dashboardId: string | undefined, req: { headers: Record<string, unknown> }) => {
+    if (!dashboardId) return;
+    const board = await service().get(dashboardId, visibility(req));
+    return board.workspace_id ?? board.execution_workspace_id;
+  };
   const common = {
     tags: ['dashboards'], querystring: z.strictObject({}),
     errors: {
@@ -60,8 +68,17 @@ export function registerDashboardRoutes(app: GetRouteHost & PostRouteHost, core:
       querystring: z.strictObject({ query: z.string().trim().min(1).max(100) }), success: { data: z.object({ items: z.array(dashboardSecuritySchema) }) } },
     async (req, reply) => { reply.send(okEnvelope({ items: await market.search(req.query.query) }, req.id)); }),
     defineRoute({ ...common, method: 'POST', path: '/dashboard-market/quotes', operationId: 'getDashboardQuotes', body: dashboardQuotesSchema, success: { data: z.object({ items: z.array(dashboardSnapshotSchema) }) } },
-    async (req, reply) => { reply.send(okEnvelope({ items: await market.snapshots(req.body.symbols) }, req.id)); }),
+    async (req, reply) => {
+      const workspaceId = await marketWorkspace(req.body.dashboard_id, req);
+      const quoteSource = workspaceId ? { workspaceId, read: createDatasourceQuote(datasource, workspaceId) } : undefined;
+      reply.send(okEnvelope({ items: await market.snapshots(req.body.symbols, undefined, quoteSource) }, req.id));
+    }),
     defineRoute({ ...common, method: 'POST', path: '/dashboard-market/series', operationId: 'getDashboardSeries', body: dashboardSeriesQuerySchema, success: { data: dashboardSeriesSchema } },
-    async (req, reply) => { reply.send(okEnvelope(await market.series(req.body.symbol, req.body.days, req.body.adjustment), req.id)); }),
+    async (req, reply) => {
+      const { dashboard_id, symbol, days, adjustment } = req.body;
+      const workspaceId = await marketWorkspace(dashboard_id, req);
+      const history = workspaceId ? { workspaceId, read: createDatasourceHistory(datasource, workspaceId) } : undefined;
+      reply.send(okEnvelope(await market.series(symbol, days, adjustment, undefined, history), req.id));
+    }),
   ], { errorResponse: dashboardErrorEnvelope });
 }
