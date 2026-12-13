@@ -163,7 +163,7 @@ export function useSecurities() {
       commit({
         ...current(),
         uploaded: [...uploaded.value.filter((item) => item.id !== skill.id), skill],
-        installed: [...new Set([...installed.value, skill.id])],
+        installed: installed.value.filter((id) => id !== skill.id),
       }),
   };
 }

@@ -1,5 +1,5 @@
+import { kimiFinanceSkills, securitiesTaskPrompt, workbenchPluginId, workbenchSkillName, type SecuritiesSkill } from '../components/securities/catalog';
 import { roleInstructions } from './roleTasks';
-import { kimiFinanceSkills, securitiesTaskPrompt, type SecuritiesSkill } from '../components/securities/catalog';
 import { openFinanceSkills } from '../components/securities/openFinanceCatalog';
 import type { ZeroneSkill } from '../components/securities/zeroneSkills';
 import { marketBriefPrompt, recommendationSkill, workbenchRecommendations } from './recommendations';
@@ -22,7 +22,9 @@ export function workbenchSkillCatalog(
   function register(name: string, title: string, category: string): void {
     catalog.set(name, { title, category, common: preferred[role].includes(category) });
   }
-  for (const skill of [...local.filter(item => item.source !== 'mine'), ...kimiFinanceSkills, ...openFinanceSkills]) {
+  for (const skill of [...local, ...kimiFinanceSkills, ...openFinanceSkills]) {
+    if (!skill.nativeSkill) register(`${workbenchPluginId(skill)}:${workbenchSkillName(skill)}`, skill.title, skill.category);
+    if (skill.source === 'mine') continue;
     for (const name of [skill.title, skill.id, skill.nativeSkill, skill.id.replace(/^kimi:/, ''), skill.nativeSkill?.split(':').at(-1)]) {
       if (name) register(name, skill.title, skill.category);
     }

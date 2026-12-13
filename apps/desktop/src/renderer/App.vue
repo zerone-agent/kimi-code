@@ -1754,6 +1754,10 @@ async function openSecuritiesTask(skill: SecuritiesSkill | undefined, text: stri
     return;
   }
   if (!securities.selectRole(role) || !securities.bindWorkspace(workspaceId)) return;
+  if (skill?.nativeSkill && client.activeWorkspaceTrust.value === true) {
+    await modelsStore().loadSkillsForWorkspace(workspaceId);
+    if (client.activeWorkspaceId.value !== workspaceId || client.activeSessionId.value) return;
+  }
   await nextTick();
   conversationPaneRef.value?.insertSecuritiesPrompt(title, text, '', skill?.nativeSkill);
   conversationPaneRef.value?.focusComposer();
