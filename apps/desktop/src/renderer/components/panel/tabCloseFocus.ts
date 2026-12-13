@@ -1,7 +1,7 @@
 import { nextTick } from 'vue';
 
 export function focusClosedPanelToggle(): void {
-  const toggle = document.querySelector<HTMLElement>('.right-panel-toggle');
+  const toggle = document.querySelector<HTMLElement>('.right-panel-toggle, .workbench-panel-toggle');
   if (toggle && toggle.getClientRects().length > 0) { toggle.focus(); return; }
   const candidates = [
     ...document.querySelectorAll<HTMLElement>('.ch-panel, .session-admin .sa-back'),

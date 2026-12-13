@@ -5,6 +5,7 @@ export default {
   closeToRight: 'Close Tabs to the Right',
   closeAll: 'Close All Tabs',
   tabs: {
+    workbench: 'Workbench',
     dashboard: 'Dashboard',
     diff: 'Changes',
     file: 'File',

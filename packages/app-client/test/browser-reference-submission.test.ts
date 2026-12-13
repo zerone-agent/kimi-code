@@ -2,7 +2,7 @@ import { commandArgumentText, commandPromptContent } from '../src/lib/commandPro
 import { describe, expect, it } from 'vitest';
 import { browserReferenceNode, composerSchema, createComposerSnapshot, docToText, parseComposerSnapshot } from '@moonshot-ai/app-composer/model';
 import type { BrowserCapture } from '@moonshot-ai/app-core/browser-reference';
-import { buildPromptContent, buildPromptMetadata } from '../src/lib/browserReferenceSubmission';
+import { buildPromptContent, buildPromptMetadata, skillActivationArgs } from '../src/lib/browserReferenceSubmission';
 import { prepareMergedPromptSnapshots } from '../src/lib/composerMessageSnapshot';
 import type { PromptEnvelopeContent } from '../src/client/types';
 
@@ -24,6 +24,11 @@ function prompt(fileId = 'image-file') {
 }
 
 describe('browser reference model content', () => {
+  it('normalizes skill retry arguments like the first activation while retaining the skill pill', () => {
+    const args = '[review](kimi-code://skill/review) inspect [report.txt](kimi-code-composer://attachments/1)';
+    expect(skillActivationArgs(args)).toBe('[review](kimi-code://skill/review) inspect report.txt');
+  });
+
   it('sends text evidence without requiring an explicitly omitted failed screenshot', () => {
     const input = prompt();
     input.snapshot.browserReferences!.forEach((reference) => { reference.includeScreenshot = false; });

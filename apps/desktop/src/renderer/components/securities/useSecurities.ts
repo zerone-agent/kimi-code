@@ -37,11 +37,19 @@ function isSkill(value: unknown): value is SecuritiesSkill {
   );
 }
 
-function load(): void {
-  if (loaded) return;
+function load(refresh = false): void {
+  if (loaded && !refresh) return;
   loaded = true;
   const saved = safeGetString(storageKey);
-  if (saved === null) return;
+  if (saved === null) {
+    if (refresh) {
+      installed.value = [];
+      uploaded.value = [];
+      workspaceByRole.value = {};
+      role.value = 'research';
+    }
+    return;
+  }
   try {
     const value: unknown = JSON.parse(saved);
     if (!value || typeof value !== 'object') throw new Error('invalid');
@@ -69,6 +77,7 @@ function load(): void {
     ) {
       throw new Error('invalid');
     }
+    error.value = '';
     role.value = state.role as SecuritiesRole;
     installed.value = state.installed;
     uploaded.value = state.uploaded;
@@ -107,6 +116,10 @@ function current() {
     uploaded: uploaded.value,
     workspaceByRole: workspaceByRole.value,
   };
+}
+
+export function refreshSecurities(event: StorageEvent): void {
+  if (event.key === storageKey || event.key === null) load(true);
 }
 
 export function useSecurities() {

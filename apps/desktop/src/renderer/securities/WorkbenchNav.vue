@@ -1,8 +1,11 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
+import type { SessionDisplayStatus } from '@moonshot-ai/app-core/lib';
 import { Icon } from '@moonshot-ai/app-ui';
-import { newSession, openSession, securities, type Desk, type Session } from './state';
+import { newSession, openSession, workbenchSessionTitle, securities, type Desk, type Session } from './state';
 import WorkbenchSessionRow from './WorkbenchSessionRow.vue';
+
+const props = withDefaults(defineProps<{ realStatuses?: Record<string, SessionDisplayStatus>; realTitles?: Record<string, string> }>(), { realStatuses: () => ({}), realTitles: () => ({}) });
 
 const showArchived = ref(false);
 const expandedCustomer = ref<{ deskId: string; name: string } | null>(null);
@@ -34,7 +37,7 @@ function sessions(desk: Desk, customer: string): Session[] {
     .filter((session) => session.customer === customer && session.archived === showArchived.value)
     .toSorted(
       (a, b) =>
-        Number(Boolean(b.isGeneralHome)) - Number(Boolean(a.isGeneralHome)) || b.updated - a.updated
+        Number(Boolean(b.isGeneralHome)) - Number(Boolean(a.isGeneralHome))
     );
 }
 function customers(desk: Desk): string[] {
@@ -45,6 +48,24 @@ function customers(desk: Desk): string[] {
         .map((item) => item.customer)
     ),
   ];
+}
+function sessionTitle(session: Session): string {
+  return workbenchSessionTitle(session, session.kimiSessionId ? props.realTitles[session.kimiSessionId] : undefined);
+}
+function sessionStatusLabel(session: Session): string {
+  if (session.kimiSessionId) {
+    switch (props.realStatuses[session.kimiSessionId]) {
+      case 'running': return '生成中';
+      case 'awaiting-question': return '待回答';
+      case 'awaiting-approval': return '待确认';
+      case 'aborted': return '执行失败';
+      case 'unread': return '有新内容';
+      default: return '';
+    }
+  }
+  if (session.status === 'loading') return '演示中';
+  if (session.status === 'waiting') return '待回答';
+  return '';
 }
 function rename(session: Session): void {
   const name = window.prompt('对话名称', session.name);
@@ -79,10 +100,12 @@ function rename(session: Session): void {
       </button>
     </div>
     <div v-for="desk in securities.desks" :key="desk.id" class="desk">
-      <div class="desk-line">
+      <div class="desk-line" :class="{ active: securities.active && securities.deskId === desk.id }">
         <button type="button" class="desk-name" :aria-expanded="securities.expanded.includes(desk.id)" @click="toggleDesk(desk)">
           <Icon :name="securities.expanded.includes(desk.id) ? 'chevron-down' : 'chevron-right'" size="sm" />
-          <Icon name="folder" size="sm" />
+          <svg class="desk-folder" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+            <path d="M5 4h4l3 3h7a2 2 0 0 1 2 2v8a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-11a2 2 0 0 1 2 -2" />
+          </svg>
           <span>{{ desk.name }}</span>
         </button>
         <button
@@ -98,7 +121,9 @@ function rename(session: Session): void {
         <WorkbenchSessionRow
           v-for="session in sessions(desk, '')"
           :key="session.id"
-          :session="session"
+          :archived="session.archived"
+          :title="sessionTitle(session)"
+          :status-label="sessionStatusLabel(session)"
           :selected="securities.active && securities.sessionId === session.id"
           @open="openSession(desk, session)"
           @rename="rename(session)"
@@ -123,7 +148,9 @@ function rename(session: Session): void {
             v-show="isCustomerExpanded(desk, customer) || showArchived"
             :key="session.id"
             class="customer-session"
-            :session="session"
+            :archived="session.archived"
+            :title="sessionTitle(session)"
+            :status-label="sessionStatusLabel(session)"
             :selected="securities.active && securities.sessionId === session.id"
             @open="openSession(desk, session)"
             @rename="rename(session)"
@@ -133,7 +160,7 @@ function rename(session: Session): void {
       </div>
     </div>
     <button
-      v-if="securities.desks.length"
+      v-if="showArchived || securities.desks.some((desk) => desk.sessions.some((session) => session.archived))"
       type="button"
       class="archive"
       @click="showArchived = !showArchived"
@@ -261,5 +288,31 @@ function rename(session: Session): void {
 button:focus-visible {
   outline: none;
   box-shadow: var(--p-focus-ring);
+}
+.desk-line.active {
+  color: #2b3f94;
+  background: #eef1fb;
+  border-radius: 7px;
+}
+:global(html[data-color-scheme='dark'] .securities-nav .desk-line.active) {
+  color: #b3c0ff;
+  background: #303b58;
+}
+@media (prefers-color-scheme: dark) {
+  :global(html[data-color-scheme='system'] .securities-nav .desk-line.active) { color: #b3c0ff; background: #303b58; }
+}
+.desk-name {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex: 1;
+  min-width: 0;
+  padding: 6px 4px;
+  border-radius: 5px;
+}
+.desk-folder {
+  flex: 0 0 17px;
+  width: 17px;
+  height: 17px;
 }
 </style>

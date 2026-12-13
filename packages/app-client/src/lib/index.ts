@@ -25,6 +25,7 @@ export * from './dockMetrics';
 export * from './dockPills';
 export * from './appViewportVars';
 export * from './worktreeManage';
+export { skillActivationArgs } from './browserReferenceSubmission';
 
 export * from './knowledgeTypes';
 export * from './knowledgeAsset';

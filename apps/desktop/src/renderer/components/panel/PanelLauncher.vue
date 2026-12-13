@@ -7,6 +7,7 @@ import { useIsMobile } from '@moonshot-ai/app-client/composables';
 import { panelLauncherItems } from '../../lib/panelLauncher';
 
 const props = defineProps<{
+  canOpenWorkbench?: boolean;
   canOpenFiles: boolean;
   canOpenDashboard: boolean;
   canOpenBrowser: boolean;
@@ -23,6 +24,7 @@ const isMobile = useIsMobile();
 const items = computed(() =>
   panelLauncherItems(
     {
+      workbench: props.canOpenWorkbench ?? false,
       files: props.canOpenFiles,
       dashboard: props.canOpenDashboard,
       browser: props.canOpenBrowser,

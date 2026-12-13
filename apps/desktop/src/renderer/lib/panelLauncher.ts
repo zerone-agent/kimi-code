@@ -15,6 +15,7 @@ export function panelLauncherShortcutKeys(type: PreviewLauncherType): string[] {
       return resolvedBindingKeys('toggleSideChat');
     case 'files':
       return resolvedBindingKeys('toggleFilesPanel');
+    case 'workbench':
     case 'dashboard':
     case 'inspector':
       return [];
@@ -30,12 +31,13 @@ export interface PanelLauncherItem {
 }
 
 export function panelLauncherItems(
-  canOpen: Record<Exclude<PreviewLauncherType, 'inspector'>, boolean>,
+  canOpen: Record<Exclude<PreviewLauncherType, 'inspector' | 'workbench'>, boolean> & { workbench?: boolean },
   t: Translator,
 ): PanelLauncherItem[] {
   const desktop = hasDesktopBridge();
   const debug = isDebugModeEnabled();
   return panelLauncherOrder
+    .filter((type) => type !== 'workbench' || canOpen.workbench)
     .filter((type) => type !== 'diff' && type !== 'term')
     .filter((type) => desktop || type !== 'browser')
     .filter((type) => debug || type !== 'inspector')

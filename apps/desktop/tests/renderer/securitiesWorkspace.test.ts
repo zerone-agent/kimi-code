@@ -39,7 +39,8 @@ vi.mock('@moonshot-ai/app-components', async () => ({
 import SharedMaterials from '../../src/renderer/components/securities/SharedMaterials.vue';
 import Home from '../../src/renderer/components/securities/SecuritiesHome.vue';
 import Capabilities from '../../src/renderer/components/securities/SecuritiesCapabilities.vue';
-import { useSecurities } from '../../src/renderer/components/securities/useSecurities';
+import { installedWorkbenchMethods } from '../../src/renderer/securities/skillCatalog';
+import { refreshSecurities, useSecurities } from '../../src/renderer/components/securities/useSecurities';
 
 let app: App | undefined;
 let host: HTMLElement;
@@ -240,6 +241,23 @@ describe('证券办公入口', () => {
     expect(client.openWorkspaceDraft).toHaveBeenLastCalledWith(
       'wealth-workspace',
     );
+  });
+
+  it('其他标签页的安装与卸载同步到工作台，目录里的未启用项不计入我的数量', async () => {
+    const securities = useSecurities();
+    const key = 'kimi-web.securities';
+    await mount(Capabilities);
+    button('技能').click();
+    await nextTick();
+    button('我的').click();
+    const methods = () => installedWorkbenchMethods('research', securities.skills.value, securities.installed.value);
+    for (const ids of [['morning', 'kimi:value-investing'], ['morning'], []]) {
+      localStorage.setItem(key, JSON.stringify({ role: 'research', installed: ids, uploaded: [] }));
+      refreshSecurities(new StorageEvent('storage', { key }));
+      await nextTick();
+      expect(host.querySelector('.skill-catalog .skill-result-count')?.textContent?.trim()).toBe(ids.length + ' 个已启用技能');
+      expect(methods().map(skill => skill.id)).toEqual(ids);
+    }
   });
 
   it('仅在全部分类展示精选，具体分类保留普通技能卡片', async () => {

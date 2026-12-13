@@ -95,3 +95,29 @@ describe('editing a pasted-text pill', () => {
     expect(editor.dom.querySelector<HTMLElement>('.pasted-text-pill')?.dataset.pastedText).toBe('edited\nbody');
   });
 });
+
+it('replaces a draft including attachment inventory and quoted materials with a single method', ({ onTestFinished }) => {
+  const rects = Object.getOwnPropertyDescriptor(Range.prototype, 'getClientRects');
+  const bounds = Object.getOwnPropertyDescriptor(Range.prototype, 'getBoundingClientRect');
+  onTestFinished(() => {
+    if (rects) Object.defineProperty(Range.prototype, 'getClientRects', rects);
+    else Reflect.deleteProperty(Range.prototype, 'getClientRects');
+    if (bounds) Object.defineProperty(Range.prototype, 'getBoundingClientRect', bounds);
+    else Reflect.deleteProperty(Range.prototype, 'getBoundingClientRect');
+  });
+  Object.defineProperty(Range.prototype, 'getClientRects', { configurable: true, value: () => [] });
+  Object.defineProperty(Range.prototype, 'getBoundingClientRect', { configurable: true, value: () => new DOMRect() });
+  const editor = mountEditor();
+  const file: AttachmentEntry = { attId: 'testfile', key: 'blob:testfile', kind: 'file', name: 'report.txt', refCount: 0, fileId: 'f-test' };
+  const text = serializeAttachment({ attId: file.attId, name: file.name, kind: 'file' });
+  const copy = buildComposerClipboardCopy(parseClipboardText(text, { reviveMentions: true }), () => file)!;
+  paste(editor, copy.plain, copy.flavor);
+  editor.insertQuote({ text: '旧材料', source: '公告' });
+  expect(editor.getSnapshot().attachmentOrder).toEqual(['testfile']);
+  const method = serializePastedText({ text: '技能 · 行业情报\n整理' });
+  editor.replaceDraft(method + '\n新任务');
+  expect(editor.getSnapshot().attachmentOrder).toEqual([]);
+  expect(editor.getText()).toBe(method + '\n新任务');
+  expect(editor.dom.querySelector('.attachment-pill')).toBeNull();
+  expect(editor.dom.querySelector('.pasted-text-pill')).not.toBeNull();
+});

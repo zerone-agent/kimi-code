@@ -1287,6 +1287,54 @@ describe('useWorkspaceState — startSessionAndActivateSkill', () => {
     expect(activateSkill).toHaveBeenCalledOnce();
   });
 
+  it('strict workbench creation does not send a prompt if its project has disappeared', async () => {
+    apiMock.submitPrompt.mockClear();
+    const state = createState();
+    workspacesStore().workspaces = [];
+    sessionsStore().setSessions([
+      { ...createSession(), id: 'sess_old', workspaceId: 'wd_derived_123456789abc', cwd: '/abs/path' },
+      ...state.sessions,
+    ]);
+    apiMock.createSession.mockRejectedValueOnce(new DaemonApiError({ code: 40410, msg: 'workspace not found', requestId: 'r' }));
+    const ws = createWorkspaceRig(state, skillDeps(vi.fn()));
+    const result = await ws.startSessionAndSendPrompt('wd_derived_123456789abc', ws.createPromptEnvelope({ text: 'test' }), { strictWorkspace: true });
+
+    expect(result.sessionId).toBeNull();
+    expect(apiMock.createSession).toHaveBeenCalledOnce();
+    expect(apiMock.submitPrompt).not.toHaveBeenCalled();
+  });
+
+  it('strict workbench creation does not fall back or activate a skill when its project is missing', async () => {
+    const state = createState();
+    workspacesStore().workspaces = [];
+    sessionsStore().setSessions([
+      { ...createSession(), id: 'sess_old', workspaceId: 'wd_derived_123456789abc', cwd: '/abs/path' },
+      ...state.sessions,
+    ]);
+    apiMock.createSession.mockRejectedValueOnce(new DaemonApiError({ code: 40410, msg: 'workspace not found', requestId: 'r' }));
+    const activateSkill = vi.fn().mockResolvedValue(undefined);
+    const ws = createWorkspaceRig(state, skillDeps(activateSkill));
+
+    await ws.startSessionAndActivateSkill('wd_derived_123456789abc', 'pre-changelog', undefined, undefined, undefined, undefined, { strictWorkspace: true });
+
+    expect(apiMock.createSession).toHaveBeenCalledOnce();
+    expect(activateSkill).not.toHaveBeenCalled();
+    expect(pushFailureSpy).toHaveBeenCalledOnce();
+  });
+
+  it('strict workbench creation does not activate a skill on a session from another project', async () => {
+    const state = createState();
+    apiMock.createSession.mockResolvedValueOnce({ ...newSession, workspaceId: 'another-project' });
+    const activateSkill = vi.fn().mockResolvedValue(undefined);
+    const ws = createWorkspaceRig(state, skillDeps(activateSkill));
+
+    await ws.startSessionAndActivateSkill('wd_1', 'pre-changelog', undefined, undefined, undefined, undefined, { strictWorkspace: true });
+
+    expect(apiMock.createSession).toHaveBeenCalledOnce();
+    expect(activateSkill).not.toHaveBeenCalled();
+    expect(pushFailureSpy).toHaveBeenCalledOnce();
+  });
+
   it('does not retry session creation without a workspace-not-found response', async () => {
     const state = createState();
     workspacesStore().workspaces = [];

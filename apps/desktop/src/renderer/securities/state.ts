@@ -1,15 +1,18 @@
 import { reactive, ref, watch } from 'vue';
+import type { WorkbenchBinding } from './persistence';
 import { v4 as randomUUID } from 'uuid';
-import { safeRemove } from '@moonshot-ai/app-core/lib';
+import { readSessionIdFromLocation, stripRcDevicePrefix, safeRemove } from '@moonshot-ai/app-core/lib';
 
-export type Role = 'research' | 'advisor';
-export type Tab = 'industry' | 'market' | 'customers' | 'shared' | 'evidence' | 'artifacts';
+export type Role = 'research' | 'advisor' | 'banking' | 'sales';
+export const roleNames: Record<Role, string> = { research: '证券分析师', advisor: '投资顾问', banking: '投行项目人员', sales: '机构销售' };
+export type Tab = 'industry' | 'market' | 'customers' | 'project' | 'reports' | 'shared' | 'evidence' | 'artifacts';
 export type DemoMode = 'normal' | 'failure' | 'partial' | 'question';
 export interface Material {
   id: string;
   name: string;
   version: string;
   kind: '公告' | '行情' | '纪要' | '文件' | '稿件';
+  provenance?: 'demo' | 'user' | 'model' | 'market';
   content: string;
   customer?: string;
   security?: string;
@@ -49,6 +52,7 @@ export interface Message {
 }
 export interface Draft {
   id: string;
+  sourceKind?: 'model';
   name: string;
   content: string;
   created: number;
@@ -56,6 +60,9 @@ export interface Draft {
   originSessionId?: string;
   draftOrigin?: string;
   draftBase?: number;
+  savedRevision?: number;
+  editorPosition?: { start: number; end: number; scroll: number; panel: number };
+  fromShared?: boolean;
   sources?: Material[];
 }
 export interface QueuedPrompt {
@@ -78,6 +85,7 @@ export interface WorkbenchView {
   compare: boolean;
   compareFirst: string;
   compareSecond: string;
+  compareThird?: string;
   compareStart: string;
   compareEnd: string;
   position: number;
@@ -92,12 +100,17 @@ export interface Session {
   isGeneralHome?: boolean;
   input: string;
   materials: Material[];
+  materialCatalog?: Material[];
   attachments: string[];
   skills: string[];
   messages: Message[];
   draft: string;
   drafts: Draft[];
   activeDraftId?: string;
+  artifactMode?: 'list' | 'edit';
+  artifactListScroll?: number;
+  evidencePage?: number;
+  artifactPage?: number;
   tab: Tab;
   archived: boolean;
   updated: number;
@@ -114,9 +127,12 @@ export interface Session {
   view?: WorkbenchView;
 }
 export interface Desk {
+  binding?: WorkbenchBinding;
   id: string;
   role: Role;
   name: string;
+  workspaceId?: string;
+  workspaceRoot?: string;
   sessions: Session[];
   shared: Material[];
   heatmap: boolean;
@@ -128,9 +144,11 @@ interface WorkbenchState {
   sessionId: string;
   desks: Desk[];
   expanded: string[];
+  defaultDeskId?: string;
 }
 
 const storageKey = 'kimi-securities-workbench-demo-v1';
+const tabStateKey = 'kimi-securities-workbench-tab-v1';
 export const storageError = ref('');
 function load(): WorkbenchState {
   try {
@@ -154,6 +172,26 @@ function load(): WorkbenchState {
           session.drafts ??= [];
           session.demoMode ??= 'normal';
         }
+      }
+      try {
+        const tab = JSON.parse(sessionStorage.getItem(tabStateKey) ?? 'null') as Pick<WorkbenchState, 'active' | 'selecting' | 'deskId' | 'sessionId'> | null;
+        const desk = restored.desks.find((item) => item.id === tab?.deskId);
+        const session = desk?.sessions.find((item) => item.id === tab?.sessionId);
+        const pathname = stripRcDevicePrefix(window.location.pathname);
+        const routeSessionId = readSessionIdFromLocation({ pathname });
+        const matchesRoute = session?.kimiSessionId ? routeSessionId === session.kimiSessionId : pathname === '/';
+        if (tab?.active && ((tab.selecting && pathname === '/') || (session && matchesRoute))) {
+          return { ...restored, ...tab };
+        }
+      } catch {
+      }
+      const pathname = stripRcDevicePrefix(window.location.pathname);
+      let hasTabState = false;
+      try { hasTabState = sessionStorage.getItem(tabStateKey) !== null; } catch { hasTabState = true; }
+      const defaultDesk = restored.desks.find((desk) => desk.id === restored.defaultDeskId);
+      const defaultSession = defaultDesk?.sessions.filter((session) => !session.archived).toSorted((a, b) => b.updated - a.updated)[0];
+      if (!hasTabState && pathname === '/' && defaultDesk && defaultSession) {
+        return { ...restored, active: true, selecting: false, deskId: defaultDesk.id, sessionId: defaultSession.id };
       }
       return { ...restored, active: false, selecting: false };
     }
@@ -181,6 +219,28 @@ watch(securities, (value) => {
 }, {
   deep: true,
 });
+watch(
+  () => [securities.active, securities.selecting, securities.deskId, securities.sessionId] as const,
+  ([active, selecting, deskId, sessionId]) => {
+    try {
+      sessionStorage.setItem(tabStateKey, JSON.stringify({ active, selecting, deskId, sessionId }));
+    } catch {
+    }
+  },
+  { flush: 'sync' },
+);
+export function clearUnboundWorkbenchSessions(): void {
+  securities.desks = securities.desks
+    .map((desk) => ({ ...desk, sessions: desk.sessions.filter((session) => Boolean(session.kimiSessionId)) }))
+    .filter((desk) => desk.sessions.length > 0);
+  securities.expanded = securities.expanded.filter((id) => securities.desks.some((desk) => desk.id === id));
+  if (!activeSession()) {
+    securities.active = false;
+    securities.selecting = false;
+    securities.deskId = '';
+    securities.sessionId = '';
+  }
+}
 export function makeId(): string {
   return randomUUID();
 }
@@ -201,7 +261,7 @@ export function bindKimiSession(session: Session, kimiSessionId: string): boolea
   target.kimiSessionId = kimiSessionId;
   return true;
 }
-export function newSession(desk: Desk, customer = ''): Session {
+export function makeSession(desk: Desk, customer = ''): Session {
   const isGeneralHome =
     desk.role === 'advisor' && !customer && !desk.sessions.some((item) => item.isGeneralHome);
   const session: Session = {
@@ -216,7 +276,7 @@ export function newSession(desk: Desk, customer = ''): Session {
     messages: [],
     draft: '',
     drafts: [],
-    tab: desk.role === 'research' ? 'industry' : 'customers',
+    tab: desk.role === 'research' ? 'industry' : desk.role === 'advisor' ? 'customers' : desk.role === 'banking' ? 'project' : 'reports',
     archived: false,
     updated: Date.now(),
     status: 'idle',
@@ -224,10 +284,21 @@ export function newSession(desk: Desk, customer = ''): Session {
     queue: [],
     queuePaused: false,
   };
+  return session;
+}
+export function newSession(desk: Desk, customer = ''): Session {
+  const session = makeSession(desk, customer);
   desk.sessions.unshift(session);
   openSession(desk, session);
   return session;
 }
+export function workbenchSessionTitle(session: Session, title?: string): string {
+  if (session.name !== '新对话' || !title) return session.name;
+  const skill = title.match(/^\[?技能 · ([^\s\]]+)/)?.[1];
+  if (!skill) return title;
+  return session.drafts.find(draft => draft.name.startsWith(skill + ' · '))?.name ?? skill;
+}
+
 export function openSession(desk: Desk, session: Session): void {
   securities.active = true;
   securities.selecting = false;
@@ -236,17 +307,23 @@ export function openSession(desk: Desk, session: Session): void {
   session.updated = Date.now();
   if (!securities.expanded.includes(desk.id)) securities.expanded.push(desk.id);
 }
-export function createDesk(role: Role, name: string): void {
+export function createDesk(role: Role, name: string, binding?: { workspaceId: string; workspaceRoot: string; sessionId: string; creationId?: string }): Desk {
   const desk: Desk = {
     id: makeId(),
     role,
-    name: name.trim() || (role === 'research' ? '证券分析师工作台' : '投资顾问工作台'),
+    name: name.trim() || `${roleNames[role]}工作台`,
+    ...(binding ? { workspaceId: binding.workspaceId, workspaceRoot: binding.workspaceRoot } : {}),
     sessions: [],
     shared: [],
     heatmap: true,
   };
   securities.desks.push(desk);
-  newSession(desk);
+  const session = newSession(desk);
+  if (binding) session.kimiSessionId = binding.sessionId;
+  if (binding?.creationId) {
+    desk.binding = { workspaceId: binding.workspaceId, creationId: binding.creationId, anchorId: binding.sessionId };
+  }
+  return desk;
 }
 export function selectCustomer(desk: Desk, customer: string): void {
   const session = desk.sessions

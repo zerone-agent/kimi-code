@@ -54,6 +54,38 @@ function createPanel(client: ReturnType<typeof createClient>) {
 }
 
 describe('usePanelTabs open policies', () => {
+  it('places the workbench first without replacing or activating the existing native tabs', () => {
+    const panel = createPanel(createClient());
+    const files = panel.openFilesPanel();
+    const browser = panel.openTab('browser', { browserId: 'browser-1' });
+    const workbench = panel.addTabInBackground('workbench');
+    expect(panel.panelTabs.value).toEqual([workbench, files, browser]);
+    expect(panel.activeTabId.value).toBe(browser.id);
+    expect(panel.openTab('workbench').id).toBe(workbench.id);
+    expect(panel.activeTabId.value).toBe(workbench.id);
+    panel.closeTab(workbench.id);
+    expect(panel.panelTabs.value).toEqual([files, browser]);
+    const reopened = panel.openTab('workbench');
+    expect(panel.panelTabs.value).toEqual([reopened, files, browser]);
+    expect(panel.sessionBrowserTabs('session-1')).toEqual([browser]);
+  });
+
+  it('keeps native tabs on session return and attaches the workbench only in its own context', async () => {
+    const client = createClient();
+    const panel = createPanel(client);
+    panel.openTab('workbench');
+    panel.openFilesPanel();
+    client.activeSessionId.value = 'session-2';
+    await nextTick();
+    expect(panel.panelTabs.value).toEqual([]);
+    client.activeSessionId.value = 'session-1';
+    await nextTick();
+    expect(panel.activeTab.value?.type).toBe('files');
+    panel.addTabInBackground('workbench');
+    expect(panel.panelTabs.value.map(tab => tab.type)).toEqual(['workbench', 'files']);
+    expect(panel.activeTab.value?.type).toBe('files');
+  });
+
   it('singleton: reopening a diff tab activates the existing one', () => {
     const panel = createPanel(createClient());
     const first = panel.openTab('diff', {});

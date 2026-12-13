@@ -25,6 +25,7 @@ describe('证券工作台存储失败', () => {
     session.status = 'loading';
     delete session.isGeneralHome;
     localStorage.setItem(storageKey, JSON.stringify(saved));
+    sessionStorage.clear();
     vi.resetModules();
     const restored = await import('../../src/renderer/securities/state');
     expect(restored.securities).toMatchObject({

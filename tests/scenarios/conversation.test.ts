@@ -42,6 +42,26 @@ const thinkingTest = base.extend<ScenarioFixtures>(
 );
 
 describe('conversation over KAP', () => {
+  test('delivers a queued skill retry and its original text to the model', async ({ kap, model }) => {
+    const skillDir = join(kap.home.workspace, '.agents', 'skills', 'retry-check');
+    await mkdir(skillDir, { recursive: true });
+    await writeFile(join(skillDir, 'SKILL.md'), '---\nname: retry-check\ndescription: Check a retry.\n---\n\nFollow RETRY-SKILL-INSTRUCTION.\n');
+    model.script(say('retry completed'));
+    const session = await kap.createSession();
+    const result = await kap.rest.post<{ prompt_id: string }>(`/api/v1/sessions/${session.id}/prompts`, {
+      content: [{ type: 'text', text: '/retry-check RETRY-ORIGINAL-QUESTION' }],
+      skills: [{ name: 'retry-check', path: join(skillDir, 'SKILL.md'), args: 'RETRY-ORIGINAL-QUESTION' }],
+    });
+    expect(result.prompt_id).toBeTruthy();
+    await kap.waitIdle(session.id);
+    const text = model.requests('main')[0]?.texts('user').join('\n') ?? '';
+    expect(text).toContain('RETRY-SKILL-INSTRUCTION');
+    expect(text).toContain('RETRY-ORIGINAL-QUESTION');
+    const turns = await kap.turns(session.id);
+    expect(turns[0]).toMatchObject({ outcome: 'completed' });
+    expect(turns[0]?.items.at(-1)).toMatchObject({ type: 'assistant_message', text: 'retry completed' });
+  });
+
   test('streams a reply live and persists the same turns', async ({ kap, model }) => {
     model.script(held('before-final-text', think('pondering', say(['Hel', 'lo'])), 2));
     const socket = await kap.connect();

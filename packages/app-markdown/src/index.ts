@@ -4,3 +4,4 @@ export { clearTableSelection, selectEntireTable, tableSelectionContextText, tabl
 export { createHistoryImageCache, HistoryImageCacheKey } from './lib/historyImages';
 export { splitFrontmatter } from './lib/frontmatter';
 export { frontmatterMetadata } from './lib/frontmatterMetadata';
+export { parseMarkdownDocument } from './lib/parseMarkdownDocument';

@@ -3,6 +3,7 @@ import type { Translator } from '@moonshot-ai/app-core/contracts';
 import type { FilePreviewRequest, TurnFileChange } from '@moonshot-ai/app-core/client';
 
 export type PanelTabType =
+  | 'workbench'
   | 'file'
   | 'files'
   | 'dashboard'
@@ -29,9 +30,9 @@ export interface PanelTabDef {
   expandable?: boolean;
 }
 
-export type PanelLauncherType = 'diff' | 'browser' | 'term' | 'files' | 'dashboard' | 'btw' | 'inspector';
+export type PanelLauncherType = 'workbench' | 'diff' | 'browser' | 'term' | 'files' | 'dashboard' | 'btw' | 'inspector';
 
-export const panelLauncherOrder: readonly PanelLauncherType[] = ['diff', 'browser', 'term', 'files', 'dashboard', 'btw', 'inspector'];
+export const panelLauncherOrder: readonly PanelLauncherType[] = ['workbench', 'diff', 'browser', 'term', 'files', 'dashboard', 'btw', 'inspector'];
 
 export interface DashboardTabPayload {
   workspaceId: string;
@@ -105,6 +106,15 @@ function baseName(path: string): string {
 }
 
 export const panelRegistry: Record<PanelTabType, PanelTabDef> = {
+  workbench: {
+    type: 'workbench',
+    policy: 'singleton',
+    title: (_payload, t) => t('panel.tabs.workbench'),
+    icon: 'folder-tree',
+    i18nKey: 'panel.tabs.workbench',
+    restorable: false,
+    expandable: false,
+  },
   diff: {
     type: 'diff',
     policy: 'singleton',

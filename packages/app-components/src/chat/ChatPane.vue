@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { docToText, composerSnapshotDocument, parseComposerSnapshot, type ComposerDocumentSnapshot } from '@moonshot-ai/app-composer/model';
 import { browserReferenceAnchor, useComposerBrowserReferenceHost } from '../composer/browserReferences';
+import { methodContent } from '../composer/workbenchMethod';
 import BrowserReferenceDetails from '../composer/BrowserReferenceDetails.vue';
 import { useBrowserReferenceDetails } from '../composer/browserReferenceDetails';
 import { composerSnapshotFromMetadata, rebindComposerSnapshotMedia } from '@moonshot-ai/app-client/lib';
@@ -120,6 +121,7 @@ onUnmounted(() => {
 const props = withDefaults(
   defineProps<{
     turns: ChatTurn[];
+    workbenchMethods?: readonly { name: string; prompt: string }[];
     sessionId?: string | null;
     forkEnabled?: boolean;
     forkPending?: boolean;
@@ -180,6 +182,10 @@ const props = withDefaults(
   },
 );
 
+const skillLabels = computed(() => props.workbenchMethods?.length
+  ? new Map(props.workbenchMethods.map(method => [methodContent(method), method.name]))
+  : undefined);
+
 const { debugModeEnabled, showDebugContext } = useDebugContextOverlay();
 const contextPrelude = computed(() => {
   const snapshot = showDebugContext.value ? props.modelContext : null;
@@ -195,6 +201,9 @@ const worktreeHoldsPrompts = computed(() =>
 );
 
 defineSlots<{
+  'transcript-header'?: () => unknown;
+  'turn-results'?: (props: { turn: ChatTurn | undefined }) => unknown;
+  'assistant-run-header'?: (props: { turn: ChatTurn }) => unknown;
   'assistant-reply-actions'?: (props: { turn: ChatTurn | undefined }) => unknown;
   'assistant-reply-status'?: (props: { turn: ChatTurn | undefined }) => unknown;
 }>();
@@ -1522,6 +1531,7 @@ function streamingTailIndex(turn: ChatTurn): number | null {
     <component :is="historyList.is" ref="historyRef" :key="historyList.key" v-bind="historyList.props">
       <template #default="{ item: turn, index: ti }: { item: ChatTurn; index: number }">
       <div class="chat-row" :data-row-kind="turn.role" :data-row-key="windowHistory ? undefined : turn.id">
+      <slot v-if="ti === 0" name="transcript-header" />
       <SessionContextPrelude v-if="ti === 0 && !hasMoreMessages && contextPrelude" :snapshot="contextPrelude" />
       <div v-if="turn.contextBefore?.length" class="context-cues context-cues--before">
         <ContextCueRow v-for="cue in turn.contextBefore" :key="cue.id" :cue="cue" />
@@ -1585,7 +1595,7 @@ function streamingTailIndex(turn: ChatTurn): number | null {
               <div
                 :class="isCommandArgs(turn) ? 'skill-act-args' : 'u-text'"
                 :ref="(el) => registerUserTextEl(turn.id, el)"
-              ><ComposerText :text="userTextContent(turn) ?? ''" :snapshot="turnSnapshot(turn)" :open-file="panelApi?.openFile" :attachments="editRefillAttachments(turn)" :media-labels="mediaLabels" :pasted-text-meta="pastedTextMeta" :open-browser-reference="(id, anchor) => openTurnBrowserReference(turn, id, anchor)" /></div>
+              ><ComposerText :text="userTextContent(turn) ?? ''" :snapshot="turnSnapshot(turn)" :open-file="panelApi?.openFile" :attachments="editRefillAttachments(turn)" :media-labels="mediaLabels" :skill-labels="skillLabels" :pasted-text-meta="pastedTextMeta" :open-browser-reference="(id, anchor) => openTurnBrowserReference(turn, id, anchor)" /></div>
               <button
                 v-if="clampableUserTurns.has(turn.id)"
                 type="button"
@@ -1639,6 +1649,7 @@ function streamingTailIndex(turn: ChatTurn): number | null {
             </div>
             <MessageTime v-if="turn.createdAt" :time="turn.createdAt" />
           </div>
+          <slot v-if="!inspector && $slots['turn-results']" name="turn-results" :turn="turn" />
           <CreateProgressBlock
             v-if="worktree && turn.id === worktreeAnchorTurnId"
             :worktree="worktree"
@@ -1705,6 +1716,7 @@ function streamingTailIndex(turn: ChatTurn): number | null {
            the final text block folds into a TurnFold row once the turn
            settles; the final text (and any trailing blocks) stays visible. -->
       <div v-else class="a-msg turn-anchor" :data-turn-id="turn.id">
+        <slot v-if="turn.role === 'assistant' && (ti === 0 || props.turns[ti - 1]?.role !== 'assistant')" name="assistant-run-header" :turn="turn" />
         <TurnFold
           v-if="!inspector && turnFolding && assistantFold(turn).folded.length > 0"
           data-block-key="fold"
@@ -1749,6 +1761,11 @@ function streamingTailIndex(turn: ChatTurn): number | null {
           <ContextCueRow v-else-if="blk.kind === 'context'" :data-block-key="renderBlockKey(blk, bi)" :cue="blk.cue" />
           <template v-if="debugModeEnabled && (blk.kind === 'thinking' || blk.kind === 'text' || blk.kind === 'tool')"><RequestDebugRow v-for="(debug, di) in blk.debug ?? []" :key="di" :debug="debug" /></template>
         </template></BlockList>
+        <slot
+          v-if="$slots['turn-results'] && !inspector && turn.id !== streamingTurnId && isAssistantRunEnd(ti) && turn.daemonTurnContinuation !== 'turn'"
+          name="turn-results"
+          :turn="assistantRunFinalTurn(ti)"
+        />
         <BrowserSources
           v-if="!inspector && turn.id !== streamingTurnId && isAssistantRunEnd(ti) && turn.daemonTurnContinuation !== 'turn'"
           :turns="stableAssistantRun(ti)"
@@ -1944,7 +1961,7 @@ function streamingTailIndex(turn: ChatTurn): number | null {
                   :ref="(el) => registerUserTextEl(queueClampId(item), el)"
                   @click="onQueueBodyTap(qi)"
                 >
-                  <span v-if="item.text" class="u-text q-text"><ComposerText :text="item.text" :snapshot="queueSnapshot(item)" :interactive="false" :attachments="item.attachments" :media-labels="mediaLabels" :pasted-text-meta="pastedTextMeta" /></span>
+                  <span v-if="item.text" class="u-text q-text"><ComposerText :text="item.text" :snapshot="queueSnapshot(item)" :interactive="false" :attachments="item.attachments" :media-labels="mediaLabels" :skill-labels="skillLabels" :pasted-text-meta="pastedTextMeta" /></span>
                   <span v-else class="q-text q-text-placeholder">
                     <Icon name="file" size="sm" />
                     {{ t('composer.queuedAttachments', { n: item.attachments?.length ?? 0 }) }}

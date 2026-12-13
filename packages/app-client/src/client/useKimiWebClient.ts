@@ -3929,6 +3929,8 @@ export function useKimiWebClient() {
     sideChatDraft: sideChat.sideChatDraft,
     clearSideChatDraftIfUnchanged: sideChat.clearSideChatDraftIfUnchanged,
     uploadImage: promptPipeline.uploadImage,
+    pauseWorkbenchQueue: promptPipeline.pauseWorkbenchQueue,
+    resumeWorkbenchQueue: promptPipeline.resumeWorkbenchQueue,
     abortCurrentPrompt: promptPipeline.abortCurrentPrompt,
     activeSessionWorktree,
     activeSessionEnvironment,

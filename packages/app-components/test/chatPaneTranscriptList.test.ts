@@ -70,7 +70,7 @@ let app: App | null = null;
 let host: HTMLDivElement;
 let scroll: TranscriptScroll;
 
-function mount(windowed: boolean, options: { turns?: ChatTurn[] | Ref<ChatTurn[]>; filtered?: Ref<boolean> } = {}): void {
+function mount(windowed: boolean, options: { turns?: ChatTurn[] | Ref<ChatTurn[]>; filtered?: Ref<boolean>; header?: boolean } = {}): void {
   const historyState = new Map<string, unknown>();
   app = createApp({
     setup() {
@@ -86,7 +86,7 @@ function mount(windowed: boolean, options: { turns?: ChatTurn[] | Ref<ChatTurn[]
             windowHistory: true,
             renderAllHistory: options.filtered !== undefined,
             historyState,
-          })]),
+          }, options.header ? { 'transcript-header': () => h('button', { class: 'transcript-header' }, 'Shared materials') } : {})]),
         ]);
       };
     },
@@ -115,6 +115,73 @@ afterEach(() => {
 });
 
 describe('ChatPane with the transcript list', () => {
+  it('keeps the header at the oldest loaded message when navigating virtual history', async () => {
+    const history = ref<ChatTurn[]>(Array.from({ length: 160 }, (_, index) => ({
+      id: `u-${index}`, role: 'user', no: index + 1, text: `Question ${index}`,
+    })));
+    mount(true, { turns: history, header: true });
+    await nextTick();
+    await nextTick();
+    await scroll.navigateToTurn('u-159');
+    await nextTick();
+    const first = await pane.value!.revealTurn('u-0');
+    expect(first?.getAttribute('data-row-key')).toBe('u-0');
+    expect(first?.querySelector('.transcript-header')?.textContent).toBe('Shared materials');
+    const target = await pane.value!.revealTurn('u-80');
+    expect(target?.getAttribute('data-row-key')).toBe('u-80');
+    expect(target?.querySelector('.transcript-header')).toBeNull();
+    history.value = [{ id: 'older', role: 'user', no: 0, text: 'Older message' }, ...history.value];
+    await nextTick();
+    const older = await pane.value!.revealTurn('older');
+    expect(older?.querySelector('.transcript-header')?.textContent).toBe('Shared materials');
+    const previous = await pane.value!.revealTurn('u-0');
+    expect(previous?.querySelector('.transcript-header')).toBeNull();
+  });
+
+  it('shows an optional transcript header only with the first message', async () => {
+    const history = ref<ChatTurn[]>([]);
+    app = createApp({ render: () => h(ChatPane, { turns: history.value, sessionId: 's1' }, {
+      'transcript-header': () => h('button', { class: 'transcript-header' }, 'Shared materials'),
+    }) });
+    app.use(createKimiI18n({ locale: 'en' }));
+    app.mount(host);
+    await nextTick();
+    expect(host.querySelector('.transcript-header')).toBeNull();
+    history.value = [
+      { id: 'u-a', role: 'user', no: 1, text: 'Question' },
+      { id: 'a-a', role: 'assistant', no: 1, text: 'Answer' },
+    ];
+    await nextTick();
+    expect(host.querySelectorAll('.transcript-header')).toHaveLength(1);
+    expect(host.querySelector('.transcript-header')?.closest('.chat-row')?.textContent).toContain('Question');
+    expect(host.textContent).toContain('Answer');
+  });
+
+  it('renders an optional header once per consecutive assistant run', async () => {
+    const history: ChatTurn[] = [
+      { id: 'u-a', role: 'user', no: 1, text: 'First' },
+      { id: 'a-a', role: 'assistant', no: 1, text: 'First response' },
+      { id: 'a-b', role: 'assistant', no: 1, text: 'Continuation' },
+      { id: 'u-b', role: 'user', no: 2, text: 'Second' },
+      { id: 'a-c', role: 'assistant', no: 2, text: 'Second response' },
+    ];
+    app = createApp({ render: () => h(ChatPane, { turns: history, sessionId: 's1' }, {
+      'assistant-run-header': ({ turn }: { turn: ChatTurn }) => h('span', { class: 'run-header' }, turn.id),
+    }) });
+    app.use(createKimiI18n({ locale: 'en' }));
+    app.mount(host);
+    await nextTick();
+    expect([...host.querySelectorAll('.run-header')].map(el => el.textContent)).toEqual(['a-a', 'a-c']);
+    expect(host.textContent).toContain('Continuation');
+    app.unmount();
+    app = createApp({ render: () => h(ChatPane, { turns: history, sessionId: 's1' }) });
+    app.use(createKimiI18n({ locale: 'en' }));
+    app.mount(host);
+    await nextTick();
+    expect(host.querySelector('.run-header')).toBeNull();
+    expect(host.textContent).toContain('Second response');
+  });
+
   it('restores expanded thinking and tool details after showing only the latest conversation turn', async () => {
     const fullTurns = [
       ...turns,

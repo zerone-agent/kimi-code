@@ -1,5 +1,5 @@
 import type { SlashCommand } from '@moonshot-ai/app-core/lib';
-import type { AttachmentAttrs, MentionAttrs, QuoteAttrs, SkillMentionRef } from '../model';
+import type { AttachmentAttrs, MentionAttrs, PastedTextAttrs, QuoteAttrs, SkillMentionRef } from '../model';
 import type { ComposerDocumentSnapshot } from '../model/snapshot';
 import type { BrowserCapture, BrowserReference } from '@moonshot-ai/app-core/browser-reference';
 import type { AttachmentEntry } from '../features/attachment/entry';
@@ -21,6 +21,7 @@ export interface ComposerEditorOptions {
   onCompositionStart?: () => void;
   onCompositionEnd?: () => void;
   pastedTextMeta?: PastedTextMeta;
+  skillPill?: (attrs: MentionAttrs | PastedTextAttrs) => { name: string; removeLabel: string } | undefined;
   sessionLinks?: {
     enabled?: () => boolean;
     title: (sessionId: string) => string | undefined;
@@ -59,9 +60,11 @@ export interface ComposerEditorApi extends TextFieldLike {
   setSlashCommands(commands: ReadonlyArray<SlashCommand>): void;
   insertNewlineAtCaret(): void;
   insertMention(attrs: MentionAttrs, range: { start: number; end: number }): void;
+  replaceDraft(text: string): void;
   insertTextAt(offset: number, text: string, opts?: { reviveMentions?: boolean }): void;
   replaceTextRange(range: { start: number; end: number }, text: string, opts?: { focus?: boolean }): void;
   getSkillMentions(): SkillMentionRef[];
+  removeSkillMention(name: string, path?: string): void;
   insertAttachment(attrs: AttachmentAttrs, target?: number | { start: number; end: number }): void;
   insertAttachments(
     items: readonly {
@@ -77,6 +80,7 @@ export interface ComposerEditorApi extends TextFieldLike {
   deactivateAttachment(attId: string): void;
   removeAttachmentReferences(attId: string): void;
   insertQuote(attrs: QuoteAttrs, comment?: string): void;
+  removeQuote(source: string, text: string): boolean;
   upsertAttachmentEntry(entry: AttachmentEntry): void;
   updateAttachmentEntry(attId: string, patch: Partial<Omit<AttachmentEntry, 'attId' | 'key' | 'refCount'>>): void;
   refreshAttachmentLabels(): void;

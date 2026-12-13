@@ -20,6 +20,7 @@ import {
   openFileAttachment,
   PANEL_QUOTE_CONTAINER,
   restoreSendDraftAtOrigin,
+  skillActivationArgs,
   sweepPendingQuotes,
   type MeetingItem,
   type SelectionActionPayload,
@@ -41,7 +42,7 @@ import WorkspaceDashboardView from './components/WorkspaceDashboardView.vue';
 import MeetingView from './components/MeetingView.vue';
 import LibraryView from './components/LibraryView.vue';
 import SecuritiesCapabilities from './components/securities/SecuritiesCapabilities.vue';
-import { useSecurities } from './components/securities/useSecurities';
+import { refreshSecurities, useSecurities } from './components/securities/useSecurities';
 import type { SecuritiesSkill } from './components/securities/catalog';
 import Sidebar from './components/Sidebar.vue';
 import HostedChatView from './hostedChat/HostedChatView.vue';
@@ -50,9 +51,14 @@ import HostedChatPluginsView from './hostedChat/HostedChatPluginsView.vue';
 import HostedChatInspirationView from './hostedChat/HostedChatInspirationView.vue';
 import { hostedSessions, refreshHostedSessions } from './hostedChat/api';
 import { createHostedChatSetup } from './hostedChat/setup';
+import ReplyResults from './securities/ReplyResults.vue';
 import SecuritiesWorkbench from './securities/Workbench.vue';
-import { activeSession as activeSecuritiesSession, bindKimiSession, securities as workbenchState, type Material as SecuritiesMaterial, type Session as SecuritiesSession } from './securities/state';
-import { activateRealSession, formatMaterialQuote, workbenchDraftScope } from './securities/real-session';
+import { activeDesk as activeSecuritiesDesk, activeSession as activeSecuritiesSession, bindKimiSession, newSession as newSecuritiesSession, openSession as openSecuritiesSession, createDesk as createSecuritiesDesk, makeId as makeSecuritiesId, securities as workbenchState, type Material as SecuritiesMaterial, type Role as SecuritiesRole, type Session as SecuritiesSession } from './securities/state';
+import { marketEvidence } from './securities/market';
+import { marketBriefPrompt } from './securities/recommendations';
+import { copyWorkbenchDraft, provisionKey, readPendingProvision } from './securities/provisioning';
+import { useWorkbenchProjects } from './securities/useWorkbenchProjects';
+import { activateRealSession, citedSources, replyDrafts, formatMaterialQuote, materialsInComposer, realReplyCandidate, reportReviewReadiness, workbenchDraftScope } from './securities/real-session';
 import { ResizeHandle } from '@moonshot-ai/app-components';
 import ConversationPane from './components/chat/ConversationPane.vue';
 import PanelTabs from './components/panel/PanelTabs.vue';
@@ -84,7 +90,7 @@ import OnboardingWizard from './components/onboarding/OnboardingWizard.vue';
 import { GlobalLoading } from '@moonshot-ai/app-components';
 import type { TaskSessionSource } from '@moonshot-ai/app-core/api';
 import { getDeviceApi, useKimiWebClient, promptAttachmentToTurnAttachment, turnFileContentFetcher } from '@moonshot-ai/app-client/client';
-import { sessionViewsStore, workspacesStore, modelsStore, notificationsStore, authStore, agentRunsSsoStore, sessionsStore, warningsStore, filesStore, permissionsStore, enableSessionRating, modelSwitchConfirmStore, effortSwitchStore, hostsStore, uiPreferencesStore, libraryStore, meetingsStore } from '@moonshot-ai/app-client/stores';
+import { sessionViewsStore, workspacesStore, modelsStore, notificationsStore, authStore, agentRunsSsoStore, sessionsStore, warningsStore, filesStore, permissionsStore, enableSessionRating, modelSwitchConfirmStore, effortSwitchStore, hostsStore, uiPreferencesStore, promptStore, libraryStore, meetingsStore } from '@moonshot-ai/app-client/stores';
 import { FetchTurnFileContentKey, InsertPathMentionKey, ModelDisplayKey, OpenWithDefaultAppKey, ResolveSwarmMembersKey, RevealInFolderKey, SelectionContextMenuKey, SessionRatingKey, SubagentEffortKey } from '@moonshot-ai/app-client/contracts';
 import { OpenFileLinkKey, OpenHtmlFileInPanelKey, OpenLocalHtmlFileKey, OpenMarkdownImageKey, OpenSessionLinkKey, OpenSidebarBrowserUrlKey, ResolveImageKey } from '@moonshot-ai/app-core/contracts';
 import { getKimiWebApi } from './api';
@@ -92,10 +98,10 @@ import { useConfirmDialog, useSelectionQuoteBubble, useUpdateStatus } from '@moo
 import { runComposerMenuEdit } from '@moonshot-ai/app-composer/runtime';
 import { startMentionTooltip } from '@moonshot-ai/app-composer/transcript';
 import type { AttachmentEntry } from '@moonshot-ai/app-composer/features/attachment';
-import type { ColorScheme, FontScale, PromptAttachment, ChatGateVerdict } from '@moonshot-ai/app-client/client';
+import type { ColorScheme, FontScale, PromptAttachment, PromptEnvelope, ChatGateVerdict } from '@moonshot-ai/app-client/client';
 import type { OpenMediaRequest, ToolMedia, TurnAttachment, WorkspaceView } from './types';
 import { usePageTitle } from '@moonshot-ai/app-client/composables';
-import { useSidebarLayout } from '@moonshot-ai/app-client/composables';
+import { useSidebarLayout, useViewportWidth } from '@moonshot-ai/app-client/composables';
 import { usePanelTabs } from '@moonshot-ai/app-client/composables';
 import { panelApiKey, type PanelApi, type BrowserTabPayload, type BtwTabPayload, type CompactionTabPayload, type FileTabPayload, type TermTabPayload, type TurnDiffTabPayload, DRAFT_CONTEXT_KEY_PREFIX } from '@moonshot-ai/app-client/panel';
 import { useIsMobile } from '@moonshot-ai/app-client/composables';
@@ -277,7 +283,9 @@ async function openTaskConversation(source: TaskSessionSource, anchor?: { turnNu
   }
 }
 const nonChatViews = new Set(['dashboard', 'taskCenter', 'capabilities', 'meetings', 'library', 'hostedChat']);
-const showChatPanels = computed(() => !workbenchState.active && !nonChatViews.has(client.mainView.value));
+const showChatPanels = computed(() => workbenchState.active ? workbenchPanelReady.value : !nonChatViews.has(client.mainView.value));
+const workbenchSharedRequest = ref(0);
+const workbenchRef = ref<InstanceType<typeof SecuritiesWorkbench> | null>(null);
 const hostedChatSection = client.hostedChatSection;
 const hostedChatSetup = createHostedChatSetup(t);
 const hostedChatSettingsRequested = ref(false);
@@ -286,6 +294,7 @@ function useHostedInspiration(prompt: string): void {
   client.openHostedChat();
 }
 const mobileViewLabel = computed(() => {
+  if (workbenchState.active) return workbenchState.selecting ? '工作台' : activeSecuritiesDesk()?.name ?? '工作台';
   if (showChatPanels.value) return '';
   if (client.mainView.value === 'taskCenter') return t('workspace.taskCenter.title');
   if (client.mainView.value === 'capabilities') return '插件';
@@ -296,31 +305,173 @@ const mobileViewLabel = computed(() => {
 });
 watch(client.initialized, (ready) => { if (ready) void refreshHostedSessions().catch(() => undefined); }, { immediate: true });
 const showNativeWorkbench = computed(() => workbenchState.active && !workbenchState.selecting && Boolean(activeSecuritiesSession()));
+const workbenchOptions = computed(() => workbenchState.desks.map((desk) => ({ id: desk.id, name: desk.name })));
 const securitiesDraftScope = computed(() => {
   const session = activeSecuritiesSession();
   return session ? workbenchDraftScope(session) : undefined;
 });
+const workbenchSnapshot = ref<{ scope: string | undefined; snapshot: ComposerDocumentSnapshot } | null>(null);
+const currentWorkbenchMaterials = computed(() => {
+  const session = activeSecuritiesSession();
+  const expectedScope = securitiesDraftScope.value ?? session?.kimiSessionId;
+  if (!session || !workbenchSnapshot.value || workbenchSnapshot.value.scope !== expectedScope) return [];
+  return materialsInComposer(workbenchSnapshot.value.snapshot, session.materialCatalog ?? []);
+});
+watch(() => activeSecuritiesSession()?.id, () => { workbenchSnapshot.value = null; }, { flush: 'sync' });
+function handleWorkbenchSnapshot(payload: { scope: string | undefined; snapshot: ComposerDocumentSnapshot }): void {
+  const session = activeSecuritiesSession();
+  if (!showNativeWorkbench.value || !session || payload.scope !== (securitiesDraftScope.value ?? session.kimiSessionId)) return;
+  workbenchSnapshot.value = payload;
+}
+function removeWorkbenchMaterial(material: SecuritiesMaterial): void {
+  const quote = formatMaterialQuote(material);
+  if (!conversationPaneRef.value?.removeComposerQuote(quote.source, quote.text)) {
+    client.notify({ severity: 'warning', title: '无法移除资料，请在输入框中重试。' });
+  }
+}
+const workbenchProjects = useWorkbenchProjects(
+  computed(() => !desktopBridge && client.initialized.value && client.connection.value === 'connected'),
+  title => client.notify({ severity: 'warning', title }),
+);
+const creatingWorkbench = ref(false);
+const createWorkbenchError = ref('');
+async function createWorkbench(role: SecuritiesRole, name: string, legacy?: { deskId: string; sessionId: string }): Promise<void> {
+  if (creatingWorkbench.value) return;
+  creatingWorkbench.value = true;
+  createWorkbenchError.value = '';
+  try {
+    if (!navigator.locks) throw new Error('浏览器不支持工作台创建锁，请使用支持 Web Locks 的浏览器。');
+    await navigator.locks.request('kimi-securities-workbench-provision', { ifAvailable: true }, async (lock) => {
+      if (!lock) throw new Error('另一个页面正在创建工作台，请等待完成后再试。');
+      const existing = readPendingProvision(localStorage);
+      if (existing && (existing.role !== role || existing.name !== name || existing.legacyDeskId !== legacy?.deskId || existing.legacySessionId !== legacy?.sessionId)) {
+        throw new Error(`请先选择「${existing.name}」对应岗位并使用原名称，恢复上次未完成的创建。`);
+      }
+      const input = existing ?? { id: makeSecuritiesId(), role, name, ...(legacy ? { legacyDeskId: legacy.deskId, legacySessionId: legacy.sessionId } : {}) };
+      const record = await workbenchProjects.provision({
+        storage: localStorage,
+        onWorkspace: (workspace) => workspaces.upsertWorkspacePreserveOrder(workspace),
+        onSession: (session) => sessionsStore().upsertSessionSorted(session),
+      }, input);
+      if (!record.workspaceId || !record.root || !record.sessionId) throw new Error('工作台创建未完成，已保留恢复记录。');
+      const existingDesk = workbenchState.desks.find((desk) => desk.workspaceId === record.workspaceId);
+      if (record.legacyDeskId) {
+        const legacyDesk = workbenchState.desks.find((desk) => desk.id === record.legacyDeskId);
+        const legacySession = legacyDesk?.sessions.find((item) => item.id === record.legacySessionId);
+        if (!legacyDesk || !legacySession || (legacyDesk.workspaceId && legacyDesk.workspaceId !== record.workspaceId) || (legacySession.kimiSessionId && legacySession.kimiSessionId !== record.sessionId)) {
+          throw new Error('原工作台或草稿已变化，创建记录已保留，请先核对。');
+        }
+        copyWorkbenchDraft(localStorage, legacySession.id, record.sessionId, legacySession.input);
+        legacyDesk.binding = { workspaceId: record.workspaceId, creationId: record.id, anchorId: record.sessionId };
+        legacyDesk.workspaceId = record.workspaceId;
+        legacyDesk.workspaceRoot = record.root;
+        legacySession.kimiSessionId = record.sessionId;
+      } else if (!existingDesk) {
+        const prior = { active: workbenchState.active, selecting: workbenchState.selecting, deskId: workbenchState.deskId, sessionId: workbenchState.sessionId };
+        createSecuritiesDesk(record.role, record.name, { workspaceId: record.workspaceId, workspaceRoot: record.root, sessionId: record.sessionId, creationId: record.id });
+        if (!prior.active || !prior.selecting) Object.assign(workbenchState, prior);
+      }
+      localStorage.setItem('kimi-securities-workbench-demo-v1', JSON.stringify(workbenchState));
+      localStorage.removeItem(provisionKey);
+    });
+  } catch (error) {
+    createWorkbenchError.value = error instanceof Error ? error.message : '工作台创建失败，请重试。';
+  } finally {
+    creatingWorkbench.value = false;
+  }
+}
+function bindLegacyWorkbench(): void {
+  const desk = activeSecuritiesDesk();
+  const session = activeSecuritiesSession();
+  if (!desk || !session || desk.workspaceId || desk.sessions.some((item) => item.kimiSessionId)) return;
+  void createWorkbench(desk.role, desk.name, { deskId: desk.id, sessionId: session.id });
+}
 const workbenchChatReady = ref(false);
+const readyWorkbenchSessionId = ref('');
+const pendingWorkbenchTasks = ref<Array<{ sessionId: string; prompt: string }>>([]);
+const pendingWorkbenchOrigin = ref<{ sessionId: string; turnId: string } | null>(null);
+function handleWorkbenchOrigin(payload: { sessionId: string; turnId: string }): void {
+  pendingWorkbenchOrigin.value = payload;
+}
+watch([pendingWorkbenchOrigin, workbenchChatReady, () => activeSecuritiesSession()?.kimiSessionId], async ([target, ready, sessionId]) => {
+  if (!target || !ready) return;
+  if (sessionId !== target.sessionId) { pendingWorkbenchOrigin.value = null; return; }
+  try {
+    await client.whenMainConversationLoaded(target.sessionId);
+    await nextTick();
+    if (pendingWorkbenchOrigin.value !== target || activeSecuritiesSession()?.kimiSessionId !== target.sessionId) return;
+    const found = await conversationPaneRef.value?.revealWorkbenchTurn(target.turnId);
+    if (pendingWorkbenchOrigin.value !== target) return;
+    pendingWorkbenchOrigin.value = null;
+    if (!found) client.notify({ severity: 'warning', title: '未找到生成回复，请检查原会话是否仍然可用。' });
+  } catch {
+    if (pendingWorkbenchOrigin.value !== target) return;
+    pendingWorkbenchOrigin.value = null;
+    client.notify({ severity: 'warning', title: '无法打开生成回复，请检查原会话是否仍然可用。' });
+  }
+}, { flush: 'post' });
+
+const workbenchReportError = ref('');
+const selectedReportSources = new Map<string, Set<string>>();
+watch(() => [workbenchState.deskId, workbenchState.sessionId], () => { workbenchReportError.value = ''; });
 let workbenchActivation = 0;
 let pendingWorkbenchSession: SecuritiesSession | undefined;
 watch(
-  () => [showNativeWorkbench.value, workbenchState.deskId, workbenchState.sessionId] as const,
+  () => [showNativeWorkbench.value, workbenchState.deskId, workbenchState.sessionId, client.connection.value, client.initialized.value, activeSecuritiesDesk()?.workspaceId, activeSecuritiesSession()?.kimiSessionId] as const,
   async ([visible, deskId, sessionId]) => {
     const activation = ++workbenchActivation;
     workbenchChatReady.value = false;
+    readyWorkbenchSessionId.value = '';
     const session = activeSecuritiesSession();
-    if (!visible || !session) return;
+    if (!visible || !session || !client.initialized.value || client.connection.value !== 'connected') return;
+    if (session.kimiSessionId) {
+      const restored = promptStore().restoreWorkbenchQueue(session.kimiSessionId);
+      if (restored === 'invalid' || restored === 'conflict' || restored === 'unavailable') {
+        client.notify({ severity: 'warning', title: '暂停队列未能恢复，请检查浏览器存储；原有记录未覆盖。' });
+      }
+    }
     const current = () => activation === workbenchActivation && showNativeWorkbench.value && workbenchState.deskId === deskId && workbenchState.sessionId === sessionId;
     try {
+      const desk = activeSecuritiesDesk();
+      if (desk && !desk.workspaceId && !session.kimiSessionId) {
+        const ids = desk.sessions.flatMap((item) => item.kimiSessionId ? [item.kimiSessionId] : []);
+        const workspace = await workbenchProjects.resolveLegacy(ids);
+        if (!current()) return;
+        desk.workspaceId = workspace.id;
+        desk.workspaceRoot = workspace.root;
+        try {
+          localStorage.setItem('kimi-securities-workbench-demo-v1', JSON.stringify(workbenchState));
+        } catch {
+          delete desk.workspaceId;
+          delete desk.workspaceRoot;
+          throw new Error('无法保存旧工作台的项目关联，原会话和草稿已保留。');
+        }
+        workspaces.upsertWorkspacePreserveOrder(workspace);
+      }
+      if (desk?.workspaceId && !workspaces.visibleWorkspaceIds.has(desk.workspaceId)) {
+        const available = await workbenchProjects.getWorkspaces();
+        if (!current()) return;
+        const workspace = available.find((item) => item.id === desk.workspaceId);
+        if (!workspace) throw new Error('工作台项目不可用。');
+        workspaces.upsertWorkspacePreserveOrder(workspace);
+      }
+      if (desk?.workspaceId && session.kimiSessionId) {
+        const actual = await workbenchProjects.getSession(session.kimiSessionId);
+        if (actual.workspaceId !== desk.workspaceId) throw new Error('工作台会话的项目归属不一致。');
+        if (!current()) return;
+      }
       const ready = await activateRealSession(session, {
         select: async (id) => { await client.selectSession(id, { source: 'sidebar' }); },
-        openDraft: () => workspaces.openNewSessionDraft(),
+        openDraft: () => desk?.workspaceId ? workspaces.openWorkspaceDraft(desk.workspaceId, { entry: 'newChat' }) : workspaces.openNewSessionDraft(),
         activeId: () => client.activeSessionId.value,
         current,
       });
-      if (current()) workbenchChatReady.value = ready;
-    } catch {
-      if (current()) client.notify({ severity: 'warning', title: '工作台会话打开失败，请重新选择会话。' });
+      if (current()) {
+        readyWorkbenchSessionId.value = ready ? session.id : '';
+        workbenchChatReady.value = ready;
+      }
+    } catch (error) {
+      if (current()) client.notify({ severity: 'warning', title: error instanceof Error ? error.message : '工作台会话或所属项目无法打开，请检查项目与会话关联。' });
     }
   },
   { immediate: true },
@@ -500,6 +651,7 @@ onMounted(() => {
   setAppHeight();
   window.visualViewport?.addEventListener('resize', syncAppHeight);
   window.visualViewport?.addEventListener('scroll', syncAppHeight);
+  window.addEventListener('storage', refreshSecurities);
   window.addEventListener('resize', syncAppHeight);
   window.addEventListener('resize', onTerminalWindowResize);
   installImeCompositionLatch();
@@ -622,6 +774,7 @@ onUnmounted(() => {
   }
   window.visualViewport?.removeEventListener('resize', syncAppHeight);
   window.visualViewport?.removeEventListener('scroll', syncAppHeight);
+  window.removeEventListener('storage', refreshSecurities);
   window.removeEventListener('resize', syncAppHeight);
   window.removeEventListener('resize', onTerminalWindowResize);
   if (appHeightRaf) {
@@ -924,6 +1077,10 @@ const {
   toggleSidebarCollapse,
 } = useSidebarLayout({ previewOpen: () => panel.panelVisible.value });
 
+const { viewportWidth } = useViewportWidth();
+const workbenchSidebarDefault = computed(() => viewportWidth.value <= 1200 ? 220 : viewportWidth.value >= 1600 ? 256 : 240);
+const workbenchSidebarWidth = ref(workbenchSidebarDefault.value);
+
 const browserPersistenceBridge = getNativeBrowserBridge();
 const panel = usePanelTabs({
   client,
@@ -949,6 +1106,40 @@ const panel = usePanelTabs({
     }
   },
 });
+
+const workbenchPanelReady = computed(() => showNativeWorkbench.value && workbenchChatReady.value &&
+  (activeSecuritiesSession()?.kimiSessionId ?? null) === (client.activeSessionId.value || null));
+const workbenchPanelActive = computed(() => panel.panelVisible.value && panel.activeTab.value?.type === 'workbench');
+
+watch(() => viewportWidth.value <= 980, (narrow) => {
+  if (workbenchPanelReady.value && narrow) panel.hidePanel();
+});
+
+function showWorkbenchPanel(open: boolean): void {
+  if (!workbenchPanelReady.value) return;
+  if (open) panel.openTab('workbench');
+  else if (workbenchPanelActive.value) panel.hidePanel();
+}
+
+watch(
+  () => workbenchPanelReady.value ? workbenchState.sessionId : null,
+  (sessionId) => {
+    const tab = panel.panelTabs.value.find((item) => item.type === 'workbench');
+    if (!sessionId) {
+      if (tab) panel.closeTab(tab.id);
+      return;
+    }
+    const hidden = activeSecuritiesSession()?.view?.panelHidden;
+    const narrow = viewportWidth.value <= 980;
+    const restoreWorkbench = !hidden && !panel.activeTab.value;
+    if (!tab) {
+      if (!narrow && restoreWorkbench) panel.openTab('workbench');
+      else panel.addTabInBackground('workbench');
+    }
+    if (narrow) panel.hidePanel();
+  },
+  { flush: 'post', immediate: true },
+);
 
 let stopBrowserPermissions: (() => void) | undefined;
 onMounted(() => { stopBrowserPermissions = observeBrowserPermissions(); });
@@ -1340,6 +1531,7 @@ function closeDockWorkPanel(): void {
 function toggleRightPanel(): void {
   track('session_menu_action', { action: 'togglePanel' });
   if (panel.panelVisible.value) panel.hidePanel();
+  else if (workbenchPanelReady.value && !panel.activeTab.value) panel.openTab('workbench');
   else panel.showPanel();
 }
 
@@ -1534,6 +1726,20 @@ function onTerminalWindowResize(): void {
 }
 
 const conversationPaneRef = ref<InstanceType<typeof ConversationPane> | null>(null);
+watch([pendingWorkbenchTasks, workbenchChatReady, readyWorkbenchSessionId, () => activeSecuritiesSession()?.id, conversationPaneRef], async () => {
+  const sessionId = activeSecuritiesSession()?.id;
+  if (!sessionId || !workbenchChatReady.value || readyWorkbenchSessionId.value !== sessionId) return;
+  await nextTick();
+  if (!workbenchChatReady.value || readyWorkbenchSessionId.value !== sessionId || activeSecuritiesSession()?.id !== sessionId) return;
+  const tasks = pendingWorkbenchTasks.value.filter((item) => item.sessionId === sessionId);
+  if (!tasks.length) return;
+  pendingWorkbenchTasks.value = pendingWorkbenchTasks.value.filter((item) => item.sessionId !== sessionId);
+  for (const task of tasks) {
+    if (conversationPaneRef.value?.prependComposerTaskPrompt(task.prompt) !== true) {
+      client.notify({ severity: 'warning', title: '聊天输入框尚未就绪，请重新选择任务。' });
+    }
+  }
+}, { deep: true, flush: 'post' });
 const securities = useSecurities();
 let pendingSecuritiesTask: { skill?: SecuritiesSkill; text: string; title: string } | undefined;
 
@@ -1745,8 +1951,9 @@ onUnmounted(offQuitConfirm);
 
 const settingsBrowserSection = ref<BrowserSettingsSection>('settings');
 const browserSettingsRequested = ref(false);
+const workbenchPluginSettingsRequested = ref(false);
 watch(showSettings, (open) => {
-  if (!open) browserSettingsRequested.value = false;
+  if (!open) { browserSettingsRequested.value = false; workbenchPluginSettingsRequested.value = false; }
 });
 
 const settingsShortcutAction = ref<ShortcutActionId>();
@@ -2033,7 +2240,26 @@ async function handleEditMessage(payload: {
 }
 
 async function handleInterrupt(): Promise<void> {
+  const sid = client.activeSessionId.value;
+  if (showNativeWorkbench.value && sid && client.queued.value.length > 0 && !client.pauseWorkbenchQueue(sid)) {
+    client.notify({ severity: 'warning', title: '暂停队列未能保存，刷新或关闭页面可能丢失等待项。' });
+  }
   await client.abortCurrentPrompt();
+}
+
+const workbenchQueuePaused = computed(() => {
+  const sid = activeSecuritiesSession()?.kimiSessionId;
+  return Boolean(showNativeWorkbench.value && sid && promptStore().workbenchPausedSessions.has(sid));
+});
+const workbenchQueueStorageFailed = computed(() => {
+  const sid = activeSecuritiesSession()?.kimiSessionId;
+  return Boolean(showNativeWorkbench.value && sid && promptStore().workbenchQueueStorageFailures.has(sid));
+});
+function handleWorkbenchResumeQueue(): void {
+  const sid = activeSecuritiesSession()?.kimiSessionId;
+  if (showNativeWorkbench.value && sid && client.activeSessionId.value === sid && !client.resumeWorkbenchQueue(sid)) {
+    client.notify({ severity: 'warning', title: '无法更新暂停队列的浏览器存储，请检查后重试。' });
+  }
 }
 
 async function handleContinue(): Promise<void> {
@@ -2324,6 +2550,10 @@ async function handleCommand(payload: { cmd: string; attachments: PromptAttachme
     else if (arg === 'off') client.setSwarmMode(false);
     else if (arg) {
       const originSid = client.activeSessionId.value;
+      if (showNativeWorkbench.value && activeSecuritiesDesk()?.workspaceId && client.activeWorkspaceId.value !== activeSecuritiesDesk()?.workspaceId) {
+        client.notify({ severity: 'warning', title: '工作台项目未就绪，未发送技能请求。' });
+        return;
+      }
       if (!(await passCommandGates(cmd, attachments, restoreText, restoreEntries, snapshot))) return;
       enableSwarmMode();
       const prompt = client.createPromptEnvelope(commandPromptContent(cmd, attachments, snapshot));
@@ -2374,6 +2604,10 @@ async function handleCommand(payload: { cmd: string; attachments: PromptAttachme
     const arg = cmd.slice('/goal'.length).trim();
     if (arg === 'pause' || arg === 'resume' || arg === 'cancel') client.controlGoal(arg);
     else if (arg) {
+      if (showNativeWorkbench.value && activeSecuritiesDesk()?.workspaceId && client.activeWorkspaceId.value !== activeSecuritiesDesk()?.workspaceId) {
+        client.notify({ severity: 'warning', title: '工作台项目未就绪，未发送技能请求。' });
+        return;
+      }
       if (!(await passCommandGates(cmd, attachments, restoreText, restoreEntries, snapshot))) return;
       const forceQueue = payload.delivery === 'queue';
       const generation =
@@ -2451,7 +2685,15 @@ async function handleCommand(payload: { cmd: string; attachments: PromptAttachme
           : cmd.slice(space + 1).trim() || undefined;
       if (!name) break;
       const generation = ++sendGeneration;
+      const originWorkbenchSession = showNativeWorkbench.value ? activeSecuritiesSession() : undefined;
+      if (showNativeWorkbench.value && activeSecuritiesDesk()?.workspaceId && client.activeWorkspaceId.value !== activeSecuritiesDesk()?.workspaceId) {
+        client.notify({ severity: 'warning', title: '工作台项目未就绪，未发送技能请求。' });
+        return;
+      }
       if (!(await passCommandGates(cmd, attachments, restoreText, restoreEntries, snapshot))) return;
+      const retryPrompt = originWorkbenchSession
+        ? client.createPromptEnvelope({ text: `/${name}${args ? ` ${args}` : ''}`, attachments, snapshot, skills: [{ name, path: payload.skillPath, args: skillActivationArgs(args, snapshot) }] })
+        : undefined;
       if (!client.activeSessionId.value && client.activeWorkspaceId.value) {
         const workspaceId = client.activeWorkspaceId.value;
         const { sessionId: createdId, activated } = await client.startSessionAndActivateSkill(
@@ -2461,15 +2703,19 @@ async function handleCommand(payload: { cmd: string; attachments: PromptAttachme
           attachments,
           snapshot,
           payload.skillPath,
+          { strictWorkspace: Boolean(originWorkbenchSession && activeSecuritiesDesk()?.workspaceId) },
         );
+        if (originWorkbenchSession && createdId && !bindKimiSession(originWorkbenchSession, createdId)) {
+          client.notify({ severity: 'warning', title: '工作台会话关联失败，请从普通会话查看结果。' });
+        }
         if (!activated && (createdId !== null || client.activeWorkspaceId.value === workspaceId)) {
-          restoreDraftAfterFailedSend(generation, createdId ?? undefined, cmd, attachments, restoreText, restoreEntries, snapshot);
+          restoreDraftAfterFailedSend(generation, createdId ?? undefined, cmd, attachments, restoreText, restoreEntries, snapshot, Boolean(originWorkbenchSession), retryPrompt);
         }
       } else {
         const sid = client.activeSessionId.value;
         void client.activateSkill(name, args, attachments, undefined, { snapshot, skillPath: payload.skillPath }).then((ok) => {
           if (ok) return;
-          restoreDraftAfterFailedSend(generation, sid ?? undefined, cmd, attachments, restoreText, restoreEntries, snapshot);
+          restoreDraftAfterFailedSend(generation, sid ?? undefined, cmd, attachments, restoreText, restoreEntries, snapshot, Boolean(originWorkbenchSession), retryPrompt);
         });
       }
       break;
@@ -2489,6 +2735,26 @@ function releasePromptDispatch(owner: number): void {
   if (promptDispatchInFlight === owner) promptDispatchInFlight = 0;
 }
 
+async function passWorkbenchReportGate(payload: { text: string; attachments: PromptAttachment[]; snapshot?: ComposerDocumentSnapshot }): Promise<boolean> {
+  if (!showNativeWorkbench.value) return true;
+  const session = activeSecuritiesSession();
+  const desk = activeSecuritiesDesk();
+  if (!session || desk?.role !== 'research') return true;
+  const sources = [...(selectedReportSources.get(session.id) ?? []), ...desk.shared.filter((item) => item.kind === '文件').map((item) => formatMaterialQuote(item).source)];
+  const result = reportReviewReadiness({ text: payload.text, snapshot: payload.snapshot, reportSources: sources, hasFile: payload.attachments.some((item) => item.kind === 'file') });
+  if (result === 'missing') {
+    workbenchReportError.value = '请选择要检查的报告，可选择资料、上传或粘贴正文。';
+    return false;
+  }
+  workbenchReportError.value = '';
+  if (result !== 'confirm' && result !== 'confirm-file') return true;
+  const sessionId = session.id;
+  const confirmed = await confirm(result === 'confirm-file'
+    ? { title: '确认报告文件', message: '无法自动判断附件是否为待检查的研究报告。请确认附件包含报告后再发送。', confirmLabel: '附件包含报告', variant: 'primary' }
+    : { title: '确认报告正文', message: '无法自动判断输入的文字是否包含报告正文。已粘贴报告正文后，请确认并发送。', confirmLabel: '已包含报告正文', variant: 'primary' });
+  return confirmed && showNativeWorkbench.value && activeSecuritiesSession()?.id === sessionId;
+}
+
 async function handleSteer(payload: { text: string; attachments: PromptAttachment[]; restoreText?: string; restoreEntries?: AttachmentEntry[]; snapshot?: ComposerDocumentSnapshot; skills?: { name: string; path?: string }[] }): Promise<void> {
   if (promptDispatchInFlight !== 0) return;
   const owner = beginPromptDispatch();
@@ -2500,10 +2766,12 @@ async function handleSteer(payload: { text: string; attachments: PromptAttachmen
 }
 
 async function handleSteerDispatch(payload: { text: string; attachments: PromptAttachment[]; restoreText?: string; restoreEntries?: AttachmentEntry[]; snapshot?: ComposerDocumentSnapshot; skills?: { name: string; path?: string }[] }, owner: number): Promise<void> {
+  if (!(await passWorkbenchReportGate(payload))) return;
   const generation = ++sendGeneration;
   const gateSid = client.activeSessionId.value;
+  const workbenchOrigin = Boolean(showNativeWorkbench.value && activeSecuritiesSession()?.kimiSessionId === gateSid);
   const restore = () => {
-    if (generation === sendGeneration) restoreDraftAtOrigin(gateSid ?? undefined, payload.text, payload.attachments, payload.restoreText, payload.restoreEntries, payload.snapshot);
+    if (workbenchOrigin || generation === sendGeneration) restoreDraftAtOrigin(gateSid ?? undefined, payload.text, payload.attachments, payload.restoreText, payload.restoreEntries, payload.snapshot);
   };
   const verdict = await client.ensureChatReady();
   if (verdict !== 'ok') {
@@ -2516,7 +2784,7 @@ async function handleSteerDispatch(payload: { text: string; attachments: PromptA
   releasePromptDispatch(owner);
   conversationPaneRef.value?.clearComposerAfterDispatch(payload.snapshot);
   const outcome = await client.steerPromptDirect(prompt);
-  if (outcome === 'rejected') restoreDraftAfterFailedSend(generation, gateSid ?? undefined, payload.text, payload.attachments, payload.restoreText, payload.restoreEntries, payload.snapshot);
+  if (outcome === 'rejected') restoreDraftAfterFailedSend(generation, gateSid ?? undefined, payload.text, payload.attachments, payload.restoreText, payload.restoreEntries, payload.snapshot, workbenchOrigin, prompt);
 }
 
 async function handleSteerQueued(index: number): Promise<void> {
@@ -2531,8 +2799,8 @@ async function handleSteerQueued(index: number): Promise<void> {
   void client.steerQueued(index);
 }
 
-function restoreDraftAtOrigin(originSid: string | undefined, text: string, attachments: PromptAttachment[], restoreText?: string, restoreEntries?: AttachmentEntry[], snapshot?: ComposerDocumentSnapshot): void {
-  restoreSendDraftAtOrigin(originSid || undefined, { text: restoreText ?? text, attachments, restoreEntries, snapshot }, {
+function restoreDraftAtOrigin(originSid: string | undefined, text: string, attachments: PromptAttachment[], restoreText?: string, restoreEntries?: AttachmentEntry[], snapshot?: ComposerDocumentSnapshot) {
+  return restoreSendDraftAtOrigin(originSid || undefined, { text: restoreText ?? text, attachments, restoreEntries, snapshot }, {
     activeSessionId: () => client.activeSessionId.value || undefined,
     composer: () => {
       const pane = conversationPaneRef.value;
@@ -2545,9 +2813,12 @@ function restoreDraftAtOrigin(originSid: string | undefined, text: string, attac
   });
 }
 
-function restoreDraftAfterFailedSend(generation: number, originSid: string | undefined, text: string, attachments: PromptAttachment[], restoreText?: string, restoreEntries?: AttachmentEntry[], snapshot?: ComposerDocumentSnapshot): void {
-  if (generation !== sendGeneration) return;
-  restoreDraftAtOrigin(originSid, text, attachments, restoreText, restoreEntries, snapshot);
+function restoreDraftAfterFailedSend(generation: number, originSid: string | undefined, text: string, attachments: PromptAttachment[], restoreText?: string, restoreEntries?: AttachmentEntry[], snapshot?: ComposerDocumentSnapshot, workbenchOrigin = false, prompt?: PromptEnvelope): void {
+  if (!workbenchOrigin && generation !== sendGeneration) return;
+  const outcome = restoreDraftAtOrigin(originSid, text, attachments, restoreText, restoreEntries, snapshot);
+  if (workbenchOrigin && originSid && prompt && outcome === 'kept-in-history') {
+    promptStore().retainFailedWorkbenchPrompt(originSid, prompt, restoreText);
+  }
 }
 
 async function handleSubmit(payload: SubmitPayload): Promise<void> {
@@ -2561,6 +2832,7 @@ async function handleSubmit(payload: SubmitPayload): Promise<void> {
 }
 
 async function handleSubmitDispatch(payload: SubmitPayload, owner: number): Promise<void> {
+  if (!(await passWorkbenchReportGate(payload))) return;
   const originWorkbenchSession = showNativeWorkbench.value ? activeSecuritiesSession() : undefined;
   const gateSid = client.activeSessionId.value;
   if (originWorkbenchSession && (!workbenchChatReady.value || (originWorkbenchSession.kimiSessionId ?? null) !== (gateSid || null))) {
@@ -2568,6 +2840,10 @@ async function handleSubmitDispatch(payload: SubmitPayload, owner: number): Prom
     return;
   }
   const gateWsId = client.activeWorkspaceId.value;
+  if (originWorkbenchSession && activeSecuritiesDesk()?.workspaceId && gateWsId !== activeSecuritiesDesk()?.workspaceId) {
+    client.notify({ severity: 'warning', title: '工作台项目未就绪，未发送消息。' });
+    return;
+  }
   if (!(await passAuthGate(payload.text, payload.attachments, payload.restoreText, payload.restoreEntries, payload.snapshot))) return;
   if (client.activeSessionId.value !== gateSid || client.activeWorkspaceId.value !== gateWsId) {
     restoreDraftAtOrigin(gateSid ?? undefined, payload.text, payload.attachments, payload.restoreText, payload.restoreEntries, payload.snapshot);
@@ -2587,12 +2863,12 @@ async function handleSubmitDispatch(payload: SubmitPayload, owner: number): Prom
   if (!client.activeSessionId.value && wsId) {
     releasePromptDispatch(owner);
     conversationPaneRef.value?.clearComposerAfterDispatch(payload.snapshot);
-    const started = await client.startSessionAndSendPrompt(wsId, prompt);
+    const started = await client.startSessionAndSendPrompt(wsId, prompt, { strictWorkspace: Boolean(originWorkbenchSession && activeSecuritiesDesk()?.workspaceId) });
     if (originWorkbenchSession && started.sessionId && !bindKimiSession(originWorkbenchSession, started.sessionId)) {
       client.notify({ severity: 'warning', title: '工作台会话关联失败，请从普通会话查看结果。' });
     }
     if (started.promptRejected || (started.sessionId === null && started.concurrent !== true)) {
-      restoreDraftAfterFailedSend(generation, started.sessionId ?? undefined, payload.text, payload.attachments, payload.restoreText, payload.restoreEntries, payload.snapshot);
+      restoreDraftAfterFailedSend(generation, started.sessionId ?? undefined, payload.text, payload.attachments, payload.restoreText, payload.restoreEntries, payload.snapshot, Boolean(originWorkbenchSession), prompt);
     }
     return;
   }
@@ -2626,7 +2902,7 @@ async function handleSubmitDispatch(payload: SubmitPayload, owner: number): Prom
     payload.editText ?? payload.restoreText,
     { recoverConflicts: true, forceQueue: payload.forceQueue },
   );
-  if (outcome === 'rejected') restoreDraftAfterFailedSend(generation, sid ?? undefined, payload.text, payload.attachments, payload.restoreText, payload.restoreEntries, payload.snapshot);
+  if (outcome === 'rejected') restoreDraftAfterFailedSend(generation, sid ?? undefined, payload.text, payload.attachments, payload.restoreText, payload.restoreEntries, payload.snapshot, Boolean(originWorkbenchSession), prompt);
 }
 
 type WorkspaceDialogState =
@@ -2763,6 +3039,16 @@ function focusComposerAfterDraft(): void {
   });
 }
 
+function openWorkbenchCapabilities(): void {
+  if (client.experimentalFlags.value['securities_workspace']) {
+    workbenchState.active = false;
+    client.openCapabilities();
+  } else {
+    workbenchPluginSettingsRequested.value = true;
+    showSettings.value = true;
+  }
+}
+
 function openSettingsFromButton(): void {
   if (!showSettings.value) runShortcutAction('openSettings', 'button');
 }
@@ -2863,15 +3149,128 @@ function setFontScaleFromSettings(
   track('settings_changed', { key: 'font-size', value: scale, source_panel: sourcePanel });
 }
 
-function handleWorkbenchTaskPrompt(prompt: string): void {
-  if (!workbenchChatReady.value || conversationPaneRef.value?.prependComposerTaskPrompt(prompt) !== true) {
-    client.notify({ severity: 'warning', title: '聊天输入框尚未就绪，请稍后重试。' });
+function prepareMarketBrief(materials: SecuritiesMaterial[]): void {
+  const session = activeSecuritiesSession();
+  const pane = conversationPaneRef.value;
+  if (!session || !pane || !workbenchChatReady.value || session.id !== readyWorkbenchSessionId.value) return;
+  if (!pane.prependComposerTaskPrompt(marketBriefPrompt)) return;
+  for (const old of currentWorkbenchMaterials.value) {
+    if (!old.id.startsWith('range-')) continue;
+    const quote = formatMaterialQuote(old);
+    pane.removeComposerQuote(quote.source, quote.text);
+  }
+  for (const material of materials) handleWorkbenchMaterial(material, () => {});
+}
+const workbenchEvidence = computed(() => {
+  const session = activeSecuritiesSession();
+  if (!showNativeWorkbench.value || !session?.kimiSessionId || session.kimiSessionId !== client.activeSessionId.value) return new Map<string, SecuritiesMaterial[]>();
+  return marketEvidence(client.turns.value, session.kimiSessionId, session.materialCatalog ?? []);
+});
+const sentMarket = computed(() => [...new Set([...workbenchEvidence.value.values()].flat())].toReversed());
+const finishedWorkbenchReply = ref<string>();
+watch([client.turnActive, client.activeSessionId], ([running, id], [wasRunning, previous]) => {
+  finishedWorkbenchReply.value = wasRunning && !running && id && id === previous && workbenchPanelReady.value
+    ? client.turns.value.findLast(turn => turn.role === 'assistant')?.id
+    : undefined;
+});
+const workbenchRealReplies = computed(() => {
+  const sessionId = client.activeSessionId.value;
+  if (!showNativeWorkbench.value || !sessionId || activeSecuritiesSession()?.kimiSessionId !== sessionId) return [];
+  const turns = client.turns.value;
+  const lastAssistant = turns.findLastIndex((turn) => turn.role === 'assistant');
+  let request: typeof turns[number] | undefined;
+  return turns.flatMap((turn, index) => {
+    if (turn.role === 'user') request = turn;
+    const candidate = realReplyCandidate(turn, sessionId, client.turnActive.value && index === lastAssistant);
+    if (!candidate) return [];
+    const completed = Date.parse(turn.endedAt ?? turn.createdAt ?? '');
+    if (Number.isFinite(completed)) candidate.completedAt = completed;
+    if (request && !request.steered &&
+        (request.daemonTurnId === undefined || turn.daemonTurnId === undefined || request.daemonTurnId === turn.daemonTurnId)) {
+      const inputs = workbenchEvidence.value.get(request.id);
+      if (inputs?.length) candidate.sentSources = inputs;
+      if (request.text.includes('晨会简报') && inputs && inputs.length >= 2 && candidate.text.includes('晨会') &&
+          inputs.some(item => item.security && candidate.text.includes(item.security))) {
+        candidate.briefSources = inputs;
+      }
+    }
+    request = undefined;
+    return [candidate];
+  }).toReversed();
+});
+
+const replyResults = computed(() => {
+  const session = activeSecuritiesSession();
+  const results = new Map<string, { sources: SecuritiesMaterial[]; drafts: SecuritiesSession['drafts'] }>();
+  if (session) {
+    for (const reply of workbenchRealReplies.value) {
+      const drafts = replyDrafts(session, reply.turnId);
+      if (drafts.length || reply.sentSources?.length) {
+        results.set(reply.turnId, { sources: citedSources(reply), drafts });
+      }
+    }
+  }
+  return results;
+});
+
+function openMobileWorkbench(id: string): void {
+  const desk = workbenchState.desks.find(item => item.id === id);
+  const recent = desk?.sessions.filter(item => !item.archived && !item.customer).toSorted((a, b) => b.updated - a.updated)[0];
+  if (desk && recent) openSecuritiesSession(desk, recent);
+  else if (desk) newSecuritiesSession(desk);
+}
+
+function handleSelectWorkbench(id: string): void {
+  const target = workbenchState.desks.find((desk) => desk.id === id);
+  if (!target || target.id === workbenchState.deskId) return;
+  const draft = target.sessions.find((session) => !session.kimiSessionId && !session.archived && !session.customer);
+  if (draft) openSecuritiesSession(target, draft);
+  else newSecuritiesSession(target);
+}
+
+async function handleWorkbenchRenameSession(session: SecuritiesSession, title: string): Promise<void> {
+  if (!session.kimiSessionId) {
+    session.name = title;
+    return;
+  }
+  try {
+    await workbenchProjects.renameSession(session.kimiSessionId, title);
+    sessionsStore().updateSession(session.kimiSessionId, (current) => ({ ...current, title }));
+    session.name = title;
+  } catch (error) {
+    client.notify({ severity: 'warning', title: error instanceof Error ? `重命名失败：${error.message}` : '重命名失败，请重试。' });
   }
 }
-function handleWorkbenchMaterial(material: SecuritiesMaterial): void {
+
+function handleWorkbenchTaskPrompt(prompt: string, sessionId: string): void {
+  pendingWorkbenchTasks.value.push({ sessionId, prompt });
+}
+function handleWorkbenchMaterial(material: SecuritiesMaterial, complete: (success: boolean) => void): void {
   const quote = formatMaterialQuote(material);
-  if (!workbenchChatReady.value || !material.content || conversationPaneRef.value?.insertComposerQuote(quote.text, quote.comment, quote.source) !== true) {
+  const session = activeSecuritiesSession();
+  if (!session || !workbenchChatReady.value || !material.content) {
     client.notify({ severity: 'warning', title: '无法带入资料，请检查内容并重试。' });
+    complete(false);
+    return;
+  }
+  const catalog = session.materialCatalog ??= [];
+  const added = !catalog.some((entry) => formatMaterialQuote(entry).source === quote.source && formatMaterialQuote(entry).text === quote.text);
+  if (added) catalog.push({ ...material });
+  if (conversationPaneRef.value?.insertComposerQuote(quote.text, quote.comment, quote.source) !== true) {
+    if (added) catalog.pop();
+    client.notify({ severity: 'warning', title: '无法带入资料，请检查内容并重试。' });
+    complete(false);
+    return;
+  }
+  complete(true);
+  if (material.kind === '文件') {
+    const sessionId = activeSecuritiesSession()?.id;
+    if (sessionId) {
+      const sources = selectedReportSources.get(sessionId) ?? new Set<string>();
+      sources.add(quote.source);
+      selectedReportSources.set(sessionId, sources);
+    }
+    workbenchReportError.value = '';
   }
 }
 
@@ -2966,7 +3365,7 @@ const conversationPaneBindings = computed(() => ({
         :collapsed="sidebarCollapsed"
         :dragging="sidebarDragging"
         :moving="layoutMotion.layoutMoving.value"
-        :col-width="sideWidth"
+        :col-width="workbenchState.active ? workbenchSidebarWidth : sideWidth"
         @select="workbenchState.active = false; handleSelectSession($event)"
         @create="workbenchState.active = false; runShortcutAction('newSession', 'button')"
         @open-hosted-chat="workbenchState.active = false; client.openHostedChat($event)"
@@ -2989,6 +3388,19 @@ const conversationPaneBindings = computed(() => ({
         @navigate="navigateHistory"
       />
       <ResizeHandle
+        v-if="workbenchState.active"
+        v-show="!sidebarCollapsed"
+        :key="workbenchSidebarDefault"
+        class="side-handle"
+        storage-key="kimi-securities.sidebar-width"
+        :default-width="workbenchSidebarDefault"
+        :min="SIDEBAR_MIN"
+        :max="sidebarMax"
+        @update:width="workbenchSidebarWidth = $event"
+        @update:dragging="sidebarDragging = $event"
+      />
+      <ResizeHandle
+        v-else
         v-show="!sidebarCollapsed"
         class="side-handle"
         :storage-key="SIDEBAR_WIDTH_KEY"
@@ -3011,7 +3423,7 @@ const conversationPaneBindings = computed(() => ({
       @open-settings="runShortcutAction('openSettings', 'button')"
     />
 
-    <SecuritiesWorkbench v-if="workbenchState.active" @task-prompt="handleWorkbenchTaskPrompt" @select-material="handleWorkbenchMaterial">
+    <SecuritiesWorkbench ref="workbenchRef" v-if="workbenchState.active" :finished-reply-id="finishedWorkbenchReply" :panel-active="workbenchPanelActive" native-panel :panel-ready="workbenchPanelReady" :panel-visible="panel.panelVisible.value" @toggle-panel="toggleRightPanel" @show-panel="showWorkbenchPanel" :open-shared-request="workbenchSharedRequest" :real-session-title="client.sessions.value.find((item) => item.id === activeSecuritiesSession()?.kimiSessionId)?.title" :creating-workbench="creatingWorkbench" :create-error="createWorkbenchError" @create-workbench="createWorkbench" @bind-legacy-workbench="bindLegacyWorkbench" :real-materials="currentWorkbenchMaterials" :sent-market="sentMarket" @market-brief="prepareMarketBrief" @remove-material="removeWorkbenchMaterial" :real-replies="workbenchRealReplies" :queue-paused="workbenchQueuePaused" :queue-storage-failed="workbenchQueueStorageFailed" :report-error="workbenchReportError" @resume-queue="handleWorkbenchResumeQueue" @task-prompt="handleWorkbenchTaskPrompt" @select-material="handleWorkbenchMaterial" @rename-session="handleWorkbenchRenameSession" @view-real-origin="handleWorkbenchOrigin" @cancel-real-origin="pendingWorkbenchOrigin = null">
       <template #conversation>
         <div v-if="workbenchChatReady" id="securities-native-chat" class="securities-native-chat" />
         <div v-else>正在打开真实会话…</div>
@@ -3021,10 +3433,32 @@ const conversationPaneBindings = computed(() => ({
     <Teleport v-if="showNativeWorkbench && workbenchChatReady" defer to="#securities-native-chat">
     <ConversationPane
       :draft-scope-key="securitiesDraftScope"
+      workbench-skill-picker
+      :workbench-role="activeSecuritiesDesk()?.role"
+      :workbench-name="activeSecuritiesDesk()?.name"
+      :workbench-session-name="activeSecuritiesSession()?.name === '新对话' ? (client.sessions.value.find(item => item.id === activeSecuritiesSession()?.kimiSessionId)?.title || '新对话') : activeSecuritiesSession()?.name"
+      :workbench-id="activeSecuritiesDesk()?.id"
+      :workbench-options="workbenchOptions"
+      @select-workbench="handleSelectWorkbench"
+      @open-workbench-shared="workbenchSharedRequest++"
+      @open-workbench-library="workbenchState.active = false; openLibraryView()"
+      @open-workbench-capabilities="openWorkbenchCapabilities"
+      @workbench-snapshot-change="handleWorkbenchSnapshot"
       ref="conversationPaneRef"
       v-show="mainView === 'chat'"
       v-bind="conversationPaneBindings"
-    />
+    >
+      <template #workbench-results="{ turnId, role }">
+        <ReplyResults
+          v-if="role === 'user' ? workbenchEvidence.has(turnId) : replyResults.has(turnId)"
+          :sent="role === 'user'"
+          :sources="workbenchEvidence.get(turnId) ?? replyResults.get(turnId)?.sources ?? []"
+          :drafts="replyResults.get(turnId)?.drafts ?? []"
+          @open-source="workbenchRef?.openEvidence($event)"
+          @open-draft="workbenchRef?.openDraft($event)"
+        />
+      </template>
+    </ConversationPane>
     </Teleport>
     <ConversationPane v-else
       ref="conversationPaneRef"
@@ -3033,7 +3467,7 @@ const conversationPaneBindings = computed(() => ({
     />
 
     <HostedChatPluginsView
-      v-if="mainView === 'hostedChat' && hostedChatSection === 'plugins'"
+      v-if="!workbenchState.active && mainView === 'hostedChat' && hostedChatSection === 'plugins'"
       class="hosted-chat"
       :setup="hostedChatSetup"
       :key="hostedChatSetup.credentialsRevision.value"
@@ -3041,13 +3475,13 @@ const conversationPaneBindings = computed(() => ({
       @configure-credentials="openHostedChatCredentials"
     />
     <HostedChatInspirationView
-      v-else-if="mainView === 'hostedChat' && hostedChatSection === 'inspiration'"
+      v-else-if="!workbenchState.active && mainView === 'hostedChat' && hostedChatSection === 'inspiration'"
       class="hosted-chat"
       @choose="useHostedInspiration"
       @back="client.openHostedChat()"
     />
     <HostedChatView
-      v-else-if="mainView === 'hostedChat'"
+      v-else-if="!workbenchState.active && mainView === 'hostedChat'"
       :id="client.hostedChatId.value"
       :research="hostedChatSection === 'research'"
       :setup="hostedChatSetup"
@@ -3079,7 +3513,8 @@ const conversationPaneBindings = computed(() => ({
     />
 
     <PanelTabs
-      v-if="!isMobile || panel.panelVisible.value || panelHasTermTabs || panel.panelTabs.value.some(tab => tab.type === 'file')"
+      :can-open-workbench="workbenchPanelReady"
+      v-if="workbenchState.active || !isMobile || panel.panelVisible.value || panelHasTermTabs || panel.panelTabs.value.some(tab => tab.type === 'file')"
       v-show="showChatPanels"
       :inert="!showChatPanels"
       ref="panelTabsRef"
@@ -3098,7 +3533,7 @@ const conversationPaneBindings = computed(() => ({
     />
 
     <IconButton
-      v-if="!isMobile && showChatPanels"
+      v-if="!isMobile && showChatPanels && !workbenchState.active"
       class="right-panel-toggle"
       size="sm"
       :label="rightPanelToggleLabel"
@@ -3230,7 +3665,7 @@ const conversationPaneBindings = computed(() => ({
       :models="models"
       :config-saving="configSaving"
       :server-version="serverVersion"
-      :initial-tab="browserSettingsRequested ? 'browser' : settingsShortcutAction ? 'shortcuts' : settingsInitialTab"
+      :initial-tab="browserSettingsRequested ? 'browser' : settingsShortcutAction ? 'shortcuts' : workbenchPluginSettingsRequested ? 'plugins' : settingsInitialTab"
       :highlight-key="browserSettingsRequested || settingsShortcutAction ? undefined : settingsHighlightKey"
       :initial-browser-section="settingsBrowserSection"
       :initial-shortcut-action="settingsShortcutAction"
@@ -3343,6 +3778,8 @@ const conversationPaneBindings = computed(() => ({
       v-if="isMobile"
       v-model="showMobileSwitcher"
       :groups="mobileWorkspaceGroups"
+      :workbenches="workbenchOptions"
+      @open-workbench="openMobileWorkbench"
       :flat-sessions="flatSessions"
       :pinned-sessions="pinnedSessions"
       :area="mainView === 'hostedChat' ? 'chat' : 'work'"
@@ -3350,18 +3787,18 @@ const conversationPaneBindings = computed(() => ({
       :hosted-chat-section="hostedChatSection"
       :flat-has-more="flatSessionsHasMore"
       :flat-loading-more="flatSessionsLoadingMore"
-      @open-task-center="client.openTaskCenter()"
-      @open-dashboard="client.openDashboard"
+      @open-task-center="workbenchState.active = false; client.openTaskCenter()"
+      @open-dashboard="workbenchState.active = false; client.openDashboard()"
       :active-workspace-id="showChatPanels ? activeWorkspaceId : null"
       :active-id="showChatPanels ? activeSessionId : ''"
       :attention-by-session="attentionBySession"
       :attention-by-workspace="attentionByWorkspace"
-      @select="handleSelectSession($event)"
-      @create="runShortcutAction('newSession', 'button')"
-      @open-hosted-chat="client.openHostedChat($event)"
-      @open-hosted-chat-section="client.openHostedChatSection($event)"
-      @switch-area="client.switchSidebarArea($event)"
-      @create-in-workspace="handleCreateSessionInWorkspace($event)"
+      @select="workbenchState.active = false; handleSelectSession($event)"
+      @create="workbenchState.active = false; runShortcutAction('newSession', 'button')"
+      @open-hosted-chat="workbenchState.active = false; client.openHostedChat($event)"
+      @open-hosted-chat-section="workbenchState.active = false; client.openHostedChatSection($event)"
+      @switch-area="workbenchState.active = false; client.switchSidebarArea($event)"
+      @create-in-workspace="workbenchState.active = false; handleCreateSessionInWorkspace($event)"
       @add-workspace="requestWorkspaceDialog()"
       @rename="(id, title) => renameSession(id, title)"
       @archive="void archiveSessionWithToast($event)"
@@ -3508,6 +3945,9 @@ const conversationPaneBindings = computed(() => ({
   overflow: clip;
   box-sizing: border-box;
 }
+@media (max-width: 980px) {
+  .app.right-panel-open:not(.mobile) :deep(.workbench-panel-toggle) { display: none; }
+}
 .app.custom-titlebar > .right-panel-toggle {
   top: calc(var(--titlebar-height) + (var(--panel-head-h, 48px) - var(--icon-button-sm)) / 2);
 }
@@ -3517,6 +3957,7 @@ const conversationPaneBindings = computed(() => ({
 .app.panel-expanded {
   grid-template-columns: auto 0 0 minmax(0, 1fr);
 }
+.app.panel-expanded > .workbench,
 .app.panel-expanded > .con,
 .app.panel-expanded > .terminal-drop-zone,
 .app.panel-expanded > .terminal-panel {
@@ -3532,6 +3973,8 @@ const conversationPaneBindings = computed(() => ({
 
 .app > .side { grid-column: 1; grid-row: 1 / -1; }
 .side-handle { grid-column: 2; grid-row: 1 / -1; }
+.app.mobile > .workbench { grid-column: 1; grid-row: 2; }
+.app:not(.mobile) > .workbench,
 .app:not(.mobile) > .con { grid-column: 3; grid-row: 1; }
 .app:not(.mobile) > .hosted-chat { grid-column: 3; grid-row: 1; }
 .app.mobile > .hosted-chat { grid-column: 1; grid-row: 2; }
@@ -3559,11 +4002,12 @@ const conversationPaneBindings = computed(() => ({
 .app.layout-moving:not(.mobile) :deep(.session-admin .sa-head) {
   transition: padding-left var(--motion-layout), padding-right var(--motion-layout);
 }
+.app:not(.mobile):not(.right-panel-open) :deep(.conversation-head),
 .app:not(.mobile):not(.right-panel-open) :deep(.chat-header),
 .app:not(.mobile):not(.right-panel-open) :deep(.session-admin .sa-head) {
   padding-right: calc(var(--panel-head-inset) + var(--icon-button-sm) + var(--space-2));
 }
-.app:not(.mobile) :deep(.panel-tab-bar) {
+.app:not(.mobile) :deep(.global-preview:not(.with-workbench) .panel-tab-bar) {
   padding-right: calc(var(--panel-head-inset) + var(--icon-button-sm) + var(--space-05));
 }
 

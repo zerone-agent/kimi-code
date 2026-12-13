@@ -162,6 +162,8 @@ export function toAppSession(wire: WireSession): AppSession {
     },
     messageCount: 0,
     workspaceId: wire.workspace_id && wire.workspace_id.length > 0 ? wire.workspace_id : undefined,
+    ...(wire.metadata === undefined ? {} : { metadata: wire.metadata }),
+    workbenchCreationId: typeof wire.metadata?.['workbench_creation_id'] === 'string' ? wire.metadata['workbench_creation_id'] : undefined,
     parentSessionId:
       typeof wire.metadata?.['parent_session_id'] === 'string'
         ? wire.metadata['parent_session_id']

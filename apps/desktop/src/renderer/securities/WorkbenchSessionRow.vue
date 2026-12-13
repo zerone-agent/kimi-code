@@ -1,21 +1,19 @@
 <script setup lang="ts">
 import { Icon } from '@moonshot-ai/app-ui';
-import type { Session } from './state';
 
-defineProps<{ session: Session; selected: boolean }>();
+defineProps<{ title: string; statusLabel: string; archived: boolean; selected: boolean }>();
 const emit = defineEmits<{ open: []; rename: []; archive: [] }>();
 </script>
 
 <template>
   <div class="session-line" :class="{ selected }">
     <button class="session" type="button" @click="emit('open')">
-      <span class="session-title">{{ session.name }}</span>
-      <small v-if="session.status === 'loading'">演示中</small>
-      <small v-else-if="session.status === 'waiting'">待回答</small>
+      <span class="session-title">{{ title }}</span>
+      <small v-if="statusLabel">{{ statusLabel }}</small>
     </button>
     <button class="icon small" type="button" aria-label="重命名会话" @click="emit('rename')"><Icon name="pencil" size="sm" /></button>
-    <button class="icon small" type="button" :aria-label="session.archived ? '恢复会话' : '归档会话'" @click="emit('archive')">
-      <Icon :name="session.archived ? 'undo' : 'archive'" size="sm" />
+    <button class="icon small" type="button" :aria-label="archived ? '恢复会话' : '归档会话'" @click="emit('archive')">
+      <Icon :name="archived ? 'undo' : 'archive'" size="sm" />
     </button>
   </div>
 </template>

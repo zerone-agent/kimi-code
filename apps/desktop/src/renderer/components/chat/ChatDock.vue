@@ -30,6 +30,9 @@ import { useAppDialogs } from '@moonshot-ai/app-client/composables';
 
 const props = defineProps<{
   inactive?: boolean;
+  workbenchSkillPicker?: boolean;
+  workbenchMethods?: InstanceType<typeof Composer>['$props']['workbenchMethods'];
+  workbenchSkillCatalog?: InstanceType<typeof Composer>['$props']['workbenchSkillCatalog'];
   draftScopeKey?: string;
   interruptArmed?: boolean;
   sessionPlans?: Record<string, SessionPlan>;
@@ -164,6 +167,7 @@ const composerRef = ref<{
   loadForEdit: (value: string, snapshot?: ComposerDocumentSnapshot) => boolean;
   prependTaskPrompt: (prompt: string) => void;
   insertQuote: (quote: string, comment?: string, source?: string) => void;
+  removeQuote: (source: string, text: string) => boolean;
   insertPathMention: (path: string, kind: 'file' | 'folder') => void;
   insertScreenshotAnnotation: (file: File, comment: string) => void;
   addFiles: (files: File[]) => void;
@@ -218,6 +222,10 @@ function insertPathMention(path: string, kind: 'file' | 'folder'): boolean {
   if (!composerRef.value) return false;
   composerRef.value.insertPathMention(path, kind);
   return true;
+}
+
+function removeQuote(source: string, text: string): boolean {
+  return composerRef.value?.removeQuote(source, text) ?? false;
 }
 
 function insertScreenshotAnnotation(file: File, comment: string): boolean {
@@ -429,7 +437,7 @@ onUnmounted(() => {
   workBodyResizeObserver = null;
 });
 
-defineExpose({ loadForEdit, prependTaskPrompt, insertQuote, insertScreenshotAnnotation, insertPathMention, addFiles, hasInsertableComposer, loadAttachmentsForEdit, restoreDraftEntries, focus, openModelMenu: (targetSid?: string) => composerRef.value?.openModelMenu?.(targetSid), anyPopupOpen, needsAttention: composerHidden, isEmpty, clearAfterDispatch });
+defineExpose({ loadForEdit, prependTaskPrompt, insertQuote, removeQuote, insertScreenshotAnnotation, insertPathMention, addFiles, hasInsertableComposer, loadAttachmentsForEdit, restoreDraftEntries, focus, openModelMenu: (targetSid?: string) => composerRef.value?.openModelMenu?.(targetSid), anyPopupOpen, needsAttention: composerHidden, isEmpty, clearAfterDispatch });
 </script>
 
 <template>
@@ -701,6 +709,9 @@ defineExpose({ loadForEdit, prependTaskPrompt, insertQuote, insertScreenshotAnno
       />
       <Composer
         :draft-scope-key="draftScopeKey"
+        :workbench-skill-picker="props.workbenchSkillPicker"
+        :workbench-methods="props.workbenchMethods"
+        :workbench-skill-catalog="props.workbenchSkillCatalog"
         :style="composerHidden ? { display: 'none' } : undefined"
         :status-note="props.statusNote"
         :session-submit-blocked-reason="props.sessionSubmitBlockedReason"
@@ -715,6 +726,7 @@ defineExpose({ loadForEdit, prependTaskPrompt, insertQuote, insertScreenshotAnno
         :screenshot-shortcut-failure-reason="props.screenshotShortcutFailureReason"
         :on-configure-screenshot-shortcut="props.onConfigureScreenshotShortcut"
         :interrupt-armed="interruptArmed"
+        @snapshot-change="emit('snapshotChange', $event)"
         @submit="emit('submit', $event)"
         @steer="emit('steer', $event)"
         @steer-queued="emit('steerQueued', $event)"
@@ -724,6 +736,7 @@ defineExpose({ loadForEdit, prependTaskPrompt, insertQuote, insertScreenshotAnno
         @login="emit('login')"
         @configure-model="emit('configureModel')"
       />
+      <slot name="composer-footer" />
     </Teleport>
   </div>
 </template>
