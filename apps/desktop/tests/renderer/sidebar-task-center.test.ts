@@ -7,7 +7,7 @@ const mainView = ref('chat');
 const experimentalFlags = ref<Record<string, boolean>>({});
 const openCapabilities = vi.fn();
 vi.mock('@moonshot-ai/app-client/client', () => ({
-  useKimiWebClient: () => ({ mainView, experimentalFlags, openCapabilities, flatSessions: ref([]), doneSessions: ref([]), backend: ref('local'), hostedChatId: ref(undefined), hostedChatSection: ref(undefined) }),
+  useKimiWebClient: () => ({ mainView, experimentalFlags, openCapabilities, sessions: ref([]), flatSessions: ref([]), doneSessions: ref([]), backend: ref('local'), hostedChatId: ref(undefined), hostedChatSection: ref(undefined) }),
 }));
 vi.mock('@moonshot-ai/app-client/stores', () => ({
   sessionViewsStore: () => ({ sessionsForView: [], pinnedSessions: [], pendingBySession: {}, unreadBySession: {}, workspaceGroups: [] }),
@@ -36,16 +36,27 @@ import { securities as workbenchState } from '../../src/renderer/securities/stat
 
 it('opens the securities workbench from desktop Work and hides it in Chat', async () => {
   vi.stubGlobal('kimiDesktop', {});
-  experimentalFlags.value = { hosted_chat: true };
+  experimentalFlags.value = {};
   workbenchState.active = false;
   workbenchState.selecting = false;
   const host = document.createElement('div');
   const app = createApp({ render: () => h(Sidebar, {
-    onSwitchArea: (area: 'work' | 'chat') => { mainView.value = area === 'chat' ? 'hostedChat' : 'chat'; },
+    onSwitchArea: (area: 'work' | 'chat') => {
+      workbenchState.active = false;
+      mainView.value = area === 'chat' ? 'hostedChat' : 'chat';
+    },
   }) }).use(createKimiI18n({ locale: 'en' }));
   document.body.append(host);
   app.mount(host);
   try {
+    const entry = [...host.querySelectorAll('button')].find(item => item.textContent?.trim() === '工作台');
+    expect(entry).toBeDefined();
+    entry!.click();
+    await nextTick();
+    expect(workbenchState.active).toBe(true);
+    expect(workbenchState.selecting).toBe(true);
+    workbenchState.active = false;
+    workbenchState.selecting = false;
     const workbench = [...host.querySelectorAll('button')].find(item => item.textContent?.includes('我的工作台'));
     expect(workbench).toBeDefined();
     expect(getComputedStyle(workbench!.closest('section')!).display).not.toBe('none');

@@ -434,7 +434,7 @@ async function chooseBackend(name: BackendName): Promise<void> {
             <SecuritiesIcon name="layout-dashboard" />
             <span>{{ t('workspace.market.dashboard') }}</span>
           </button>
-          <button v-if="!desktopBridge" class="dashboard-entry" type="button" :aria-current="workbenchState.active ? 'page' : undefined" @click="workbenchState.active = true; workbenchState.selecting = true">
+          <button class="dashboard-entry" type="button" :aria-current="workbenchState.active ? 'page' : undefined" @click="workbenchState.active = true; workbenchState.selecting = true">
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
               <path d="M3 9a2 2 0 0 1 2 -2h14a2 2 0 0 1 2 2v9a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-9" />
               <path d="M8 7v-2a2 2 0 0 1 2 -2h4a2 2 0 0 1 2 2v2" />
@@ -469,7 +469,7 @@ async function chooseBackend(name: BackendName): Promise<void> {
           />
         </div>
 
-        <WorkbenchNav v-if="!desktopBridge" v-show="!showHostedChat" :real-statuses="workbenchRealStatuses" :real-titles="workbenchRealTitles" />
+        <WorkbenchNav v-show="!showHostedChat" :real-statuses="workbenchRealStatuses" :real-titles="workbenchRealTitles" />
 
         <SessionListPanel
           v-show="Boolean(desktopBridge) && !showHostedChat"
