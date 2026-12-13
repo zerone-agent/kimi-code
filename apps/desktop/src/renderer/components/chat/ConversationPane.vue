@@ -422,17 +422,18 @@ const chatSuggestions = [
 
 async function loadSecuritiesTask(skill: { title: string }, text: string): Promise<void> {
   securitiesContextOpen.value = false;
-  if (!insertSecuritiesPrompt(skill.title, text) || props.createWorkbenchOnSubmit) return;
+  if (!insertSecuritiesPrompt(skill.title, text) || !simpleChat.value || props.createWorkbenchOnSubmit) return;
   await nextTick();
   emptyComposerRef.value?.submit?.();
 }
 
 function insertSecuritiesPrompt(title: string, text: string, materials = '', skillName?: string): boolean {
   const skill = skillName && client.skills.value.find(item => item.name === skillName);
-  const prompt = skill
-    ? `${serializeMention({ kind: 'skill', name: skill.name, path: skill.path })} ${text}`
-    : skillName ? `/skill:${skillName} ${text}` : text;
-  if (!emptyComposerRef.value?.insertPrompt?.(prompt, skillName ? 'start' : 'end')) return false;
+  const skillReference = skill
+    ? serializeMention({ kind: 'skill', name: skill.name, path: skill.path })
+    : skillName ? `/skill:${skillName}` : '';
+  const prompt = skillReference && text ? `${skillReference} ${text}` : skillReference || text;
+  if (!emptyComposerRef.value?.insertPrompt?.(prompt, 'replace')) return false;
   securities.selectCapability(client.activeWorkspaceId.value ?? '', title, materials);
   return true;
 }
@@ -697,7 +698,7 @@ useTranscriptStabilityProbe(panesRef);
 type ComposerHandle = {
   loadForEdit: (value: string, snapshot?: ComposerDocumentSnapshot) => boolean | void;
   prependTaskPrompt?: (prompt: string) => boolean | void;
-  insertPrompt?: (value: string, position?: 'start' | 'end') => boolean;
+  insertPrompt?: (value: string, position?: 'start' | 'end' | 'replace') => boolean;
   submit?: () => void;
   insertQuote?: (quote: string, comment?: string, source?: string) => boolean | void;
   removeQuote?: (source: string, text: string) => boolean;
@@ -1227,7 +1228,7 @@ defineExpose({ revealWorkbenchTurn, loadComposerForEdit, prependComposerTaskProm
                     <span>{{ t('conversation.addWorkspace') }}</span>
                   </button>
                 </div>
-                <button class="securities-context" type="button" aria-label="查看工作上下文" aria-haspopup="dialog" @click="securitiesContextOpen = true">
+                <button v-if="!workbenchProjectsOnly" class="securities-context" type="button" aria-label="查看工作上下文" aria-haspopup="dialog" @click="securitiesContextOpen = true">
                   {{ securitiesRoleLabel }} · {{ securitiesSelection?.title || '使用本台资料' }}
                 </button>
               </div>
@@ -1442,6 +1443,7 @@ defineExpose({ revealWorkbenchTurn, loadComposerForEdit, prependComposerTaskProm
 
 <style scoped src="@moonshot-ai/app-components/chip-trigger.css"></style>
 <style scoped src="./conversation-layout.css"></style>
+<style scoped src="./securities-composer.css"></style>
 <style scoped>
 .con {
   --read-max: 760px;
@@ -1598,18 +1600,7 @@ defineExpose({ revealWorkbenchTurn, loadComposerForEdit, prependComposerTaskProm
 .work-start .securities-brand { padding-top: 0; }
 .securities-brand { flex: none; padding: 17px 0 46px; text-align: center; }
 .securities-start .empty-composer { width: 100%; padding: 0; }
-.securities-composer :deep(.composer-card) {
-  --radius-composer: 14px;
-  --composer-send-size: 34px;
-  --color-composer-focus-line: #2b3f94;
-  border: 1px solid #ccd4e1;
-  background: #fff;
-  box-shadow: none;
-  padding: 4px 10px 6px;
-}
 .securities-start .empty-composer:not(.expanded) :deep(.ph) { min-height: 62px; font-size: 15px; line-height: 1.8; color: #202938; }
-.securities-composer :deep(.send) { border-radius: 8px; }
-.securities-composer :deep(.send:enabled) { background: #2b3f94; color: #fff; }
 .securities-context, .context-actions { display: flex; align-items: center; justify-content: center; gap: 14px; padding: 4px 14px; color: #5f6b7c; font-size: 12px; }
 .chat-context { width: 100%; min-height: 36px; border: 0; border-radius: 0 0 10px 10px; background: #f5f7fa; cursor: pointer; }
 .securities-context > svg { width: 16px; height: 16px; }
@@ -1632,14 +1623,8 @@ defineExpose({ revealWorkbenchTurn, loadComposerForEdit, prependComposerTaskProm
 .securities-composer :deep(.composer-card .perm-pill) { color: #5f6b7c; }
 .securities-composer :deep(.composer-card .perm-pill:hover) { color: #2b3f94; }
 .securities-composer :deep(.composer-card .perm-pill-label) { font-size: 12px; }
-.securities-composer :deep(.composer-attach) { width: 30px; height: 30px; border: 1px solid #e0e5ee; border-radius: 6px; color: #5f6b7c; }
-.securities-composer :deep(.toolbar) { padding: 6px 10px 8px; gap: 10px; }
-.securities-composer :deep(.toolbar-left), .securities-composer :deep(.toolbar-right) { gap: 10px; }
 .securities-composer :deep(.perm-pill), .securities-composer :deep(.model-pill) { background: transparent; color: #5f6b7c; font-size: 12px; border-radius: 6px; }
 .securities-composer :deep(.perm-pill:hover), .securities-composer :deep(.model-pill:hover), .securities-composer :deep(.composer-attach:hover) { background: #eef1fb; color: #2b3f94; }
-.securities-composer :deep(.composer-card:focus-within) { border-color: #2b3f94; box-shadow: 0 0 0 3px #2b3f9414; }
-.securities-composer :deep(.send svg) { width: 19px; height: 19px; }
-.securities-composer :deep(.send:enabled:hover) { background: #23347c; }
 .workspace-picker { display: flex; align-items: center; gap: 8px; width: 100%; padding-top: 18px; font-size: 13px; color: #5f6b7c; }
 .workspace-select-wrap { position: relative; min-width: 210px; max-width: 330px; color: #2b3f94; }
 .workspace-select-wrap .ws-anchor { width: 100%; }

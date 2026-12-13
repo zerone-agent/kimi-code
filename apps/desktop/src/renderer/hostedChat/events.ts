@@ -1,3 +1,4 @@
+import type { AssistantRenderBlock } from '@moonshot-ai/app-components/support';
 import type { HostedEvent } from './api';
 
 export interface HostedTextMessage {
@@ -158,4 +159,92 @@ export function parseSseFrame(frame: string): { cursor?: string; event?: HostedE
   } catch {
     return { cursor };
   }
+}
+
+export interface HostedWorkFold {
+  id: string;
+  role: 'work';
+  blocks: AssistantRenderBlock[];
+  live: boolean;
+  startedAt?: number;
+  durationMs?: number;
+  streamingTailIndex?: number;
+}
+
+export function hostedTranscript(
+  messages: HostedMessage[],
+  events: HostedEvent[],
+  stream: { live: boolean; thinking: string; toolLabel: string },
+): Array<HostedTextMessage | HostedWorkFold> {
+  const transcript: Array<HostedTextMessage | HostedWorkFold> = [];
+  const eventOrder = new Map(events.map((event, index) => [event.id, index]));
+  const activity: HostedThinkingGroup['items'] = [];
+  const replies: HostedTextMessage[] = [];
+  let group: HostedThinkingGroup | undefined;
+
+  function finish(live: boolean): void {
+    const answer = live ? undefined : replies.pop();
+    const ordered = [...activity, ...replies].toSorted((left, right) =>
+      (eventOrder.get(left.id) ?? 0) - (eventOrder.get(right.id) ?? 0),
+    );
+    const blocks = ordered.map((item, sourceIndex): AssistantRenderBlock => {
+      if (item.role === 'thinking') {
+        return { kind: 'thinking', thinking: item.text, sourceIndex, ...(item.durationMs !== undefined ? { durationMs: item.durationMs } : {}) };
+      }
+      if (item.role === 'call') {
+        return {
+          kind: 'tool',
+          sourceIndex,
+          tool: {
+            id: item.id,
+            name: item.name ?? stream.toolLabel,
+            arg: '',
+            status: item.result ? item.result.isError ? 'error' : 'ok' : live ? 'running' : 'cancelled',
+            ...(item.result?.text ? { output: item.result.text.split('\n'), resultText: item.result.text } : {}),
+          },
+        };
+      }
+      return { kind: 'text', sourceIndex, text: item.text };
+    });
+    const liveThinking = live && (stream.thinking || group?.streaming?.startedAt);
+    if (liveThinking) {
+      blocks.push({
+        kind: 'thinking',
+        thinking: stream.thinking,
+        sourceIndex: blocks.length,
+        ...(group?.streaming?.startedAt ? { startedAt: group.streaming.startedAt } : {}),
+      });
+    }
+    if (blocks.length) {
+      const startedAt = Date.parse(group?.streaming?.startedAt ?? '');
+      const durations = activity.flatMap(item => item.role === 'thinking' && item.durationMs !== undefined ? [item.durationMs] : []);
+      transcript.push({
+        id: group?.id ?? `work-${ordered[0]!.id}`,
+        role: 'work',
+        blocks,
+        live,
+        ...(Number.isFinite(startedAt) ? { startedAt } : {}),
+        ...(durations.length ? { durationMs: durations.reduce((sum, value) => sum + value, 0) } : {}),
+        ...(liveThinking ? { streamingTailIndex: blocks.length - 1 } : {}),
+      });
+    }
+    if (answer) transcript.push(answer);
+    group = undefined;
+    activity.length = 0;
+    replies.length = 0;
+  }
+
+  for (const message of messages) {
+    if (message.role === 'thinking') {
+      group ??= message;
+      activity.push(...message.items);
+    } else if (message.role === 'assistant') {
+      replies.push(message);
+    } else {
+      finish(false);
+      transcript.push(message);
+    }
+  }
+  finish(stream.live);
+  return transcript;
 }

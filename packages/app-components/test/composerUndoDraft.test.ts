@@ -58,7 +58,7 @@ vi.mock('@moonshot-ai/app-client/client', async (importOriginal) => {
 import { createKimiI18n } from '@moonshot-ai/app-i18n';
 import { initClientApi, resetClientApi } from '@moonshot-ai/app-client/client';
 import { createFakeKimiWebApi } from '@moonshot-ai/app-client/testing';
-import { composerSchema, createComposerSnapshot, serializePastedText, textToDoc, type ComposerDocumentSnapshot } from '@moonshot-ai/app-composer/model';
+import { composerSchema, createComposerSnapshot, serializeMention, serializePastedText, textToDoc, type ComposerDocumentSnapshot } from '@moonshot-ai/app-composer/model';
 import { createComposerEditor, discardStashedEditorState } from '@moonshot-ai/app-composer/runtime';
 import Composer from '../src/composer/Composer.vue';
 
@@ -381,6 +381,32 @@ describe('undo draft across session switches', () => {
     expect(inputText()).toContain('请整理一份晨会简报。');
     expect(host.querySelector('[data-browser-ref-id="ref-task"]')).not.toBeNull();
     expect(localStorage.getItem('kimi-web.draft-snapshot.__new__')).toContain('保留原始出处');
+  });
+
+  it('enables sending after a recommendation replaces an empty draft', async () => {
+    app?.unmount();
+    mountComposer({ deferSubmitReset: true });
+    const send = host.querySelector<HTMLButtonElement>('button.send')!;
+    expect(send.disabled).toBe(true);
+    expect(composer.insertPrompt('准备晨会简报。', 'replace')).toBe(true);
+    await nextTick();
+
+    expect(inputText()).toContain('准备晨会简报。');
+    expect(send.disabled).toBe(false);
+    send.click();
+    expect(onSubmit.mock.calls.map(([payload]) => payload.text)).toEqual(['准备晨会简报。']);
+  });
+
+  it('replaces the draft and revives the latest chosen skill as a single mention', async () => {
+    composer.loadForEdit('先前的草稿');
+    await nextTick();
+    const first = serializeMention({ kind: 'skill', name: 'review', path: '/skills/review/SKILL.md' });
+    const second = serializeMention({ kind: 'skill', name: 'briefing', path: '/skills/briefing/SKILL.md' });
+
+    expect(composer.insertPrompt(first, 'replace')).toBe(true);
+    expect(composer.insertPrompt(second, 'replace')).toBe(true);
+    expect(inputText().replaceAll('\u200b', '').trim()).toBe('briefing');
+    expect(host.querySelectorAll('.mention-skill')).toHaveLength(1);
   });
 
   it('clears a deferred composer only when dispatch is confirmed', async () => {

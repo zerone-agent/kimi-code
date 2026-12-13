@@ -3,19 +3,20 @@ import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import { v4 as randomUUID } from 'uuid';
 import { useI18n } from 'vue-i18n';
 import { Markdown } from '@moonshot-ai/app-markdown';
-import { MessageTime, WorkingIndicator } from '@moonshot-ai/app-components';
-import { copyTextToClipboard } from '@moonshot-ai/app-core/lib';
-import { Button, Icon, IconButton, Select, Spinner } from '@moonshot-ai/app-ui';
+import { MessageTime, TurnFold, WorkingIndicator } from '@moonshot-ai/app-components';
+import { copyTextToClipboard, isMacosDesktop } from '@moonshot-ai/app-core/lib';
+import { Button, Icon, IconButton, Select, Spinner, useImeComposition } from '@moonshot-ai/app-ui';
 import { resolveServerOrigin } from '../api/config';
 import { HostedChatRequestError, hostedChatApi, hostedSessions, refreshHostedSessions, type HostedEvent, type HostedFile, type HostedSession } from './api';
 import { hostedChatDefaults } from './defaults';
-import { messagesFromHostedEvents, parseSseFrame, type HostedTextMessage } from './events';
-import HostedChatThinkingGroup from './HostedChatThinkingGroup.vue';
+import { hostedTranscript, messagesFromHostedEvents, parseSseFrame, type HostedTextMessage } from './events';
+import SessionHeaderTitle from '../components/chat/SessionHeaderTitle.vue';
 import type { HostedChatSetup } from './setup';
 
 const props = defineProps<{ id?: string; research?: boolean; setup: HostedChatSetup }>();
 const emit = defineEmits<{ open: [id?: string]; configureCredentials: [] }>();
 const { t } = useI18n();
+const { handleCompositionStart, handleCompositionEnd, isComposingKeyEvent } = useImeComposition();
 
 const {
   config, loadingConfig, configError, loadConfig, credentialsRevision, agentId, environmentId, agentOptions,
@@ -37,6 +38,7 @@ const researchTemplates = [
 const welcomeContent = computed(() => props.research ? 'research' : 'home');
 const templates = computed(() => props.research ? researchTemplates : chatTemplates);
 const session = ref<HostedSession>();
+const editableTitle = ref<InstanceType<typeof SessionHeaderTitle> | null>(null);
 const sessionTitle = computed(() => session.value?.title ?? hostedSessions.value.find((item) => item.id === props.id)?.title);
 const events = ref<HostedEvent[]>([]);
 const files = ref<HostedFile[]>([]);
@@ -79,6 +81,11 @@ const messages = computed(() => {
   if (initialPrompt.value) history.unshift({ id: 'initial-prompt', role: 'user', text: initialPrompt.value });
   return history;
 });
+const transcript = computed(() => hostedTranscript(messages.value, events.value, {
+  live: busy.value,
+  thinking: streamThinking.value,
+  toolLabel: t('hostedChat.tool'),
+}));
 const researchDefaults = computed(() => config.value && hostedChatDefaults(config.value, 'research'));
 const targetAgentId = computed(() => props.research ? researchDefaults.value?.agentId : agentId.value);
 const targetEnvironmentId = computed(() => (props.research ? researchDefaults.value?.environmentId : '') || environmentId.value);
@@ -447,15 +454,15 @@ async function retry(): Promise<void> {
   await send(lastUserText.value);
 }
 
-async function rename(): Promise<void> {
-  if (!props.id || !session.value || loadingHistory.value) return;
-  const next = window.prompt(t('hostedChat.rename'), session.value.title)?.trim();
-  if (!next || next === session.value.title) return;
+async function rename(title: string): Promise<void> {
+  const id = props.id;
+  if (!id || !session.value || loadingHistory.value) return;
   try {
-    session.value = await hostedChatApi.rename(props.id, next);
+    const renamed = await hostedChatApi.rename(id, title);
+    if (props.id === id) session.value = renamed;
     await refreshHostedSessions();
   } catch (cause) {
-    error.value = cause instanceof Error ? cause.message : String(cause);
+    if (props.id === id) error.value = cause instanceof Error ? cause.message : String(cause);
   }
 }
 
@@ -542,7 +549,7 @@ function saveEdit(): void {
 }
 
 function onComposerKeydown(event: KeyboardEvent): void {
-  if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
+  if (event.key === 'Enter' && !event.shiftKey && !isComposingKeyEvent(event)) {
     event.preventDefault();
     void send();
   }
@@ -550,7 +557,7 @@ function onComposerKeydown(event: KeyboardEvent): void {
 
 function useStarter(text: string): void {
   if (isPending.value) return;
-  draft.value = draft.value.trim() ? `${draft.value.trimEnd()}\n${text}` : text;
+  draft.value = text;
   composerInput.value?.focus();
 }
 </script>
@@ -564,27 +571,42 @@ function useStarter(text: string): void {
       </div>
 
       <template v-else>
-        <header class="hosted-chat-page-head hosted-chat-head">
-          <h1>{{ sessionTitle ?? t('hostedChat.newChat') }}</h1>
+        <header class="chat-header hosted-chat-head" :class="{ 'macos-desktop': isMacosDesktop }">
+          <div class="ch-id">
+            <SessionHeaderTitle ref="editableTitle" heading :session-id="id" :title="sessionTitle ?? t('hostedChat.newChat')" :rename-label="t('hostedChat.rename')" @rename="rename" />
+          </div>
+          <IconButton v-if="session" size="sm" :disabled="loadingHistory" :label="t('hostedChat.rename')" :tooltip="t('hostedChat.rename')" @click="editableTitle?.startRename()">
+            <Icon name="pencil" size="sm" />
+          </IconButton>
+          <div class="ch-spacer" />
           <span v-if="session" class="hosted-chat-status">{{ t(`hostedChat.${session.status}`) }}</span>
-          <Button v-if="session" size="sm" variant="ghost" :disabled="loadingHistory" @click="rename">{{ t('hostedChat.rename') }}</Button>
           <IconButton size="sm" :disabled="isPending || busy" :label="t('hostedChat.syncHistory')" :tooltip="t('hostedChat.syncHistory')" @click="syncHistory">
             <Icon name="refresh" size="sm" />
           </IconButton>
-          <Button v-if="session" size="sm" variant="ghost" :aria-expanded="showFiles" @click="toggleFiles">{{ t('hostedChat.outputs') }}</Button>
+          <IconButton v-if="session" size="sm" :aria-expanded="showFiles" :label="t('hostedChat.outputs')" :tooltip="t('hostedChat.outputs')" @click="toggleFiles">
+            <Icon name="file-text" size="sm" />
+          </IconButton>
         </header>
         <div ref="messageScroll" class="hosted-chat-scroll">
           <div class="hosted-chat-messages">
             <p v-if="loadingHistory && !messages.length" role="status" class="hosted-chat-empty">{{ t('hostedChat.loadingHistory') }}</p>
             <p v-else-if="session && !messages.length && !busy" class="hosted-chat-empty">{{ t('hostedChat.empty') }}</p>
             <article
-              v-for="message in messages"
+              v-for="message in transcript"
               :key="message.id"
               class="hosted-chat-message"
               :class="message.role"
               :aria-label="message.role === 'user' || message.role === 'assistant' ? t(`hostedChat.${message.role}`) : undefined"
             >
-              <HostedChatThinkingGroup v-if="message.role === 'thinking'" :group="message" :stream-text="message.streaming ? streamThinking : ''" />
+              <TurnFold
+                v-if="message.role === 'work'"
+                :items="message.blocks"
+                :live="message.live"
+                :created-ms="message.startedAt"
+                :duration-ms="message.durationMs"
+                :streaming-tail-index="message.streamingTailIndex"
+                mobile
+              />
               <template v-else-if="message.role === 'user' || message.role === 'assistant'">
                 <p v-if="message.role === 'user'" class="hosted-chat-user-bubble">{{ message.text }}</p>
                 <Markdown v-else :text="message.text" />
@@ -609,8 +631,8 @@ function useStarter(text: string): void {
         </div>
       </template>
 
-      <div class="hosted-chat-dock">
-        <form class="hosted-chat-composer" @submit.prevent="send()">
+      <div class="hosted-chat-dock securities-composer">
+        <form class="hosted-chat-composer composer-card" @submit.prevent="send()">
           <ul v-if="stagedFiles.length" class="hosted-chat-staged">
             <li v-for="(file, index) in stagedFiles" :key="file.name">
               <Icon name="file-text" size="sm" />
@@ -620,20 +642,24 @@ function useStarter(text: string): void {
               </IconButton>
             </li>
           </ul>
-          <textarea
-            ref="composerInput"
-            v-model="draft"
-            :aria-label="t('hostedChat.message')"
-            :placeholder="t(id ? 'hostedChat.placeholder' : `hostedChat.${welcomeContent}.placeholder`)"
-            :readonly="(!id && isPending) || (!!initialPrompt && loadingHistory)"
-            :rows="id ? 2 : 3"
-            maxlength="100000"
-            @keydown="onComposerKeydown"
-          />
-          <div class="hosted-chat-toolbar">
+          <div class="cin-wrap">
+            <textarea
+              ref="composerInput"
+              v-model="draft"
+              :aria-label="t('hostedChat.message')"
+              :placeholder="t(id ? 'hostedChat.placeholder' : `hostedChat.${welcomeContent}.placeholder`)"
+              :readonly="(!id && isPending) || (!!initialPrompt && loadingHistory)"
+              :rows="id ? 2 : 3"
+              maxlength="100000"
+              @compositionstart="handleCompositionStart"
+              @compositionend="handleCompositionEnd"
+              @keydown="onComposerKeydown"
+            />
+          </div>
+          <div class="toolbar">
             <input ref="uploadInput" type="file" multiple hidden @change="addAttachments" />
             <IconButton
-              class="hosted-chat-attach"
+              class="composer-attach"
               :disabled="isPending || (!!id && !session)"
               :label="t('hostedChat.attach')"
               :tooltip="t('hostedChat.attach')"
@@ -644,7 +670,7 @@ function useStarter(text: string): void {
             <span v-if="session?.resources?.some((resource) => resource.type === 'file')" class="hosted-chat-bound">
               {{ t('hostedChat.attached', { count: session.resources.filter((resource) => resource.type === 'file').length }) }}
             </span>
-            <div class="hosted-chat-toolbar-end">
+            <div class="hosted-chat-toolbar-end toolbar-right">
               <div v-if="!id && !research && config?.configured" class="hosted-chat-agent-picker">
                 <Select
                   v-model="agentId"
@@ -658,13 +684,13 @@ function useStarter(text: string): void {
                 />
               </div>
               <span v-else-if="agentName" class="hosted-chat-bound">{{ agentName }}</span>
-              <IconButton v-if="busy" class="hosted-chat-submit" :label="t('hostedChat.stop')" :disabled="isPending" @click="interrupt">
+              <button v-if="busy" type="button" class="stop" :aria-label="t('hostedChat.stop')" :disabled="isPending" @click="interrupt">
                 <Icon name="stop" />
-              </IconButton>
-              <IconButton v-else type="submit" class="hosted-chat-submit" :label="t(research ? 'hostedChat.research.send' : 'hostedChat.send')" :disabled="!canSend" :aria-busy="isPending">
+              </button>
+              <button v-else type="submit" class="send" :class="{ 'is-starting': isPending }" :aria-label="t(research ? 'hostedChat.research.send' : 'hostedChat.send')" :disabled="!canSend" :aria-busy="isPending">
                 <Spinner v-if="isPending" size="sm" />
                 <Icon v-else name="send" />
-              </IconButton>
+              </button>
             </div>
           </div>
         </form>
@@ -756,12 +782,6 @@ function useStarter(text: string): void {
   padding: 44px 32px;
 }
 .hosted-chat-welcome { flex: none; padding-bottom: 46px; text-align: center; }
-.hosted-chat-head h1 {
-  flex: 1;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
 .hosted-chat-status, .hosted-chat-bound, .hosted-chat-role {
   font-size: var(--text-xs);
   color: var(--color-text-muted);
@@ -777,6 +797,7 @@ function useStarter(text: string): void {
 }
 .hosted-chat-empty { align-self: center; color: var(--color-text-muted); padding-top: 16vh; }
 .hosted-chat-message { max-width: 100%; min-width: 0; overflow-wrap: anywhere; line-height: var(--leading-normal); }
+.hosted-chat-message.work { width: 100%; }
 .hosted-chat-message > p { white-space: pre-wrap; }
 .hosted-chat-message.user {
   display: flex;
@@ -805,52 +826,39 @@ function useStarter(text: string): void {
 .hosted-chat-message.thinking + .hosted-chat-message.assistant { margin-top: calc(-1 * var(--space-2)); }
 .hosted-chat-message.status { color: var(--color-text-muted); font-size: var(--text-sm); }
 .hosted-chat-role { display: block; margin-bottom: 4px; }
-.hosted-chat-dock { flex: none; width: min(100%, 740px); margin: 0 auto; padding: 0 16px 16px; }
+.hosted-chat-dock { flex: none; box-sizing: border-box; width: min(100%, 760px); margin: 0 auto; padding: 0 16px 14px; }
 .is-new .hosted-chat-dock { width: min(100%, 800px); margin: 0; padding: 0; container-type: inline-size; }
-.hosted-chat-composer {
-  overflow: hidden;
-  padding: 10px 12px;
-  border: 1px solid var(--color-line);
-  border-radius: 18px;
-  background: var(--color-surface-raised);
-}
-.is-new .hosted-chat-composer {
-  padding: 14px 20px;
-  border-color: var(--color-line-strong);
-  border-radius: 11px;
-}
-.hosted-chat-composer:focus-within { border-color: var(--color-accent); }
 .hosted-chat-composer textarea {
   display: block;
   width: 100%;
   max-height: min(30vh, 240px);
-  padding: 6px 4px;
+  padding: 0;
   border: 0;
   outline: none;
   resize: none;
   field-sizing: content;
-  min-height: 48px;
+  min-height: 62px;
   font: inherit;
-  line-height: 1.55;
+  font-size: 15px;
+  line-height: 1.8;
   background: transparent;
   color: inherit;
 }
 .is-new .hosted-chat-composer textarea { min-height: 84px; font-size: 15px; }
-.hosted-chat-composer textarea::placeholder { color: var(--color-text-muted); }
-.hosted-chat-toolbar, .hosted-chat-toolbar-end { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.hosted-chat-composer textarea::placeholder { color: #657287; }
+.hosted-chat-dock.securities-composer .composer-card {
+  background: var(--color-bg);
+  border-color: var(--color-line-strong);
+}
+.hosted-chat-dock.securities-composer .composer-card:focus-within { border-color: var(--color-accent); }
+.hosted-chat-dock.securities-composer .stop { border-radius: 8px; }
+.hosted-chat-toolbar-end { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .hosted-chat-toolbar-end { margin-left: auto; }
 .hosted-chat-agent-picker { width: auto; min-width: 0; max-width: min(48vw, 260px); }
 .hosted-chat-agent-picker :deep(.ui-select__trigger:not(:hover):not(:focus-visible)) { border-color: transparent; background: transparent; }
-.is-new .hosted-chat-attach.ui-icon-button { width: 30px; height: 30px; border-color: var(--color-line); border-radius: 6px; }
-.is-new .hosted-chat-submit.ui-icon-button { width: 34px; height: 34px; border-radius: 8px; }
 .is-new .hosted-chat-agent-picker :deep(.ui-select__trigger) { border-radius: var(--yanxu-control-radius); }
-.hosted-chat-submit.ui-icon-button {
-  border-radius: var(--yanxu-control-radius);
-  background: var(--color-accent);
-  color: var(--color-text-on-accent);
-}
-.hosted-chat-submit.ui-icon-button:hover:not(:disabled) { background: var(--color-accent-hover); }
-.hosted-chat-submit.ui-icon-button:disabled { background: var(--color-surface); color: var(--color-text-muted); opacity: 1; }
+.hosted-chat-composer .stop:disabled { cursor: not-allowed; opacity: var(--opacity-send-disabled); }
+.hosted-chat-composer .send.is-starting:disabled { background: var(--color-send-bg); color: var(--color-send-icon); }
 .hosted-chat-staged { display: flex; flex-wrap: wrap; gap: 5px; padding: 0 4px 5px; list-style: none; }
 .hosted-chat-staged li {
   display: flex;
@@ -967,3 +975,7 @@ function useStarter(text: string): void {
   }
 }
 </style>
+
+<style scoped src="../components/chat/session-header.css" />
+<style scoped src="@moonshot-ai/app-components/composer-controls.css" />
+<style scoped src="../components/chat/securities-composer.css" />

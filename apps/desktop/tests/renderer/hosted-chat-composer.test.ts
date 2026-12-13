@@ -15,7 +15,7 @@ vi.mock('../../src/renderer/hostedChat/api', async (importOriginal) => ({
   hostedChatApi: {
     config: vi.fn(), create: vi.fn(), message: vi.fn(), upload: vi.fn(), session: vi.fn(),
     events: vi.fn(), files: vi.fn(), artifacts: vi.fn(), stream: vi.fn(), agentCapabilities: vi.fn(), saveAgentCapabilities: vi.fn(),
-    credentials: vi.fn(), saveCredentials: vi.fn(),
+    credentials: vi.fn(), saveCredentials: vi.fn(), rename: vi.fn(),
   },
   refreshHostedSessions: vi.fn().mockResolvedValue(undefined),
 }));
@@ -89,7 +89,7 @@ function mountChat(initialId?: string) {
   host = root;
   document.body.append(root);
   app = createApp({ render: () => inspirationOpen.value
-    ? h(HostedChatInspirationView, { onChoose: (prompt) => { setup.useInspiration(prompt); id.value = undefined; inspirationOpen.value = false; } })
+    ? h(HostedChatInspirationView, { onChoose: (prompt, card) => { setup.useInspiration(prompt, card); id.value = undefined; inspirationOpen.value = false; } })
     : pluginsOpen.value
       ? h(HostedChatPluginsView, { setup })
       : h(HostedChatView, { setup, id: id.value, research: research.value, onOpen: (value) => { id.value = value; research.value = false; } }),
@@ -98,7 +98,7 @@ function mountChat(initialId?: string) {
   return { root, pluginsOpen, inspirationOpen, setup, id, research };
 }
 
-it('shows a single collapsed thinking process for tool calls across intermediate replies', async () => {
+it('shows a single work fold with tool disclosures and preserves the failure message', async () => {
   vi.mocked(hostedChatApi.session).mockResolvedValueOnce({ ...session, status: 'idle' });
   vi.mocked(hostedChatApi.events).mockResolvedValueOnce({ items: [
     { id: 'user', type: 'user.message', data: { content: [{ type: 'text', text: 'Find the files' }] } },
@@ -113,21 +113,25 @@ it('shows a single collapsed thinking process for tool calls across intermediate
   ] });
   const { root } = mountChat(session.id);
   await vi.waitFor(() => expect(root.querySelector('article.status')?.textContent).toContain('The model is rate limited.'));
-  expect(root.querySelectorAll('.think-head')).toHaveLength(1);
-  const group = root.querySelector('article.thinking')!;
-  const toggle = group.querySelector<HTMLButtonElement>('button[aria-expanded]')!;
-  expect(toggle.textContent).toContain('Thinking');
+  const group = root.querySelector('article.work')!;
+  const toggle = group.querySelector<HTMLButtonElement>('.tf-head')!;
+  expect(toggle.textContent).toContain('Work details');
   expect(root.textContent).not.toContain('No files found');
   expect(toggle.getAttribute('aria-expanded')).toBe('false');
   expect(root.querySelector('article.assistant')?.textContent).toContain('I will check another folder.');
 
   toggle.click();
-  await vi.waitFor(() => expect(toggle.getAttribute('aria-expanded')).toBe('true'));
-  expect(group.textContent).toContain('No files found');
-  expect(group.textContent).toContain('Found notes.txt');
-  expect(group.textContent).toContain('Search the project');
-  expect(group.textContent).toContain('Check another location');
-  expect(group.querySelectorAll('button[aria-expanded]')).toHaveLength(1);
+  await vi.waitFor(() => expect(group.querySelector('.tf-body.open')).not.toBeNull());
+  expect(root.querySelectorAll('.tf-head')).toHaveLength(1);
+  const steps = [...group.querySelectorAll<HTMLButtonElement>('.think-head, .tl-car')];
+  expect(steps).toHaveLength(4);
+  for (const step of steps) step.click();
+  await vi.waitFor(() => {
+    expect(group.querySelector('.tool-line.open')?.textContent).toContain('No files found');
+    expect(group.querySelectorAll('.tool-line.open')[1]?.textContent).toContain('Found notes.txt');
+    expect(group.querySelectorAll('.think.open .think-text')[0]?.textContent).toContain('Search the project');
+    expect(group.querySelectorAll('.think.open .think-text')[1]?.textContent).toContain('Check another location');
+  });
 });
 
 it('shows the saved key status inside the editable password field', async () => {
@@ -167,6 +171,25 @@ it('fills a new Chat with a securities work template before sending', async () =
   ]);
   templates[0]?.click();
   await vi.waitFor(() => expect(root.querySelector('textarea')?.value).toContain('Chinese A-share market'));
+  expect(hostedChatApi.create).not.toHaveBeenCalled();
+});
+
+it.each([
+  ['home', 'Securities Q&A templates', 'market'],
+  ['research', 'Research templates', 'industry'],
+] as const)('replaces an existing %s draft on every template click', async (mode, label, firstTemplate) => {
+  const { root, research } = mountChat();
+  research.value = mode === 'research';
+  await vi.waitFor(() => expect(root.querySelectorAll(`[aria-label="${label}"] button`)).toHaveLength(4));
+  const t = createKimiI18n({ locale: 'en' }).global.t;
+  const input = root.querySelector('textarea')!;
+  input.value = 'Earlier draft';
+  input.dispatchEvent(new Event('input', { bubbles: true }));
+  const cards = [...root.querySelectorAll<HTMLButtonElement>(`[aria-label="${label}"] button`)];
+  cards[0]!.click();
+  await vi.waitFor(() => expect(input.value).toBe(t(`hostedChat.${mode}.cards.${firstTemplate}.prompt`)));
+  cards[1]!.click();
+  await vi.waitFor(() => expect(input.value).toBe(t(`hostedChat.${mode}.cards.companies.prompt`)));
   expect(hostedChatApi.create).not.toHaveBeenCalled();
 });
 
@@ -244,7 +267,7 @@ it('keeps research as a draft when the official research agent is unavailable', 
   expect(hostedChatApi.create).not.toHaveBeenCalled();
 });
 
-it('brings an inspiration prompt into a new chat with the Default agent', async () => {
+it('brings an inspiration prompt into a new chat with its briefing agent', async () => {
   const { root, inspirationOpen, setup } = mountChat();
   await vi.waitFor(() => expect(root.querySelector('[aria-label="Switch agent"]')?.textContent).toContain('Default'));
   setup.agentId.value = 'agent_research';
@@ -255,11 +278,46 @@ it('brings an inspiration prompt into a new chat with the Default agent', async 
   card.click();
 
   await vi.waitFor(() => expect(root.querySelector('textarea')?.value).toContain('investment research morning briefing'));
-  expect(root.querySelector('[aria-label="Switch agent"]')?.textContent).toContain('Default');
+  expect(root.querySelector('[aria-label="Switch agent"]')?.textContent).toContain('金融简报');
   expect(hostedChatApi.create).not.toHaveBeenCalled();
   root.querySelector<HTMLButtonElement>('button[aria-label="Send"]')?.click();
   await vi.waitFor(() => expect(hostedChatApi.create).toHaveBeenCalled());
-  expect(hostedChatApi.create).toHaveBeenCalledWith('agent_example', 'env_ready', expect.stringContaining('investment research morning briefing'));
+  expect(hostedChatApi.create).toHaveBeenCalledWith('agent_finance_briefing', 'env_ready', expect.stringContaining('investment research morning briefing'));
+});
+
+it.each([
+  ['announcement', 'agent_modeling'],
+  ['industryTracking', 'agent_deep_research'],
+  ['clientCommunication', 'agent_portfolio'],
+  ['financialReport', 'agent_modeling'],
+  ['deepResearch', 'agent_deep_research'],
+] as const)('selects a suitable agent for %s when the catalog loads after selection', async (card, expected) => {
+  vi.mocked(hostedChatApi.config).mockResolvedValueOnce({
+    configured: true,
+    agents: [
+      { id: 'agent_default', name: 'Default', scope: 'official' },
+      { id: 'agent_modeling', name: '金融投研建模助手', scope: 'project' },
+      { id: 'agent_research_project', name: '金融深度研究助手', scope: 'project' },
+      { id: 'agent_deep_research', name: '金融深度研究助手', scope: 'official' },
+      { id: 'agent_portfolio', name: '金融组合复盘助手', scope: 'official' },
+    ],
+    environments: [],
+    skills: [],
+    plugins: [],
+    capability_error: null,
+  });
+  const setup = createHostedChatSetup(key => key);
+  setup.useInspiration('Research prompt', card);
+  await setup.loadConfig();
+  expect(setup.agentId.value).toBe(expected);
+  expect(setup.draft.value).toBe('Research prompt');
+});
+
+it('uses the available Default agent when a template has no matching agent', async () => {
+  const setup = createHostedChatSetup(key => key);
+  await setup.loadConfig();
+  setup.useInspiration('Research prompt', 'financialReport');
+  expect(setup.agentId.value).toBe('agent_example');
 });
 
 it('shows and copies Chat messages with timestamps and folds the recorded thinking when the reply completes', async () => {
@@ -294,23 +352,48 @@ it('shows and copies Chat messages with timestamps and folds the recorded thinki
   push({ id: 'thought', type: 'agent.thinking', processed_at: ended, data: { content: [{ type: 'thinking', thinking: 'Checked the document' }] } });
   push({ id: 'call', type: 'agent.tool_use', data: { tool_use: { id: 'call_example', name: 'read' } } });
   push({ id: 'result', type: 'agent.tool_result', data: { tool_result: { tool_use_id: 'call_example', content: [{ type: 'text', text: 'Read notes.txt' }] } } });
-  await vi.waitFor(() => expect(root.querySelector('.think.open')?.textContent).toContain('Read notes.txt'));
-  expect(root.querySelectorAll('.think')).toHaveLength(1);
+  await vi.waitFor(() => expect(root.querySelector('.turn-fold.streaming .tool-line .tl-car')).not.toBeNull());
+  push({ id: 'progress', type: 'agent.message', processed_at: ended, data: { content: 'Checked the source. Preparing the summary.' } });
   push({ id: 'reply', type: 'agent.message', processed_at: ended, data: { content: [{ type: 'text', text: 'Here is the summary.' }] } });
   push({ id: 'idle', type: 'session.status', data: { status: 'idle' } });
 
   await vi.waitFor(() => expect(root.querySelector('.working-indicator.idle')).not.toBeNull());
-  expect(root.querySelectorAll('.think')).toHaveLength(1);
-  const disclosure = root.querySelector<HTMLButtonElement>('.think-head');
+  const disclosure = root.querySelector<HTMLButtonElement>('.turn-fold .tf-head');
   expect(disclosure?.getAttribute('aria-expanded')).toBe('false');
   expect(disclosure?.textContent).toContain('3s');
+  expect(root.querySelector('.tf-body:not([inert])')).toBeNull();
+  expect(root.querySelectorAll('article.assistant')).toHaveLength(1);
   disclosure?.click();
-  await vi.waitFor(() => expect(disclosure?.getAttribute('aria-expanded')).toBe('true'));
-  expect(root.querySelector('.think.open .think-text')?.textContent).toBe('Checked the document');
-  expect(root.querySelector('.think.open')?.textContent).toContain('Read notes.txt');
+  await vi.waitFor(() => expect(root.querySelector('.turn-fold .tf-body.open')?.textContent).toContain('Preparing the summary'));
+  root.querySelector<HTMLButtonElement>('.turn-fold .think-head')?.click();
+  root.querySelector<HTMLButtonElement>('.turn-fold .tl-car')?.click();
+  await vi.waitFor(() => {
+    expect(root.querySelector('.turn-fold .think.open .think-text')?.textContent).toBe('Checked the document');
+    expect(root.querySelector('.turn-fold .tool-line.open')?.textContent).toContain('Read notes.txt');
+  });
   expect(root.querySelector('article.assistant .msg-time')?.textContent).toBeTruthy();
   root.querySelector<HTMLButtonElement>('article.assistant button[aria-label="Copy"]')?.click();
   await vi.waitFor(() => expect(receivedClipboardText).toHaveBeenLastCalledWith('Here is the summary.'));
+});
+
+it('renames a Chat in the shared session header without submitting during composition', async () => {
+  const { root } = mountChat(session.id);
+  const rename = vi.mocked(hostedChatApi.rename);
+  rename.mockResolvedValue({ ...session, title: 'Updated title' });
+  await vi.waitFor(() => expect(root.querySelector('.hosted-chat-head button[aria-label="Rename"]')).not.toBeNull());
+  root.querySelector<HTMLButtonElement>('.hosted-chat-head button[aria-label="Rename"]')!.click();
+  const input = await vi.waitFor(() => {
+    const titleInput = root.querySelector<HTMLInputElement>('.ch-rename');
+    expect(titleInput?.value).toBe(session.title);
+    return titleInput!;
+  });
+  input.value = ' Updated title ';
+  input.dispatchEvent(new Event('input', { bubbles: true }));
+  input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', isComposing: true, bubbles: true }));
+  expect(rename).not.toHaveBeenCalled();
+  input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+  await vi.waitFor(() => expect(root.querySelector('.hosted-chat-head h1')?.textContent).toBe('Updated title'));
+  expect(rename).toHaveBeenCalledExactlyOnceWith(session.id, 'Updated title');
 });
 
 it('opens the created Chat while its attachment is uploading and submits the first message once', async () => {

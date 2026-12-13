@@ -129,7 +129,10 @@ vi.mock('@moonshot-ai/app-components', async (importOriginal) => {
           focus: () => input.value?.focus(),
           loadForEdit: (value: string) => { draft.value = value; },
           loadAttachmentsForEdit: vi.fn(),
-          insertPrompt: (value: string) => { draft.value += value; return true; },
+          insertPrompt: (value: string, position?: string) => {
+            draft.value = position === 'replace' ? value : draft.value + value;
+            return true;
+          },
           submit,
           clearAfterDispatch: () => { draft.value = ''; },
           isEmpty: () => draft.value.length === 0,
@@ -271,6 +274,7 @@ it('lists only workbench projects and searches by name without exposing paths', 
   const chip = el.querySelector<HTMLButtonElement>('.ws-chip')!;
   expect(chip.textContent).toContain('请选择工作台');
   expect(chip.textContent).not.toContain(remoteWs.name);
+  expect(el.querySelector('[aria-label="查看工作上下文"]')).toBeNull();
   chip.click();
   await nextTick();
 
@@ -410,20 +414,29 @@ it('inserts a recommendation as a draft when a default workbench will be created
   expect(onSubmit).not.toHaveBeenCalled();
 });
 
-it.each([false, true])('sends a securities recommendation on click with workspace selected %s', async (withWorkspace) => {
+it.each([false, true])('replaces the draft on recommendation click with workspace selected %s', async (withWorkspace) => {
   if (withWorkspace) showLocalProject();
   useSecurities().selectRole('research');
   const { el, onSubmit, onAddWorkspace, onOpenWorkspaceFiles } = mountPane(DesktopConversationPane);
   await nextTick();
   const context = el.querySelector<HTMLButtonElement>('[aria-label="查看工作上下文"]')!;
   expect(el.querySelector('[aria-label="选择对话工作台"]')).not.toBeNull();
-  expect(el.querySelectorAll('.home-recommendation')).toHaveLength(3);
-  el.querySelector<HTMLButtonElement>('.home-recommendation')!.click();
+  const recommendations = [...el.querySelectorAll<HTMLButtonElement>('.home-recommendation')];
+  expect(recommendations).toHaveLength(3);
+  const input = el.querySelector<HTMLTextAreaElement>('textarea')!;
+  input.value = '之前的草稿';
+  input.dispatchEvent(new Event('input'));
+  recommendations[1]!.click();
+  await nextTick();
+  expect(input.value).not.toContain('之前的草稿');
+  const previousRecommendation = input.value;
+  expect(previousRecommendation).not.toBe('');
+  recommendations[0]!.click();
   await nextTick();
   expect(document.querySelector('[role="dialog"]')).toBeNull();
-  expect(onSubmit).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
-    text: expect.stringContaining('根据已选行情准备一份晨会简报'),
-  }));
+  expect(onSubmit).not.toHaveBeenCalled();
+  expect(input.value).toContain('根据已选行情准备一份晨会简报');
+  expect(input.value).not.toContain(previousRecommendation);
   expect(context.textContent).toContain('证券分析师 · 晨会简报');
   context.click();
   await nextTick();

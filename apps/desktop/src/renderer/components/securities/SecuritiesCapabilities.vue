@@ -243,14 +243,13 @@ const marketSkills = computed<SecuritiesSkill[]>(() => zeroneEntries.value.map((
 
 const scopedSkills = computed(() => {
   if (scope.value === 'org') return [...skills.value.filter((skill) => skill.source === 'org'), ...marketSkills.value];
-  const local = scope.value === 'mine' ? skills.value.filter(skillReady) : skills.value;
-  const openSkills = scope.value === 'mine' ? openFinanceSkills.filter((skill) => nativeSkillRow(skill)) : openFinanceSkills;
-  return [
-    ...local,
-    ...openSkills,
-    ...(scope.value === 'all' ? marketSkills.value : []),
-    ...kimiFinanceSkills.filter((skill) => !local.some((item) => item.id === skill.id)),
+  const catalog = [
+    ...skills.value,
+    ...openFinanceSkills,
+    ...marketSkills.value,
+    ...kimiFinanceSkills.filter((skill) => !skills.value.some((item) => item.id === skill.id)),
   ];
+  return scope.value === 'mine' ? catalog.filter(skillInstalled) : catalog;
 });
 const matchingSkills = computed(() => {
   const keyword = query.value.trim().toLocaleLowerCase();
@@ -279,21 +278,9 @@ const visibleSkills = computed(() =>
     ? matchingSkills.value
     : matchingSkills.value.filter((skill) => skill.category === category.value),
 );
-const installedMatches = computed(() => visibleSkills.value.filter(skillReady));
-const catalogGroups = computed(() => scope.value === 'mine'
-  ? [
-      { title: '', items: installedMatches.value },
-      { title: '其他目录技能 · 未启用', items: visibleSkills.value.filter(skill => !skillReady(skill)) },
-    ]
-  : [{ title: '', items: visibleSkills.value }]);
-const featured = computed(() => {
-  if (category.value !== 'all') return [];
-  if (scope.value !== 'mine') return visibleSkills.value.filter(skill => skill.featured);
-  return (installedMatches.value.length ? installedMatches.value : visibleSkills.value)
-    .filter(skill => skill.source !== 'mine')
-    .toSorted((a, b) => Number(!!b.featured) - Number(!!a.featured))
-    .slice(0, 3);
-});
+const featured = computed(() => category.value === 'all' && scope.value !== 'mine'
+  ? visibleSkills.value.filter(skill => skill.featured)
+  : []);
 function matchesPluginFilters(plugin: { title: string; description: string | undefined; category: string }): boolean {
   return (category.value === 'all' || plugin.category === category.value) &&
     [plugin.title, plugin.description, plugin.category]
@@ -442,6 +429,11 @@ function skillTime(skill: SecuritiesSkill): string {
   return '暂无更新时间';
 }
 
+function skillInstalled(skill: SecuritiesSkill): boolean {
+  return nativeSkillRow(skill) !== undefined ||
+    (!skill.nativeSkill && !skill.zeroneName && installed.value.includes(skill.id));
+}
+
 function skillReady(skill: SecuritiesSkill): boolean {
   const plugin = nativeSkillRow(skill)?.installedPlugin;
   if (!plugin && !skill.nativeSkill && installed.value.includes(skill.id)) return true;
@@ -565,7 +557,7 @@ async function useSkill(skill: SecuritiesSkill): Promise<void> {
       if (!entry) throw new Error('找不到已注册的技能，请在插件详情中查看。');
       const nativeSkill = entry.name.startsWith(prefix) ? entry.name : `${prefix}${entry.name}`;
       const title = available.length > 1 ? nativeSkill.slice(prefix.length) : skill.title;
-      emit('prompt', { ...skill, title, nativeSkill }, `请使用 ${title} 技能。`);
+      emit('prompt', { ...skill, title, nativeSkill }, '');
       selectedSkill.value = undefined;
     } catch (failure) {
       selectedSkill.value = skill;
@@ -579,7 +571,7 @@ async function useSkill(skill: SecuritiesSkill): Promise<void> {
   }
   if (!skillReady(skill) || !nativeSkillRow(skill)) return;
   const nativeSkill = skill.nativeSkill ?? `${workbenchPluginId(skill)}:${workbenchSkillName(skill)}`;
-  emit('prompt', { ...skill, nativeSkill }, `请使用 ${skill.title} 技能。`);
+  emit('prompt', { ...skill, nativeSkill }, '');
   selectedSkill.value = undefined;
 }
 
@@ -942,7 +934,7 @@ async function saveUpload(): Promise<void> {
                 id: 'catalog',
                 title: scopeLabel,
                 description: scopeDescription,
-                items: scope === 'mine' ? installedMatches : visibleSkills,
+                items: visibleSkills,
               },
             ].filter(item => item.id !== 'featured' || item.items.length)"
             :key="section.id"
@@ -957,57 +949,62 @@ async function saveUpload(): Promise<void> {
               </div>
               <span class="skill-result-count" role="status"
                 >{{ section.items.length }}
-                {{ section.id === 'featured' ? '项推荐' : scope === 'mine' ? '个已启用技能' : '个技能' }}</span
+                {{ section.id === 'featured' ? '项推荐' : scope === 'mine' ? '个已安装技能' : '个技能' }}</span
               >
             </div>
-            <p v-if="section.id === 'catalog' && scope === 'mine' && !installedMatches.length" class="notice">当前没有匹配的已启用技能。</p>
-            <template v-for="group in section.id === 'featured' ? [{ title: '', items: section.items }] : catalogGroups" :key="group.title">
-              <h3 v-if="group.title && group.items.length" class="skill-more-heading">{{ group.title }}（{{ group.items.length }}）</h3>
-              <div v-if="group.items.length" class="skill-grid">
-                <article
-                  v-for="skill in group.items"
-                  :key="skill.id"
-                  class="skill-card"
+            <div v-if="section.items.length" class="skill-grid">
+              <article
+                v-for="skill in section.items"
+                :key="skill.id"
+                class="skill-card"
+              >
+                <button
+                  class="skill-card-main"
+                  type="button"
+                  :aria-label="`查看${skill.title}详情`"
+                  @click="selectedSkill = skill"
                 >
-                  <button
-                    class="skill-card-main"
-                    type="button"
-                    :aria-label="`查看${skill.title}详情`"
-                    @click="selectedSkill = skill"
-                  >
-                    <div class="skill-card-title">
-                      <span class="skill-symbol" aria-hidden="true">{{ skill.symbol }}</span>
-                      <div class="skill-card-heading">
-                        <h3 :title="skill.title">{{ skill.title }}</h3>
-                        <div class="skill-meta" :title="[skill.publisher, skillTime(skill), skill.category].join(' · ')">
-                          <span>{{ skill.publisher }}</span>
-                          <span class="skill-meta-date">{{ skillTime(skill) }}</span>
-                          <span>{{ skill.category }}</span>
-                          <span v-if="section.id === 'featured'">精选</span>
-                          <span v-if="skillReady(skill)" class="status-success">{{ skill.nativeSkill || skill.zeroneName ? '已安装 · 插件技能' : '已安装 · 工作方法' }}</span>
-                        </div>
+                  <div class="skill-card-title">
+                    <span class="skill-symbol" aria-hidden="true">{{ skill.symbol }}</span>
+                    <div class="skill-card-heading">
+                      <h3 :title="skill.title">{{ skill.title }}</h3>
+                      <div class="skill-meta" :title="[skill.publisher, skillTime(skill), skill.category].join(' · ')">
+                        <span>{{ skill.publisher }}</span>
+                        <span class="skill-meta-date">{{ skillTime(skill) }}</span>
+                        <span>{{ skill.category }}</span>
+                        <span v-if="section.id === 'featured'">精选</span>
+                        <span v-if="skillReady(skill)" class="status-success">{{ skill.nativeSkill || skill.zeroneName ? '已安装 · 插件技能' : '已安装 · 工作方法' }}</span>
+                        <span v-else-if="skillInstalled(skill)">已安装 · 不可用</span>
                       </div>
                     </div>
-                    <p class="skill-description" :title="skill.description">{{ skill.description }}</p>
-                  </button>
-                  <div class="skill-card-actions">
-                    <button v-if="skillReady(skill)" class="skill-use" type="button" @click="useSkill(skill)">
-                      使用技能
-                    </button>
-                    <button
-                      v-else
-                      class="skill-install"
-                      :disabled="installingSkill?.id === skill.id"
-                      type="button"
-                      @click="selectSkillAction(skill)"
-                    >
-                      {{ installingSkill?.id === skill.id ? '正在安装…' : '安装' }}
-                    </button>
                   </div>
-                  <p v-if="installFailures.has(skill.id)" class="skill-card-error error" role="alert" :title="installFailures.get(skill.id)">{{ installFailures.get(skill.id) }}</p>
-                </article>
-              </div>
-            </template>
+                  <p class="skill-description" :title="skill.description">{{ skill.description }}</p>
+                </button>
+                <div class="skill-card-actions">
+                  <button v-if="skillReady(skill)" class="skill-use" type="button" @click="useSkill(skill)">
+                    使用技能
+                  </button>
+                  <button
+                    v-else-if="skillInstalled(skill)"
+                    class="skill-install"
+                    type="button"
+                    @click="selectedSkill = skill"
+                  >
+                    查看详情
+                  </button>
+                  <button
+                    v-else
+                    class="skill-install"
+                    :disabled="installingSkill?.id === skill.id"
+                    type="button"
+                    @click="selectSkillAction(skill)"
+                  >
+                    {{ installingSkill?.id === skill.id ? '正在安装…' : '安装' }}
+                  </button>
+                </div>
+                <p v-if="installFailures.has(skill.id)" class="skill-card-error error" role="alert" :title="installFailures.get(skill.id)">{{ installFailures.get(skill.id) }}</p>
+              </article>
+            </div>
           </section>
           <div v-if="!visibleSkills.length" class="skill-empty">
             <h3>

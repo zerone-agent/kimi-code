@@ -268,7 +268,7 @@ describe('证券办公入口', () => {
     );
   });
 
-  it('其他标签页的安装与卸载同步到工作台，目录里的未启用项不计入我的数量', async () => {
+  it('其他标签页的安装与卸载同步到工作台，目录里的未安装项不出现在我的技能', async () => {
     const securities = useSecurities();
     const key = 'kimi-web.securities';
     await mount(Capabilities);
@@ -280,7 +280,8 @@ describe('证券办公入口', () => {
       localStorage.setItem(key, JSON.stringify({ role: 'research', installed: ids, uploaded: [] }));
       refreshSecurities(new StorageEvent('storage', { key }));
       await nextTick();
-      expect(host.querySelector('.skill-catalog .skill-result-count')?.textContent?.trim()).toBe(ids.length + ' 个已启用技能');
+      expect(host.querySelector('.skill-catalog .skill-result-count')?.textContent?.trim()).toBe(ids.length + ' 个已安装技能');
+      expect(host.querySelectorAll('.skill-catalog .skill-card')).toHaveLength(ids.length);
       expect(methods().map(skill => skill.id)).toEqual(ids);
     }
   });
@@ -340,7 +341,7 @@ describe('证券办公入口', () => {
     expect(securities.installed.value).toContain('account');
     button('使用技能').click();
     await vi.waitFor(() => expect(prompt).toHaveBeenCalledWith(
-      expect.objectContaining({ nativeSkill: 'work-account:account' }), '请使用 客户账户解释 技能。',
+      expect.objectContaining({ nativeSkill: 'work-account:account' }), '',
     ));
     expect(securities.installed.value).not.toContain('account');
   });
@@ -373,7 +374,7 @@ describe('证券办公入口', () => {
     });
     expect(installedMarkdown).toContain('客户可读的账户变化说明');
     expect(prompt.mock.calls[0]?.[0].nativeSkill).toBe('work-account:account');
-    expect(prompt.mock.calls[0]?.[1]).toBe('请使用 客户账户解释 技能。');
+    expect(prompt.mock.calls[0]?.[1]).toBe('');
   });
 
   it('显示真实授权状态并进入已有插件授权界面', async () => {
@@ -499,7 +500,7 @@ describe('证券办公入口', () => {
     await nextTick();
     button('在对话中使用').click();
     expect(prompt).toHaveBeenCalledWith(
-      expect.objectContaining({ nativeSkill: 'work-account:account' }), '请使用 客户账户解释 技能。',
+      expect.objectContaining({ nativeSkill: 'work-account:account' }), '',
     );
   });
 
@@ -636,10 +637,10 @@ describe('证券办公入口', () => {
     select.dispatchEvent(new Event('change'));
     await nextTick();
     button('使用技能', document.querySelector('[role="dialog"]')!).click();
-    expect(prompt).toHaveBeenCalledWith(expect.objectContaining({ nativeSkill: 'zerone-baoyu-skills:baoyu-second' }), '请使用 baoyu-second 技能。');
+    expect(prompt).toHaveBeenCalledWith(expect.objectContaining({ nativeSkill: 'zerone-baoyu-skills:baoyu-second' }), '');
   });
 
-  it('仅展示支持 insightflow 的 Zerone 技能，并归入机构而非我的', async () => {
+  it('仅将已安装的 InsightFlow 目录技能列入我的技能', async () => {
     const prompt = vi.fn();
     const installedPlugin = { id: 'zerone-market-demo', displayName: 'market-demo', enabled: true, state: 'ok', skillCount: 1 };
     installSource.mockImplementation(async () => {
@@ -686,12 +687,12 @@ describe('证券办公入口', () => {
     );
     button('我的').click();
     await nextTick();
-    expect(host.querySelector('.skill-featured h2')?.textContent).toBe('精选');
+    expect(host.querySelector('.skill-featured')).toBeNull();
     const mySkills = host.querySelector('.skill-catalog')!;
-    expect(mySkills.textContent).toContain('价值投资评分');
+    expect(mySkills.textContent).not.toContain('价值投资评分');
     expect(mySkills.textContent).not.toContain('第三方市场介绍');
     expect(mySkills.querySelectorAll('.skill-meta-date')).toHaveLength(mySkills.querySelectorAll('.skill-card').length);
-    expect(mySkills.textContent).toContain('12-12 更新');
+    expect(mySkills.querySelectorAll('.skill-card')).toHaveLength(0);
     expect(mySkills.textContent).not.toContain('客户账户解释');
     button('机构').click();
     await nextTick();
@@ -717,8 +718,15 @@ describe('证券办公入口', () => {
     button('使用技能', document.querySelector('[role="dialog"]')!).click();
     await vi.waitFor(() => expect(prompt).toHaveBeenCalledWith(
       expect.objectContaining({ nativeSkill: 'zerone-market-demo:market-demo' }),
-      '请使用 DCF 估值 技能。',
+      '',
     ));
+    rows.value = [{ id: installedPlugin.id, displayName: installedPlugin.displayName, installedPlugin: { ...installedPlugin, enabled: false } }] as PluginViewModel[];
+    button('我的').click();
+    await nextTick();
+    const installedCards = host.querySelectorAll('.skill-catalog .skill-card');
+    expect(installedCards).toHaveLength(1);
+    expect(installedCards[0]?.textContent).toContain('DCF 估值');
+    expect(installedCards[0]?.textContent).not.toContain('使用技能');
   });
 
   it('安装 Kimi 工作台技能后可以在对话中通过本地技能引用启动任务', async () => {
@@ -737,7 +745,7 @@ describe('证券办公入口', () => {
     button('使用技能', installedCard).click();
     expect(prompt).toHaveBeenCalledWith(
       expect.objectContaining({ id: 'kimi:stock-technical-analysis', nativeSkill: 'work-kimi-stock-technical-analysis:kimi-stock-technical-analysis' }),
-      '请使用 股票技术分析 技能。',
+      '',
     );
   });
 
@@ -767,7 +775,7 @@ describe('证券办公入口', () => {
     button('使用技能', document.querySelector('[role="dialog"]')!).click();
     expect(prompt).toHaveBeenCalledWith(
       expect.objectContaining({ nativeSkill: 'finance-catalyst-calendar:catalyst-calendar' }),
-      expect.stringContaining('事件日历'),
+      '',
     );
   });
 
@@ -902,7 +910,7 @@ describe('证券办公入口', () => {
       expect(installedMarkdown).toContain(content);
       expect(installedMarkdown).not.toContain('exit 1');
       expect(prompt.mock.calls[0]?.[0].nativeSkill).toMatch(/^work-uploaded-/);
-      expect(prompt.mock.calls[0]?.[1]).toBe(`请使用 上传技能 ${extension} 技能。`);
+      expect(prompt.mock.calls[0]?.[1]).toBe('');
       expect(prompt.mock.calls[0]?.[1]).not.toContain('exit 1');
     },
   );

@@ -1,0 +1,35 @@
+.chat-header {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  height: var(--panel-head-h, 48px);
+  padding: 0 16px;
+  border-bottom: var(--p-hairline) solid var(--color-line);
+  background: var(--color-bg);
+  font-family: var(--font-ui);
+  min-width: 0;
+  user-select: none;
+  container-type: inline-size;
+}
+.chat-header.macos-desktop {
+  -webkit-app-region: drag;
+}
+.chat-header.macos-desktop :deep(button),
+.chat-header.macos-desktop :deep(input) {
+  -webkit-app-region: no-drag;
+}
+:global(.app.sidebar-collapsed .chat-header) {
+  padding-left: var(--header-collapsed-clearance);
+}
+:global(.app.sidebar-collapsed.custom-titlebar .chat-header) {
+  padding-left: var(--space-4);
+}
+:global(.app.sidebar-collapsed.macos-desktop .chat-header) {
+  padding-left: var(--header-collapsed-clearance-macos);
+}
+:global(.app.fullscreen.sidebar-collapsed.macos-desktop .chat-header) {
+  padding-left: var(--header-collapsed-clearance);
+}
+.ch-id { display: flex; align-items: center; gap: 6px; min-width: 0; flex: none; max-width: 46%; }
+.ch-spacer { flex: 1; min-width: 0; }

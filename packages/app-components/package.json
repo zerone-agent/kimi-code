@@ -8,6 +8,7 @@
     "./support": "./src/support.ts",
     "./settings-common.css": "./src/settings/settings-common.css",
     "./plan-usage.css": "./src/settings/plan-usage.css",
+    "./composer-controls.css": "./src/composer/composer-controls.css",
     "./sidebar-session-row.css": "./src/sidebar/sidebar-session-row.css",
     "./sidebar-row-button.css": "./src/sidebar/sidebar-row-button.css",
     "./drop-card.css": "./src/lib/drop-card.css",

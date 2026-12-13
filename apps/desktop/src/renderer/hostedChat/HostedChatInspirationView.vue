@@ -2,9 +2,10 @@
 import { useI18n } from 'vue-i18n';
 import { Icon } from '@moonshot-ai/app-ui';
 
-const emit = defineEmits<{ choose: [prompt: string] }>();
+import { hostedInspirationCards, type HostedInspirationCard } from './defaults';
+
+const emit = defineEmits<{ choose: [prompt: string, card: HostedInspirationCard] }>();
 const { t } = useI18n();
-const cards = ['morningBrief', 'announcement', 'industryTracking', 'clientCommunication', 'financialReport', 'deepResearch'] as const;
 </script>
 
 <template>
@@ -15,11 +16,11 @@ const cards = ['morningBrief', 'announcement', 'industryTracking', 'clientCommun
         <p class="hosted-inspiration-intro">{{ t('hostedChat.inspiration.intro') }}</p>
         <div class="hosted-inspiration-grid">
           <button
-            v-for="card in cards"
+            v-for="card in hostedInspirationCards"
             :key="card"
             type="button"
             class="hosted-inspiration-card"
-            @click="emit('choose', t(`hostedChat.inspiration.cards.${card}.prompt`))"
+            @click="emit('choose', t(`hostedChat.inspiration.cards.${card}.prompt`), card)"
           >
             <span class="hosted-inspiration-category">{{ t(`hostedChat.inspiration.cards.${card}.category`) }}</span>
             <strong>{{ t(`hostedChat.inspiration.cards.${card}.title`) }}</strong>

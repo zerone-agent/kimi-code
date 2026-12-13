@@ -1,6 +1,6 @@
-import { computed, reactive, ref, watch } from 'vue';
+import { computed, reactive, ref } from 'vue';
 import { hostedChatApi, type HostedAgentCapabilities, type HostedCapabilitySelection, type HostedConfig, type HostedSession } from './api';
-import { hostedChatDefaults, isReadyEnvironment } from './defaults';
+import { hostedChatDefaults, hostedInspirationAgent, isReadyEnvironment, type HostedInspirationCard } from './defaults';
 
 export interface HostedAgentEditor {
   base?: HostedAgentCapabilities;
@@ -36,30 +36,18 @@ export function createHostedChatSetup(t: (key: 'hostedChat.projectAgents' | 'hos
   const researchDraft = ref<string>();
   const researchAttachments = ref<File[]>([]);
   const submitting = ref(false);
-  const inspirationPending = ref(false);
+  let pendingInspiration: HostedInspirationCard | undefined;
 
-  function selectDefaultAgent(): void {
-    const agents = config.value?.agents ?? [];
-    const agent = agents.find((item) => item.scope === 'official' && item.name.toLowerCase() === 'default')
-      ?? agents.find((item) => item.name.toLowerCase() === 'default');
-    agentId.value = agent?.id ?? '';
-  }
-
-  function useInspiration(prompt: string): void {
+  function useInspiration(prompt: string, card: HostedInspirationCard): void {
     draft.value = prompt;
     attachments.value = [];
-    inspirationPending.value = true;
-    if (config.value) {
-      selectDefaultAgent();
-      inspirationPending.value = false;
+    if (config.value?.configured) {
+      agentId.value = hostedInspirationAgent(config.value, card);
+      pendingInspiration = undefined;
+    } else {
+      pendingInspiration = card;
     }
   }
-
-  watch(config, () => {
-    if (!inspirationPending.value) return;
-    selectDefaultAgent();
-    inspirationPending.value = false;
-  });
 
   async function loadConfig(): Promise<void> {
     if (loadingConfig.value) return;
@@ -71,7 +59,12 @@ export function createHostedChatSetup(t: (key: 'hostedChat.projectAgents' | 'hos
       if (requestId !== configRequest) return;
       config.value = next;
       const defaults = hostedChatDefaults(next);
-      if (!next.agents.some((agent) => agent.id === agentId.value)) agentId.value = defaults.agentId;
+      if (pendingInspiration && next.configured) {
+        agentId.value = hostedInspirationAgent(next, pendingInspiration);
+        pendingInspiration = undefined;
+      } else if (!next.agents.some((agent) => agent.id === agentId.value)) {
+        agentId.value = defaults.agentId;
+      }
       if (!next.environments.some((environment) => environment.id === environmentId.value && isReadyEnvironment(environment))) {
         environmentId.value = defaults.environmentId;
       }
@@ -92,7 +85,7 @@ export function createHostedChatSetup(t: (key: 'hostedChat.projectAgents' | 'hos
   }
 
   function resetDraft(): void {
-    inspirationPending.value = false;
+    pendingInspiration = undefined;
     const defaults = config.value ? hostedChatDefaults(config.value) : undefined;
     agentId.value = defaults?.agentId ?? '';
     environmentId.value = defaults?.environmentId ?? '';
