@@ -1,10 +1,14 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import { libraryStore } from '@moonshot-ai/app-client/stores';
 import { useKimiI18n } from '@moonshot-ai/app-i18n';
 import { Button, Dialog, EmptyState, Icon, IconButton, SegmentedControl } from '@moonshot-ai/app-ui';
 import {
   displayMeta,
+  libraryFileObjectUrl,
+  libraryUploadAccept,
+  newUploadSourceId,
+  readLibraryUpload,
   scopeLabel,
   sourceLabel,
   typeLabel,
@@ -32,11 +36,24 @@ const showVersions = ref(false);
 const showReference = ref(false);
 const versionTarget = ref<number | null>(null);
 const referenceTarget = ref('current');
-const createForm = reactive({ title: '', body: '', scope: 'mine' });
+const createForm = reactive({ title: '', body: '', scope: 'mine' as 'mine' | 'team' });
 const editForm = reactive({ title: '', body: '' });
+const uploadInput = ref<HTMLInputElement | null>(null);
+const uploadBusy = ref(false);
+const uploadFeedback = ref('');
+const uploadScope = ref<'mine' | 'team'>('mine');
+const previewUrl = ref('');
 
 const selected = computed(() => library.selected);
 const editing = computed(() => library.state.editingId !== null);
+const selectedFile = computed(() => selected.value?.file ?? null);
+const selectedIsImage = computed(() => Boolean(selectedFile.value?.mediaType.startsWith('image/')));
+const selectedIsPdf = computed(() => selectedFile.value?.mediaType === 'application/pdf'
+  || selectedFile.value?.fileName.toLowerCase().endsWith('.pdf'));
+const selectedIsLegacyDoc = computed(() => {
+  const name = selectedFile.value?.fileName.toLowerCase() ?? '';
+  return name.endsWith('.doc') && !name.endsWith('.docx');
+});
 const filterOptions = computed(() => [
   { label: t('library.filter.all'), value: 'all' },
   { label: t('library.filter.recent'), value: 'recent' },
@@ -143,12 +160,75 @@ function onFilter(value: string): void {
   library.setFilter(value as LibraryFilter);
 }
 
-function openCreate(scope = 'mine'): void {
+function openCreate(scope: 'mine' | 'team' = 'mine'): void {
   createForm.title = '';
   createForm.body = '';
   createForm.scope = scope;
   showCreate.value = true;
 }
+
+function defaultUploadScope(): 'mine' | 'team' {
+  if (library.state.filter === 'all' && selected.value?.scope === 'team') return 'team';
+  return 'mine';
+}
+
+function openUpload(scope?: 'mine' | 'team'): void {
+  uploadScope.value = scope ?? defaultUploadScope();
+  uploadFeedback.value = '';
+  uploadInput.value?.click();
+}
+
+async function onUploadFile(event: Event): Promise<void> {
+  const input = event.target as HTMLInputElement;
+  const file = input.files?.[0];
+  input.value = '';
+  if (!file) return;
+  uploadBusy.value = true;
+  uploadFeedback.value = t('library.uploadReading');
+  try {
+    const parsed = await readLibraryUpload(file);
+    const asset = library.create({
+      title: parsed.title,
+      body: parsed.body,
+      scope: uploadScope.value,
+      type: 'report',
+      source: {
+        kind: 'upload',
+        id: newUploadSourceId(),
+        title: parsed.title,
+      },
+      tags: parsed.tags,
+      file: parsed.file,
+    });
+    uploadFeedback.value = t('library.uploadOk');
+    if (asset) library.select(asset.id);
+  } catch (error) {
+    uploadFeedback.value = error instanceof Error ? error.message : t('library.uploadFail');
+  } finally {
+    uploadBusy.value = false;
+  }
+}
+
+function downloadSelectedFile(): void {
+  const file = selectedFile.value;
+  if (!file || !previewUrl.value) return;
+  const link = document.createElement('a');
+  link.href = previewUrl.value;
+  link.download = file.fileName;
+  link.click();
+}
+
+watch(selectedFile, (file) => {
+  if (previewUrl.value) {
+    URL.revokeObjectURL(previewUrl.value);
+    previewUrl.value = '';
+  }
+  if (file) previewUrl.value = libraryFileObjectUrl(file);
+});
+
+onBeforeUnmount(() => {
+  if (previewUrl.value) URL.revokeObjectURL(previewUrl.value);
+});
 
 function submitCreate(): void {
   if (!createForm.title.trim()) return;
@@ -264,7 +344,18 @@ onMounted(() => {
           </label>
         </div>
         <div class="kb-nav-actions">
-          <button type="button" @click="openCreate()"><Icon name="plus" />{{ t('library.new') }}</button>
+          <div class="kb-nav-actions-row">
+            <button type="button" @click="openCreate()"><Icon name="plus" />{{ t('library.new') }}</button>
+            <button type="button" :disabled="uploadBusy" @click="openUpload()"><Icon name="attachment" />{{ t('library.upload') }}</button>
+          </div>
+          <input
+            ref="uploadInput"
+            class="kb-upload-input"
+            type="file"
+            :accept="libraryUploadAccept"
+            :disabled="uploadBusy"
+            @change="onUploadFile"
+          >
           <SegmentedControl
             :model-value="library.state.filter"
             :options="filterOptions"
@@ -272,6 +363,7 @@ onMounted(() => {
             @update:model-value="onFilter"
           />
         </div>
+        <p v-if="uploadFeedback" class="kb-upload-feedback">{{ uploadFeedback }}</p>
         <div class="kb-nav-list">
           <template v-if="library.state.filter === 'all'">
             <section v-for="group in grouped" :key="group.scope" class="kb-nav-section">
@@ -280,9 +372,14 @@ onMounted(() => {
                   <span>{{ group.label }}</span>
                   <span class="kb-count">{{ group.scope === 'mine' ? groupedTotals.mine : groupedTotals.team }}</span>
                 </button>
-                <IconButton size="sm" :label="t('library.new')" @click="openCreate(group.scope)">
-                  <Icon name="plus" />
-                </IconButton>
+                <div class="kb-section-actions">
+                  <IconButton size="sm" :label="t('library.upload')" :disabled="uploadBusy" @click="openUpload(group.scope)">
+                    <Icon name="attachment" />
+                  </IconButton>
+                  <IconButton size="sm" :label="t('library.new')" @click="openCreate(group.scope)">
+                    <Icon name="plus" />
+                  </IconButton>
+                </div>
               </div>
               <template v-if="!library.state.collapsed[group.scope]">
                 <LibraryAssetRow
@@ -380,6 +477,20 @@ onMounted(() => {
                 <span>{{ t('library.source') }}</span>
                 <strong>{{ sourceLabel(selected) }}</strong>
               </div>
+              <div v-if="selectedFile && !editing" class="kb-file-preview">
+                <div class="kb-file-preview-head">
+                  <strong>{{ t('library.filePreview') }}</strong>
+                  <Button variant="secondary" size="sm" @click="downloadSelectedFile">{{ t('library.fileDownload') }}</Button>
+                </div>
+                <p v-if="selectedIsLegacyDoc" class="kb-file-hint">{{ t('library.docLegacyHint') }}</p>
+                <img v-else-if="selectedIsImage && previewUrl" class="kb-file-image" :src="previewUrl" :alt="selectedFile.fileName">
+                <iframe
+                  v-else-if="selectedIsPdf && previewUrl"
+                  class="kb-file-frame"
+                  :src="previewUrl"
+                  :title="selectedFile.fileName"
+                />
+              </div>
               <textarea
                 v-if="editing"
                 v-model="editForm.body"
@@ -472,8 +583,18 @@ onMounted(() => {
 .kb-search :deep(svg) { width: 15px; height: 15px; }
 .kb-search input { min-width: 0; width: 100%; background: transparent; border: 0; outline: 0; font: inherit; font-size: 12px; color: var(--color-text); }
 .kb-nav-actions { padding: 0 12px 12px; display: grid; gap: 6px; }
-.kb-nav-actions > button { display: flex; align-items: center; gap: 10px; border: 0; background: transparent; color: var(--color-text); text-align: left; padding: 9px 10px; border-radius: 7px; cursor: pointer; }
-.kb-nav-actions > button:hover { background: var(--color-fill-1); }
+.kb-nav-actions-row { display: flex; gap: 6px; }
+.kb-nav-actions-row > button { flex: 1; display: flex; align-items: center; justify-content: center; gap: 8px; border: 0; background: transparent; color: var(--color-text); text-align: center; padding: 9px 8px; border-radius: 7px; cursor: pointer; font: inherit; font-size: 12px; }
+.kb-nav-actions-row > button:hover { background: var(--color-fill-1); }
+.kb-nav-actions-row > button:disabled { opacity: 0.45; cursor: default; }
+.kb-upload-input { display: none; }
+.kb-upload-feedback { margin: 0 18px 8px; font-size: 11px; color: var(--color-text-muted); }
+.kb-section-actions { display: flex; gap: 2px; }
+.kb-file-preview { margin: 0 0 20px; padding: 12px; border: 1px solid var(--color-line); border-radius: 8px; background: var(--color-surface); }
+.kb-file-preview-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 10px; font-size: 12px; }
+.kb-file-hint { margin: 0 0 10px; font-size: 12px; color: var(--color-text-muted); line-height: 1.6; }
+.kb-file-image { display: block; max-width: 100%; max-height: 480px; margin: 0 auto; border-radius: 6px; }
+.kb-file-frame { width: 100%; height: 520px; border: 0; border-radius: 6px; background: var(--color-bg); }
 .kb-nav-list { flex: 1; overflow: auto; padding: 0 10px 16px; }
 .kb-nav-section { margin: 6px 0 20px; }
 .kb-section-head { display: flex; align-items: center; justify-content: space-between; margin: 0 6px 6px; }

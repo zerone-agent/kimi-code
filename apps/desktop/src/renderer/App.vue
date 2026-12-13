@@ -2788,7 +2788,9 @@ function notifyKnowledge(message: string): void {
   warningsStore().pushWarning(message);
 }
 
-function wireKnowledgeStores(): void {
+let knowledgeStoresReady: Promise<void> | null = null;
+
+function wireKnowledgeStores(): Promise<void> {
   const library = libraryStore();
   const meetings = meetingsStore();
   library.setToast(notifyKnowledge);
@@ -2798,6 +2800,7 @@ function wireKnowledgeStores(): void {
     select: (id) => library.select(id),
     removeAssets: (ids) => library.removeAssets(ids),
     removeByMeetingIds: (ids) => library.removeByMeetingIds(ids),
+    flush: () => library.flush(),
   });
   library.setAttachHandler((snapshot, containerId) => {
     void containerId;
@@ -2805,22 +2808,24 @@ function wireKnowledgeStores(): void {
     return false;
   });
   library.setContainers([]);
-  void library.hydrate();
-  void meetings.hydrate();
+  if (!knowledgeStoresReady) {
+    knowledgeStoresReady = Promise.all([library.hydrate(), meetings.hydrate()]).then(() => undefined);
+  }
+  return knowledgeStoresReady;
 }
 
-function openMeetingsView(): void {
-  wireKnowledgeStores();
+async function openMeetingsView(): Promise<void> {
+  await wireKnowledgeStores();
   client.openMeetings();
 }
 
-function openLibraryView(): void {
-  wireKnowledgeStores();
+async function openLibraryView(): Promise<void> {
+  await wireKnowledgeStores();
   client.openLibrary();
 }
 
-function openKnowledgeAsset(assetId?: string): void {
-  wireKnowledgeStores();
+async function openKnowledgeAsset(assetId?: string): Promise<void> {
+  await wireKnowledgeStores();
   if (assetId) libraryStore().select(assetId);
   client.openLibrary();
 }
@@ -2836,8 +2841,8 @@ function injectKnowledgeIntoChat(files: File[], prompt: string): boolean {
   return true;
 }
 
-function startMeetingConversation(meeting: MeetingItem): void {
-  wireKnowledgeStores();
+async function startMeetingConversation(meeting: MeetingItem): Promise<void> {
+  await wireKnowledgeStores();
   if (!hasMeetingContent(meeting)) {
     notifyKnowledge(t('meeting.discussEmpty'));
     return;
@@ -2848,8 +2853,8 @@ function startMeetingConversation(meeting: MeetingItem): void {
   notifyKnowledge(t('meeting.discussReady'));
 }
 
-function referenceLibraryAsset(payload: { assetId: string; containerId: string }): void {
-  wireKnowledgeStores();
+async function referenceLibraryAsset(payload: { assetId: string; containerId: string }): Promise<void> {
+  await wireKnowledgeStores();
   const library = libraryStore();
   const asset = library.ensureAsset(payload.assetId);
   if (!asset) return;

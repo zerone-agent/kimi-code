@@ -22,6 +22,12 @@ describe('meeting service routes', () => {
     vi.stubEnv('KIMI_CODE_MODEL_CATALOG_REFRESH_INTERVAL_MS', '0');
     upstream = createServer((req, res) => {
       if (req.url?.startsWith('/meeting-service/admin/collections?')) {
+        const query = new URL(req.url, 'http://127.0.0.1').searchParams;
+        if (query.get('state') !== 'completed') {
+          res.writeHead(400, { 'content-type': 'application/json' });
+          res.end(JSON.stringify({ error: 'expected state=completed' }));
+          return;
+        }
         res.writeHead(200, { 'content-type': 'application/json' });
         res.end(JSON.stringify({ meetings: [], total: 0, totalPages: 0, page: 1, pageSize: 20 }));
         return;

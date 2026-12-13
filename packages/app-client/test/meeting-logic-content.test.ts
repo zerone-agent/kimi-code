@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  appendNewServerMeetings,
   compactMeetingsStateForPersist,
   hasMeetingContent,
   meetingDownloadTargetId,
@@ -8,11 +9,130 @@ import {
   meetingMinutesExportText,
   normalizeMeetingsState,
   overwriteServerMeetings,
+  pendingRemoteMeetings,
   pruneEmptyMeetings,
+  removeServerMeetingsOutsideRemotes,
 } from '../src/lib/meetingLogic';
 import type { MeetingItem, MeetingsState } from '../src/lib/knowledgeTypes';
 
 describe('meeting content gates', () => {
+  it('skips already synced remote ids for incremental sync', () => {
+    const state: MeetingsState = {
+      items: [
+        {
+          id: 'meeting-service-a',
+          title: 'kept',
+          date: '1',
+          kind: 'server',
+          state: 'completed',
+          status: 'completed',
+          segments: [],
+          minutes: 'local',
+          originalText: '',
+          actionDone: {},
+          updatedAt: 1,
+          revision: '1',
+          remoteId: 'a',
+        },
+      ],
+      activeId: 'meeting-service-a',
+      previewTab: 'minutes',
+      service: { baseUrl: '', enabled: true, lastSync: null },
+    };
+    const pending = pendingRemoteMeetings(state, [
+      { id: 'a', title: 'kept', state: 'completed' },
+      { id: 'b', title: 'new', state: 'completed' },
+      { id: 'c', title: 'in progress', state: 'processing' },
+      { id: 'd', title: 'missing state' },
+    ]);
+    expect(pending.map((item) => item.id)).toEqual(['b']);
+    const appended = appendNewServerMeetings(
+      state,
+      pending,
+      new Map([['b', { id: 'b', minutesMarkdown: '# 会议纪要：new\nbody', recordingId: 'rec-b' }]]),
+    );
+    expect(appended.added).toBe(1);
+    expect(state.items).toHaveLength(2);
+    expect(state.items.some((item) => item.remoteId === 'a' && item.minutes === 'local')).toBe(true);
+  });
+
+  it('treats locally removed completed meetings as pending so the next sync can restore them', () => {
+    const state: MeetingsState = {
+      items: [],
+      activeId: null,
+      previewTab: 'minutes',
+      service: { baseUrl: '', enabled: true, lastSync: null },
+    };
+    const pending = pendingRemoteMeetings(state, [
+      { id: 'gone-local', title: 'removed locally', state: 'completed' },
+    ]);
+    expect(pending.map((item) => item.id)).toEqual(['gone-local']);
+  });
+
+  it('drops local server meetings that are not in the completed remote set', () => {
+    const state: MeetingsState = {
+      items: [
+        {
+          id: 'meeting-service-keep',
+          title: 'keep',
+          date: '1',
+          kind: 'server',
+          state: 'completed',
+          status: 'completed',
+          segments: [],
+          minutes: 'keep',
+          originalText: '',
+          actionDone: {},
+          updatedAt: 1,
+          revision: '1',
+          remoteId: 'keep',
+          savedAssetId: 'asset-keep',
+        },
+        {
+          id: 'meeting-service-stale',
+          title: 'stale',
+          date: '2',
+          kind: 'server',
+          state: 'transcribed',
+          status: 'completed',
+          segments: [],
+          minutes: 'stale',
+          originalText: '',
+          actionDone: {},
+          updatedAt: 2,
+          revision: '1',
+          remoteId: 'stale',
+          savedAssetId: 'asset-stale',
+        },
+        {
+          id: 'meeting-import-1',
+          title: 'import',
+          date: '3',
+          kind: 'import',
+          state: 'completed',
+          status: 'completed',
+          segments: [],
+          minutes: 'import',
+          originalText: '',
+          actionDone: {},
+          updatedAt: 3,
+          revision: '',
+        },
+      ],
+      activeId: 'meeting-service-stale',
+      previewTab: 'minutes',
+      service: { baseUrl: '', enabled: true, lastSync: null },
+    };
+    const removed = removeServerMeetingsOutsideRemotes(state, [
+      { id: 'keep', title: 'keep', state: 'completed' },
+      { id: 'ignored', title: 'ignored', state: 'processing' },
+    ]);
+    expect(removed.removedIds).toEqual(['meeting-service-stale']);
+    expect(removed.removedAssetIds).toEqual(['asset-stale']);
+    expect(state.items.map((item) => item.id)).toEqual(['meeting-service-keep', 'meeting-import-1']);
+    expect(state.activeId).toBe('meeting-service-keep');
+  });
+
   it('exports local minutes and prefers collection id for minutes download', () => {
     expect(meetingMinutesExportText({ minutes: 'a', minutesMarkdown: 'b' })).toBe('b');
     expect(meetingMinutesExportText({ minutes: 'a' })).toBe('a');
