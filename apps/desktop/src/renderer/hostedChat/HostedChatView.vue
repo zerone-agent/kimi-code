@@ -3,13 +3,14 @@ import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import { v4 as randomUUID } from 'uuid';
 import { useI18n } from 'vue-i18n';
 import { Markdown } from '@moonshot-ai/app-markdown';
-import { MessageTime, ThinkingBlock, WorkingIndicator } from '@moonshot-ai/app-components';
+import { MessageTime, WorkingIndicator } from '@moonshot-ai/app-components';
 import { copyTextToClipboard } from '@moonshot-ai/app-core/lib';
 import { Button, Icon, IconButton, Select, Spinner } from '@moonshot-ai/app-ui';
 import { resolveServerOrigin } from '../api/config';
-import { hostedChatApi, refreshHostedSessions, type HostedEvent, type HostedFile, type HostedSession } from './api';
+import { HostedChatRequestError, hostedChatApi, hostedSessions, refreshHostedSessions, type HostedEvent, type HostedFile, type HostedSession } from './api';
 import { hostedChatDefaults } from './defaults';
-import { messagesFromHostedEvents, parseSseFrame, type HostedMessage } from './events';
+import { messagesFromHostedEvents, parseSseFrame, type HostedTextMessage } from './events';
+import HostedChatThinkingGroup from './HostedChatThinkingGroup.vue';
 import type { HostedChatSetup } from './setup';
 
 const props = defineProps<{ id?: string; research?: boolean; setup: HostedChatSetup }>();
@@ -18,6 +19,7 @@ const { t } = useI18n();
 
 const {
   config, loadingConfig, configError, loadConfig, credentialsRevision, agentId, environmentId, agentOptions,
+  initialChats,
   draft: newDraft, attachments: newAttachments, researchDraft, researchAttachments, submitting, resetDraft,
 } = props.setup;
 const chatTemplates = [
@@ -35,6 +37,7 @@ const researchTemplates = [
 const welcomeContent = computed(() => props.research ? 'research' : 'home');
 const templates = computed(() => props.research ? researchTemplates : chatTemplates);
 const session = ref<HostedSession>();
+const sessionTitle = computed(() => session.value?.title ?? hostedSessions.value.find((item) => item.id === props.id)?.title);
 const events = ref<HostedEvent[]>([]);
 const files = ref<HostedFile[]>([]);
 const selectedFile = ref<HostedFile>();
@@ -55,7 +58,9 @@ const draft = computed({
   },
 });
 const pending = ref(false);
-const isPending = computed(() => pending.value || (!props.id && submitting.value));
+const loadingHistory = ref(false);
+const initialPrompt = ref('');
+const isPending = computed(() => pending.value || (props.id ? loadingHistory.value : submitting.value));
 const error = ref('');
 const streamText = ref('');
 const streamThinking = ref('');
@@ -67,14 +72,12 @@ const messageScroll = ref<HTMLElement>();
 const composerInput = ref<HTMLTextAreaElement>();
 const existingAttachments = ref<File[]>([]);
 const stagedFiles = computed(() => props.id ? existingAttachments.value : props.research ? researchAttachments.value : newAttachments.value);
-const messages = computed(() => messagesFromHostedEvents(events.value));
 const busy = computed(() => session.value?.status === 'running' || session.value?.status === 'stopping');
-const thinkingStartedAt = computed(() => {
-  if (!busy.value) return;
-  const event = events.value.findLast(({ type, data }) => type === 'agent.thinking_started' || type === 'agent.thinking'
-    || type === 'agent.message_started' || type === 'agent.message' || type === 'user.message' || type === 'session.error'
-    || (type === 'session.status' && (data?.['status'] === 'idle' || data?.['status'] === 'terminated')));
-  return event?.type === 'agent.thinking_started' ? event.processed_at : undefined;
+const hasThinkingText = computed(() => !!streamThinking.value);
+const messages = computed(() => {
+  const history = messagesFromHostedEvents(events.value, busy.value ? { hasThinkingText: hasThinkingText.value } : undefined);
+  if (initialPrompt.value) history.unshift({ id: 'initial-prompt', role: 'user', text: initialPrompt.value });
+  return history;
 });
 const researchDefaults = computed(() => config.value && hostedChatDefaults(config.value, 'research'));
 const targetAgentId = computed(() => props.research ? researchDefaults.value?.agentId : agentId.value);
@@ -82,13 +85,16 @@ const targetEnvironmentId = computed(() => (props.research ? researchDefaults.va
 const hasSelection = computed(() => !!targetAgentId.value && !!targetEnvironmentId.value);
 const canSend = computed(() => !isPending.value && !!draft.value.trim() && (props.id ? session.value?.status === 'idle' : !!config.value?.configured && hasSelection.value));
 const agentName = computed(() => config.value?.agents.find((agent) => agent.id === (props.id ? session.value?.agent_id : targetAgentId.value))?.name);
-const lastUserText = computed(() => messages.value.toReversed().find((message) => message.role === 'user')?.text);
+const lastUserText = computed(() => {
+  const message = messages.value.findLast((item) => item.role === 'user');
+  return message?.role === 'user' ? message.text : undefined;
+});
 const failed = computed(() => messages.value.at(-1)?.role === 'status');
 let streamAbort: AbortController | undefined;
 let copyFeedbackTimer: ReturnType<typeof setTimeout> | undefined;
 let generation = 0;
+let filesRequest = 0;
 let pendingSubmission: { text: string; key: string } | undefined;
-let openedChat: { id: string; files: File[]; error: string } | undefined;
 
 function draftKey(id: string): string {
   return `kimi-hosted-chat:draft:${resolveServerOrigin()}:${id}`;
@@ -100,6 +106,10 @@ function editedFileKey(id: string, path: string): string {
 
 function submissionKey(id: string): string {
   return `kimi-hosted-chat:submission:${resolveServerOrigin()}:${id}`;
+}
+
+function sessionKey(id: string): string {
+  return `${resolveServerOrigin()}:${id}`;
 }
 
 function outputKey(file: HostedFile): string {
@@ -124,8 +134,9 @@ function removeStored(key: string): void {
 
 async function loadFiles(id: string): Promise<void> {
   const currentGeneration = generation;
+  const request = ++filesRequest;
   const [artifactResult, filesystemResult] = await Promise.allSettled([hostedChatApi.artifacts(id), hostedChatApi.files(id)]);
-  if (generation !== currentGeneration || props.id !== id) return;
+  if (generation !== currentGeneration || props.id !== id || request !== filesRequest) return;
   const artifacts = artifactResult.status === 'fulfilled' ? artifactResult.value.items.map((artifact) => ({
     name: artifact.name,
     path: artifact.path,
@@ -137,20 +148,52 @@ async function loadFiles(id: string): Promise<void> {
   })) : [];
   const filesystem = filesystemResult.status === 'fulfilled' ? filesystemResult.value : [];
   files.value = [...artifacts, ...(Array.isArray(filesystem) ? filesystem : filesystem.items)];
-  if (artifactResult.status === 'rejected' && filesystemResult.status === 'rejected') {
+  if (!error.value && artifactResult.status === 'rejected' && filesystemResult.status === 'rejected') {
     error.value = String(artifactResult.reason);
   }
 }
 
-async function loadHistory(id: string, preserveStreamCursor = false): Promise<void> {
+async function loadHistory(id: string, refresh = false): Promise<void> {
   const currentGeneration = generation;
-  const [current, history] = await Promise.all([hostedChatApi.session(id), hostedChatApi.events(id)]);
+  const history = await hostedChatApi.events(id, refresh);
+  const current = history.session ?? await hostedChatApi.session(id);
   if (generation !== currentGeneration || props.id !== id) return;
   session.value = current;
   events.value = history.items;
-  if (!preserveStreamCursor || !cursor.value) cursor.value = history.stream_cursor;
+  if (history.items.some((event) => event.type === 'user.message')) initialPrompt.value = '';
+  cursor.value = history.stream_cursor;
   resetStreamingOutput();
-  await loadFiles(id);
+}
+
+function showHistoryError(cause: unknown): void {
+  if (cause instanceof HostedChatRequestError && [401, 403, 404].includes(cause.status)) {
+    session.value = undefined;
+    events.value = [];
+    initialPrompt.value = '';
+  }
+  if (!error.value) error.value = cause instanceof Error ? cause.message : String(cause);
+}
+
+async function syncHistory(): Promise<void> {
+  const id = props.id;
+  if (!id || isPending.value || busy.value) return;
+  const currentGeneration = generation;
+  streamAbort?.abort();
+  loadingHistory.value = true;
+  error.value = '';
+  try {
+    await loadHistory(id, true);
+    if (generation === currentGeneration && busy.value) void follow(id, currentGeneration);
+  } catch (cause) {
+    if (generation === currentGeneration) showHistoryError(cause);
+  } finally {
+    if (generation === currentGeneration) loadingHistory.value = false;
+  }
+}
+
+function toggleFiles(): void {
+  showFiles.value = !showFiles.value;
+  if (showFiles.value && props.id) void loadFiles(props.id);
 }
 
 function resetStreamingOutput(): void {
@@ -167,13 +210,19 @@ function receiveHostedEvent(event: HostedEvent, id: string): void {
     return;
   }
   events.value = [...events.value, event];
+  if (event.type === 'user.message') initialPrompt.value = '';
   if (event.type === 'agent.thinking') streamThinking.value = '';
   if (event.type === 'agent.message' || event.type === 'session.error') resetStreamingOutput();
-  if (event.type !== 'session.status' || !session.value || typeof event.data?.['status'] !== 'string') return;
-  const status = event.data['status'] as HostedSession['status'];
-  session.value = { ...session.value, status };
-  if (status === 'idle' || status === 'terminated') resetStreamingOutput();
-  if (status === 'idle') void loadFiles(id);
+  if (!session.value) return;
+  if (event.type === 'session.status' && typeof event.data?.['status'] === 'string') {
+    const status = event.data['status'] as HostedSession['status'];
+    const wasBusy = busy.value;
+    session.value = { ...session.value, status };
+    if (status === 'idle' || status === 'terminated') resetStreamingOutput();
+    if (wasBusy && (status === 'idle' || status === 'terminated')) {
+      if (showFiles.value) void loadFiles(id);
+    }
+  }
 }
 
 async function follow(id: string, currentGeneration: number): Promise<void> {
@@ -201,23 +250,33 @@ async function follow(id: string, currentGeneration: number): Promise<void> {
         boundary = buffer.indexOf('\n\n');
       }
     }
-    if (!controller.signal.aborted) throw new Error(t('hostedChat.streamFailed'));
+    if (!controller.signal.aborted && busy.value) throw new Error(t('hostedChat.streamFailed'));
   } catch (cause) {
     if (controller.signal.aborted || generation !== currentGeneration) return;
     error.value = cause instanceof Error ? cause.message : String(cause);
-    try { await loadHistory(id, true); } catch { return; }
+    if (!cursor.value) {
+      try { await loadHistory(id, true); } catch { return; }
+    }
     if (generation === currentGeneration) {
       await new Promise<void>((resolve) => setTimeout(resolve, 1500));
       if (generation === currentGeneration) void follow(id, currentGeneration);
     }
+  } finally {
+    if (streamAbort === controller) streamAbort = undefined;
   }
 }
 
 watch([() => props.id, () => props.research, credentialsRevision], async ([id, research]) => {
   generation += 1;
   streamAbort?.abort();
-  session.value = undefined;
+  const key = id ? sessionKey(id) : '';
+  const initial = initialChats.get(key);
+  session.value = initial?.session;
   events.value = [];
+  initialPrompt.value = initial?.text ?? '';
+  loadingHistory.value = !!id;
+  cursor.value = undefined;
+  showFiles.value = false;
   files.value = [];
   selectedFile.value = undefined;
   fileBlob.value = undefined;
@@ -226,34 +285,45 @@ watch([() => props.id, () => props.research, credentialsRevision], async ([id, r
   resetStreamingOutput();
   clearTimeout(copyFeedbackTimer);
   copiedMessageId.value = undefined;
-  const handoff = openedChat?.id === id ? openedChat : undefined;
-  openedChat = undefined;
-  existingAttachments.value = handoff?.files ?? [];
-  error.value = handoff?.error ?? '';
-  if (id) existingDraft.value = readStored(draftKey(id));
+  existingAttachments.value = initial?.files ?? [];
+  error.value = '';
+  if (id) existingDraft.value = initial ? '' : readStored(draftKey(id));
   else if (research) researchDraft.value ??= readStored(draftKey('research'));
   else newDraft.value ??= readStored(draftKey('new'));
   pendingSubmission = undefined;
-  if (id) {
+  if (!id && !config.value) void loadConfig();
+  if (!id) return;
+  const currentGeneration = generation;
+  try {
+    let submitted = false;
+    if (initial) {
+      const submissionError = await initial.submission;
+      submitted = !submissionError;
+      if (!submissionError && initialChats.get(key) === initial) initialChats.delete(key);
+      if (generation !== currentGeneration) return;
+      if (submissionError) {
+        initialChats.delete(key);
+        error.value = submissionError;
+        initialPrompt.value = '';
+        existingDraft.value = readStored(draftKey(id));
+      }
+    }
     try {
       const saved = JSON.parse(readStored(submissionKey(id))) as { text?: unknown; key?: unknown };
       if (typeof saved.text === 'string' && typeof saved.key === 'string') pendingSubmission = { text: saved.text, key: saved.key };
     } catch { pendingSubmission = undefined; }
-  }
-  if (!config.value) void loadConfig();
-  if (!id) return;
-  const currentGeneration = generation;
-  try {
     await loadHistory(id);
-    if (generation === currentGeneration) void follow(id, currentGeneration);
+    if (generation === currentGeneration && (busy.value || submitted)) void follow(id, currentGeneration);
   } catch (cause) {
-    if (generation === currentGeneration) error.value = cause instanceof Error ? cause.message : String(cause);
+    if (generation === currentGeneration) showHistoryError(cause);
+  } finally {
+    if (generation === currentGeneration) loadingHistory.value = false;
   }
 }, { immediate: true });
 
 watch(newDraft, (value) => { if (value !== undefined) saveStored(draftKey('new'), value); });
 watch(researchDraft, (value) => { if (value !== undefined) saveStored(draftKey('research'), value); });
-watch([messages, streamText, streamThinking, thinkingStartedAt], async () => {
+watch([messages, streamText, streamThinking], async () => {
   const scroller = messageScroll.value;
   if (!scroller || scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight > 96) return;
   await nextTick();
@@ -266,7 +336,7 @@ onBeforeUnmount(() => {
   if (filePreviewUrl.value) URL.revokeObjectURL(filePreviewUrl.value);
 });
 
-async function copyMessage(message: HostedMessage): Promise<void> {
+async function copyMessage(message: HostedTextMessage): Promise<void> {
   const currentGeneration = generation;
   if (!await copyTextToClipboard(message.text) || generation !== currentGeneration) return;
   clearTimeout(copyFeedbackTimer);
@@ -281,8 +351,9 @@ async function createChat(): Promise<void> {
   const research = props.research;
   const initialDraft = draft.value;
   const initialText = initialDraft.trim();
-  const remainingFiles = [...stagedFiles.value];
+  const remainingFiles = ref([...stagedFiles.value]).value;
   const currentGeneration = generation;
+  const revision = credentialsRevision.value;
   submitting.value = true;
   error.value = '';
   try {
@@ -293,24 +364,25 @@ async function createChat(): Promise<void> {
       void refreshHostedSessions().catch(() => undefined);
       return;
     }
-    let submissionError = '';
-    try {
-      await uploadAttachments(created.id, remainingFiles);
-      await submitMessage(created.id, initialText, randomUUID());
-      removeStored(draftKey(created.id));
-    } catch (cause) {
-      submissionError = cause instanceof Error ? cause.message : String(cause);
-    }
-    void refreshHostedSessions().catch(() => undefined);
-    if (!submissionError || generation === currentGeneration) {
-      removeStored(draftKey(research ? 'research' : 'new'));
-      if (research) {
-        researchDraft.value = undefined;
-        researchAttachments.value = [];
-      } else resetDraft();
-    }
-    if (generation !== currentGeneration) return;
-    openedChat = { id: created.id, files: remainingFiles, error: submissionError };
+    const submission = (async () => {
+      try {
+        await uploadAttachments(created.id, remainingFiles);
+        if (revision !== credentialsRevision.value) return '';
+        await submitMessage(created.id, initialText, randomUUID());
+        removeStored(draftKey(created.id));
+        return '';
+      } catch (cause) {
+        return cause instanceof Error ? cause.message : String(cause);
+      } finally {
+        if (revision === credentialsRevision.value) void refreshHostedSessions().catch(() => undefined);
+      }
+    })();
+    initialChats.set(sessionKey(created.id), { session: created, text: initialText, files: remainingFiles, submission });
+    removeStored(draftKey(research ? 'research' : 'new'));
+    if (research) {
+      researchDraft.value = undefined;
+      researchAttachments.value = [];
+    } else resetDraft();
     emit('open', created.id);
   } catch (cause) {
     if (generation === currentGeneration) error.value = cause instanceof Error ? cause.message : String(cause);
@@ -328,7 +400,7 @@ async function submitMessage(id: string, text: string, key: string): Promise<voi
 async function send(text = draft.value): Promise<void> {
   const id = props.id;
   if (!id) return createChat();
-  if (session.value?.status !== 'idle' || pending.value || !text.trim()) return;
+  if (session.value?.status !== 'idle' || isPending.value || !text.trim()) return;
   const currentGeneration = generation;
   const currentEvents = events.value;
   pending.value = true;
@@ -345,17 +417,18 @@ async function send(text = draft.value): Promise<void> {
     pendingSubmission = undefined;
     if (text === draft.value) draft.value = '';
     if (session.value && events.value === currentEvents) session.value = { ...session.value, status: 'running' };
+    if (!streamAbort || streamAbort.signal.aborted) void follow(id, currentGeneration);
   } catch (cause) {
     if (generation !== currentGeneration) return;
     error.value = cause instanceof Error ? cause.message : String(cause);
-    await loadHistory(id).catch(() => undefined);
+    await loadHistory(id, true).catch(() => undefined);
   } finally {
     pending.value = false;
   }
 }
 
 async function interrupt(): Promise<void> {
-  if (!props.id || !busy.value || pending.value) return;
+  if (!props.id || !busy.value || isPending.value) return;
   pending.value = true;
   try {
     await hostedChatApi.interrupt(props.id);
@@ -375,7 +448,7 @@ async function retry(): Promise<void> {
 }
 
 async function rename(): Promise<void> {
-  if (!props.id || !session.value) return;
+  if (!props.id || !session.value || loadingHistory.value) return;
   const next = window.prompt(t('hostedChat.rename'), session.value.title)?.trim();
   if (!next || next === session.value.title) return;
   try {
@@ -492,14 +565,18 @@ function useStarter(text: string): void {
 
       <template v-else>
         <header class="hosted-chat-page-head hosted-chat-head">
-          <h1>{{ session?.title ?? t('hostedChat.newChat') }}</h1>
+          <h1>{{ sessionTitle ?? t('hostedChat.newChat') }}</h1>
           <span v-if="session" class="hosted-chat-status">{{ t(`hostedChat.${session.status}`) }}</span>
-          <Button v-if="session" size="sm" variant="ghost" @click="rename">{{ t('hostedChat.rename') }}</Button>
-          <Button v-if="session" size="sm" variant="ghost" :aria-expanded="showFiles" @click="showFiles = !showFiles">{{ t('hostedChat.outputs') }}</Button>
+          <Button v-if="session" size="sm" variant="ghost" :disabled="loadingHistory" @click="rename">{{ t('hostedChat.rename') }}</Button>
+          <IconButton size="sm" :disabled="isPending || busy" :label="t('hostedChat.syncHistory')" :tooltip="t('hostedChat.syncHistory')" @click="syncHistory">
+            <Icon name="refresh" size="sm" />
+          </IconButton>
+          <Button v-if="session" size="sm" variant="ghost" :aria-expanded="showFiles" @click="toggleFiles">{{ t('hostedChat.outputs') }}</Button>
         </header>
         <div ref="messageScroll" class="hosted-chat-scroll">
           <div class="hosted-chat-messages">
-            <p v-if="session && !messages.length && !busy" class="hosted-chat-empty">{{ t('hostedChat.empty') }}</p>
+            <p v-if="loadingHistory && !messages.length" role="status" class="hosted-chat-empty">{{ t('hostedChat.loadingHistory') }}</p>
+            <p v-else-if="session && !messages.length && !busy" class="hosted-chat-empty">{{ t('hostedChat.empty') }}</p>
             <article
               v-for="message in messages"
               :key="message.id"
@@ -507,7 +584,7 @@ function useStarter(text: string): void {
               :class="message.role"
               :aria-label="message.role === 'user' || message.role === 'assistant' ? t(`hostedChat.${message.role}`) : undefined"
             >
-              <ThinkingBlock v-if="message.role === 'thinking'" :text="message.text" :duration-ms="message.durationMs" mobile />
+              <HostedChatThinkingGroup v-if="message.role === 'thinking'" :group="message" :stream-text="message.streaming ? streamThinking : ''" />
               <template v-else-if="message.role === 'user' || message.role === 'assistant'">
                 <p v-if="message.role === 'user'" class="hosted-chat-user-bubble">{{ message.text }}</p>
                 <Markdown v-else :text="message.text" />
@@ -523,12 +600,11 @@ function useStarter(text: string): void {
                 <p>{{ message.text }}</p>
               </template>
             </article>
-            <ThinkingBlock v-if="busy && (streamThinking || thinkingStartedAt)" :text="streamThinking" :started-at="thinkingStartedAt" streaming mobile />
             <article v-if="streamText" class="hosted-chat-message assistant" :aria-label="t('hostedChat.assistant')">
               <Markdown :text="streamText" :streaming="true" />
             </article>
-            <WorkingIndicator v-if="busy || (messages.length && !failed)" :idle="!busy" :label="busy ? t('hostedChat.processing') : ''" />
-            <Button v-if="failed && !busy" size="sm" variant="secondary" @click="retry">{{ t('hostedChat.retry') }}</Button>
+            <WorkingIndicator v-if="busy || initialPrompt || (messages.length && !failed)" :idle="!busy && !initialPrompt" :label="busy || initialPrompt ? t('hostedChat.processing') : ''" />
+            <Button v-if="failed && !busy" size="sm" variant="secondary" :disabled="isPending" @click="retry">{{ t('hostedChat.retry') }}</Button>
           </div>
         </div>
       </template>
@@ -549,7 +625,7 @@ function useStarter(text: string): void {
             v-model="draft"
             :aria-label="t('hostedChat.message')"
             :placeholder="t(id ? 'hostedChat.placeholder' : `hostedChat.${welcomeContent}.placeholder`)"
-            :readonly="!id && isPending"
+            :readonly="(!id && isPending) || (!!initialPrompt && loadingHistory)"
             :rows="id ? 2 : 3"
             maxlength="100000"
             @keydown="onComposerKeydown"
@@ -582,7 +658,7 @@ function useStarter(text: string): void {
                 />
               </div>
               <span v-else-if="agentName" class="hosted-chat-bound">{{ agentName }}</span>
-              <IconButton v-if="busy" class="hosted-chat-submit" :label="t('hostedChat.stop')" :disabled="pending" @click="interrupt">
+              <IconButton v-if="busy" class="hosted-chat-submit" :label="t('hostedChat.stop')" :disabled="isPending" @click="interrupt">
                 <Icon name="stop" />
               </IconButton>
               <IconButton v-else type="submit" class="hosted-chat-submit" :label="t(research ? 'hostedChat.research.send' : 'hostedChat.send')" :disabled="!canSend" :aria-busy="isPending">
@@ -727,7 +803,7 @@ function useStarter(text: string): void {
 .hosted-chat-message-meta :deep(.msg-time) { color: var(--color-text-muted); opacity: 1; }
 .hosted-chat-message.assistant, .hosted-chat-message.thinking { width: 100%; }
 .hosted-chat-message.thinking + .hosted-chat-message.assistant { margin-top: calc(-1 * var(--space-2)); }
-.hosted-chat-message.tool, .hosted-chat-message.status { color: var(--color-text-muted); font-size: var(--text-sm); }
+.hosted-chat-message.status { color: var(--color-text-muted); font-size: var(--text-sm); }
 .hosted-chat-role { display: block; margin-bottom: 4px; }
 .hosted-chat-dock { flex: none; width: min(100%, 740px); margin: 0 auto; padding: 0 16px 16px; }
 .is-new .hosted-chat-dock { width: min(100%, 800px); margin: 0; padding: 0; container-type: inline-size; }

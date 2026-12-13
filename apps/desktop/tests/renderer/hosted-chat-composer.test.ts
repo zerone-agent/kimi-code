@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { createApp, h, ref, type App } from 'vue';
 import { createKimiI18n } from '@moonshot-ai/app-i18n';
+import { deferred } from '@moonshot-ai/testkit/fixtures';
 import HostedChatView from '../../src/renderer/hostedChat/HostedChatView.vue';
 import HostedChatPluginsView from '../../src/renderer/hostedChat/HostedChatPluginsView.vue';
 import HostedChatInspirationView from '../../src/renderer/hostedChat/HostedChatInspirationView.vue';
@@ -36,6 +37,8 @@ const session = {
 } as const;
 
 beforeEach(() => {
+  vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
+  vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} unobserve() {} });
   vi.mocked(hostedChatApi.config).mockResolvedValue({
     configured: true,
     agents: [
@@ -94,6 +97,38 @@ function mountChat(initialId?: string) {
   app.mount(root);
   return { root, pluginsOpen, inspirationOpen, setup, id, research };
 }
+
+it('shows a single collapsed thinking process for tool calls across intermediate replies', async () => {
+  vi.mocked(hostedChatApi.session).mockResolvedValueOnce({ ...session, status: 'idle' });
+  vi.mocked(hostedChatApi.events).mockResolvedValueOnce({ items: [
+    { id: 'user', type: 'user.message', data: { content: [{ type: 'text', text: 'Find the files' }] } },
+    { id: 'first_thought', type: 'agent.thinking', data: { content: [{ type: 'thinking', thinking: 'Search the project' }] } },
+    { id: 'start_1', type: 'agent.tool_use', data: { tool_use: { id: 'call_1', name: 'glob' } } },
+    { id: 'result_1', type: 'agent.tool_result', data: { tool_result: { tool_use_id: 'call_1', content: [{ type: 'text', text: 'No files found' }], is_error: false } } },
+    { id: 'progress', type: 'agent.message', data: { content: [{ type: 'text', text: 'I will check another folder.' }] } },
+    { id: 'thought', type: 'agent.thinking', data: { content: [{ type: 'thinking', thinking: 'Check another location' }] } },
+    { id: 'start_2', type: 'agent.tool_use', data: { tool_use: { id: 'call_2', name: 'glob' } } },
+    { id: 'result_2', type: 'agent.tool_result', data: { tool_result: { tool_use_id: 'call_2', content: [{ type: 'text', text: 'Found notes.txt' }], is_error: false } } },
+    { id: 'error', type: 'session.error', data: { error_type: 'rate_limited', message: 'The model is rate limited.' } },
+  ] });
+  const { root } = mountChat(session.id);
+  await vi.waitFor(() => expect(root.querySelector('article.status')?.textContent).toContain('The model is rate limited.'));
+  expect(root.querySelectorAll('.think-head')).toHaveLength(1);
+  const group = root.querySelector('article.thinking')!;
+  const toggle = group.querySelector<HTMLButtonElement>('button[aria-expanded]')!;
+  expect(toggle.textContent).toContain('Thinking');
+  expect(root.textContent).not.toContain('No files found');
+  expect(toggle.getAttribute('aria-expanded')).toBe('false');
+  expect(root.querySelector('article.assistant')?.textContent).toContain('I will check another folder.');
+
+  toggle.click();
+  await vi.waitFor(() => expect(toggle.getAttribute('aria-expanded')).toBe('true'));
+  expect(group.textContent).toContain('No files found');
+  expect(group.textContent).toContain('Found notes.txt');
+  expect(group.textContent).toContain('Search the project');
+  expect(group.textContent).toContain('Check another location');
+  expect(group.querySelectorAll('button[aria-expanded]')).toHaveLength(1);
+});
 
 it('shows the saved key status inside the editable password field', async () => {
   vi.mocked(hostedChatApi.credentials).mockResolvedValue({ source: 'local' });
@@ -230,8 +265,6 @@ it('brings an inspiration prompt into a new chat with the Default agent', async 
 it('shows and copies Chat messages with timestamps and folds the recorded thinking when the reply completes', async () => {
   const receivedClipboardText = vi.fn().mockResolvedValue(true);
   vi.stubGlobal('kimiDesktop', { writeClipboardText: receivedClipboardText });
-  vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
-  vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} unobserve() {} });
   const started = '2026-01-01T00:00:01Z';
   const ended = '2026-01-01T00:00:04Z';
   vi.mocked(hostedChatApi.events).mockResolvedValueOnce({ items: [{
@@ -255,8 +288,14 @@ it('shows and copies Chat messages with timestamps and folds the recorded thinki
 
   push({ id: 'start', type: 'agent.thinking_started', processed_at: started });
   push({ id: 'thought_delta', type: 'agent.delta', data: { kind: 'thinking', delta: 'Checking the document' } });
+  await vi.waitFor(() => expect(root.querySelector('.think.streaming .think-head')?.getAttribute('aria-expanded')).toBe('false'));
+  root.querySelector<HTMLButtonElement>('.think.streaming .think-head')?.click();
   await vi.waitFor(() => expect(root.querySelector('.think.streaming .think-text')?.textContent).toBe('Checking the document'));
   push({ id: 'thought', type: 'agent.thinking', processed_at: ended, data: { content: [{ type: 'thinking', thinking: 'Checked the document' }] } });
+  push({ id: 'call', type: 'agent.tool_use', data: { tool_use: { id: 'call_example', name: 'read' } } });
+  push({ id: 'result', type: 'agent.tool_result', data: { tool_result: { tool_use_id: 'call_example', content: [{ type: 'text', text: 'Read notes.txt' }] } } });
+  await vi.waitFor(() => expect(root.querySelector('.think.open')?.textContent).toContain('Read notes.txt'));
+  expect(root.querySelectorAll('.think')).toHaveLength(1);
   push({ id: 'reply', type: 'agent.message', processed_at: ended, data: { content: [{ type: 'text', text: 'Here is the summary.' }] } });
   push({ id: 'idle', type: 'session.status', data: { status: 'idle' } });
 
@@ -268,12 +307,15 @@ it('shows and copies Chat messages with timestamps and folds the recorded thinki
   disclosure?.click();
   await vi.waitFor(() => expect(disclosure?.getAttribute('aria-expanded')).toBe('true'));
   expect(root.querySelector('.think.open .think-text')?.textContent).toBe('Checked the document');
+  expect(root.querySelector('.think.open')?.textContent).toContain('Read notes.txt');
   expect(root.querySelector('article.assistant .msg-time')?.textContent).toBeTruthy();
   root.querySelector<HTMLButtonElement>('article.assistant button[aria-label="Copy"]')?.click();
   await vi.waitFor(() => expect(receivedClipboardText).toHaveBeenLastCalledWith('Here is the summary.'));
 });
 
-it('starts a Chat from the first message and includes the staged attachment', async () => {
+it('opens the created Chat while its attachment is uploading and submits the first message once', async () => {
+  const upload = deferred<{ id: string; name: string }>();
+  vi.mocked(hostedChatApi.upload).mockReturnValueOnce(upload.promise);
   const { root: host } = mountChat();
   const input = host.querySelector('textarea')!;
   input.value = 'Summarize this file';
@@ -289,11 +331,66 @@ it('starts a Chat from the first message and includes the staged attachment', as
   button.click();
 
   await vi.waitFor(() => expect(host?.querySelector('article.user')?.textContent).toContain('Summarize this file'));
+  expect(host.querySelector('.hosted-chat-head h1')?.textContent).toBe(session.title);
   expect(hostedChatApi.create).toHaveBeenCalledExactlyOnceWith('agent_example', 'env_ready', 'Summarize this file');
   expect(hostedChatApi.upload).toHaveBeenCalledExactlyOnceWith(session.id, attachment);
+  expect(hostedChatApi.message).not.toHaveBeenCalled();
+  upload.resolve({ id: 'file_example', name: 'notes.txt' });
+  await vi.waitFor(() => expect(hostedChatApi.stream).toHaveBeenCalledOnce());
   expect(hostedChatApi.upload).toHaveBeenCalledBefore(vi.mocked(hostedChatApi.message));
   expect(hostedChatApi.message).toHaveBeenCalledExactlyOnceWith(session.id, 'Summarize this file', expect.any(String));
   expect(host.querySelector('textarea')?.value).toBe('');
+});
+
+it('keeps the first draft and its idempotency key when submission fails after opening the session', async () => {
+  vi.mocked(hostedChatApi.session).mockResolvedValue({ ...session, status: 'idle' });
+  vi.mocked(hostedChatApi.events).mockResolvedValue({ items: [] });
+  vi.mocked(hostedChatApi.message).mockRejectedValueOnce(new Error('Connection interrupted'));
+  const { root } = mountChat();
+  const input = () => root.querySelector<HTMLTextAreaElement>('textarea')!;
+  const send = () => root.querySelector<HTMLButtonElement>('button[aria-label="Send"]')!;
+  input().value = 'Summarize this file';
+  input().dispatchEvent(new Event('input', { bubbles: true }));
+  await vi.waitFor(() => expect(send().disabled).toBe(false));
+  send().click();
+
+  await vi.waitFor(() => expect(root.querySelector('[role="alert"]')?.textContent).toContain('Connection interrupted'));
+  expect(input().value).toBe('Summarize this file');
+  await vi.waitFor(() => expect(send().disabled).toBe(false));
+  send().click();
+  await vi.waitFor(() => expect(hostedChatApi.message).toHaveBeenCalledTimes(2));
+  expect(vi.mocked(hostedChatApi.message).mock.calls[1]).toEqual(vi.mocked(hostedChatApi.message).mock.calls[0]);
+  expect(hostedChatApi.create).toHaveBeenCalledOnce();
+});
+
+it('opens a completed history without starting a stream or loading files and allows an explicit sync', async () => {
+  const completed = { ...session, status: 'idle' } as const;
+  vi.mocked(hostedChatApi.events).mockResolvedValueOnce({ session: completed, items: [
+    { id: 'cached_message', type: 'user.message', data: { content: 'Summarize this file' } },
+  ] });
+  const { root, id } = mountChat(session.id);
+  await vi.waitFor(() => expect(root.querySelector('article.user')?.textContent).toContain('Summarize this file'));
+  expect(hostedChatApi.session).not.toHaveBeenCalled();
+  expect(hostedChatApi.stream).not.toHaveBeenCalled();
+  expect(hostedChatApi.files).not.toHaveBeenCalled();
+
+  id.value = undefined;
+  await vi.waitFor(() => expect(root.querySelector('.hosted-chat-head')).toBeNull());
+  id.value = session.id;
+  vi.mocked(hostedChatApi.events).mockResolvedValueOnce({ session: completed, items: [
+    { id: 'cached_message', type: 'user.message', data: { content: 'Summarize this file' } },
+  ] });
+  await vi.waitFor(() => expect(root.querySelector('article.user')?.textContent).toContain('Summarize this file'));
+  expect(hostedChatApi.events).toHaveBeenLastCalledWith(session.id, false);
+
+  vi.mocked(hostedChatApi.events).mockResolvedValueOnce({ session: completed, items: [
+    { id: 'new_message', type: 'user.message', data: { content: 'An updated message' } },
+  ] });
+  root.querySelector<HTMLButtonElement>('button[aria-label="Sync conversation messages"]')?.click();
+  await vi.waitFor(() => expect(root.querySelector('article.user')?.textContent).toContain('An updated message'));
+  expect(hostedChatApi.events).toHaveBeenLastCalledWith(session.id, true);
+  expect(hostedChatApi.stream).not.toHaveBeenCalled();
+  expect(hostedChatApi.files).not.toHaveBeenCalled();
 });
 
 it.each([

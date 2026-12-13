@@ -1,5 +1,5 @@
 import { computed, reactive, ref, watch } from 'vue';
-import { hostedChatApi, type HostedAgentCapabilities, type HostedCapabilitySelection, type HostedConfig } from './api';
+import { hostedChatApi, type HostedAgentCapabilities, type HostedCapabilitySelection, type HostedConfig, type HostedSession } from './api';
 import { hostedChatDefaults, isReadyEnvironment } from './defaults';
 
 export interface HostedAgentEditor {
@@ -30,6 +30,7 @@ export function createHostedChatSetup(t: (key: 'hostedChat.projectAgents' | 'hos
       group: scope === 'project' ? t('hostedChat.projectAgents') : scope === 'official' ? t('hostedChat.officialAgents') : '',
     })) ?? []);
   const agentEditors = reactive(new Map<string, HostedAgentEditor>());
+  const initialChats = new Map<string, { session: HostedSession; text: string; files: File[]; submission: Promise<string> }>();
   const draft = ref<string>();
   const attachments = ref<File[]>([]);
   const researchDraft = ref<string>();
@@ -85,6 +86,7 @@ export function createHostedChatSetup(t: (key: 'hostedChat.projectAgents' | 'hos
     credentialsRevision.value += 1;
     config.value = undefined;
     agentEditors.clear();
+    initialChats.clear();
     loadingConfig.value = false;
     void loadConfig();
   }
@@ -101,7 +103,7 @@ export function createHostedChatSetup(t: (key: 'hostedChat.projectAgents' | 'hos
   return {
     config, loadingConfig, configError, loadConfig, credentialsRevision, reloadAfterCredentialsChange,
     resetDraft, useInspiration, agentId, environmentId,
-    agentOptions, agentEditors, draft, attachments, researchDraft, researchAttachments, submitting,
+    agentOptions, agentEditors, initialChats, draft, attachments, researchDraft, researchAttachments, submitting,
   };
 }
 

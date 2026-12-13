@@ -1,15 +1,30 @@
 <script setup lang="ts">
+import { ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { HOSTED_CHAT_SECTIONS, type HostedChatSection } from '@moonshot-ai/app-core/lib';
-import { Icon } from '@moonshot-ai/app-ui';
+import { Icon, IconButton } from '@moonshot-ai/app-ui';
 import SecuritiesIcon from '../components/securities/SecuritiesIcon.vue';
-import { hostedSessions } from './api';
+import { hostedSessions, refreshHostedSessions } from './api';
 
 defineProps<{ sessionId?: string; section?: HostedChatSection; mobile?: boolean }>();
 const emit = defineEmits<{ openSession: [id?: string]; openSection: [section: HostedChatSection] }>();
 const { t } = useI18n();
+const syncing = ref(false);
+const syncError = ref('');
 
 const icons = { plugins: 'apps', inspiration: 'sparkles', research: 'chart-line' } satisfies Record<HostedChatSection, string>;
+
+async function syncSessions(): Promise<void> {
+  syncing.value = true;
+  syncError.value = '';
+  try {
+    await refreshHostedSessions(true);
+  } catch (error) {
+    syncError.value = error instanceof Error ? error.message : String(error);
+  } finally {
+    syncing.value = false;
+  }
+}
 </script>
 
 <template>
@@ -32,7 +47,13 @@ const icons = { plugins: 'apps', inspiration: 'sparkles', research: 'chart-line'
       </button>
     </div>
     <section class="hosted-chat-nav-history" :aria-label="t('hostedChat.history')">
-      <h2>{{ t('hostedChat.history') }}</h2>
+      <div class="hosted-chat-nav-history-head">
+        <h2>{{ t('hostedChat.history') }}</h2>
+        <IconButton size="xs" :disabled="syncing" :label="t('hostedChat.syncSessions')" :tooltip="t('hostedChat.syncSessions')" @click="syncSessions">
+          <Icon name="refresh" size="sm" />
+        </IconButton>
+      </div>
+      <p v-if="syncError" class="hosted-chat-nav-error" role="alert">{{ syncError }}</p>
       <div class="hosted-chat-nav-sessions">
         <p v-if="!hostedSessions.length">{{ t('sidebar.noSessions') }}</p>
         <button
@@ -59,7 +80,7 @@ const icons = { plugins: 'apps', inspiration: 'sparkles', research: 'chart-line'
   padding: 0 var(--space-2);
 }
 .hosted-chat-nav-actions { flex: none; }
-.hosted-chat-nav button {
+.hosted-chat-nav-actions button, .hosted-chat-nav-sessions button {
   display: flex;
   align-items: center;
   gap: var(--space-2);
@@ -81,6 +102,8 @@ const icons = { plugins: 'apps', inspiration: 'sparkles', research: 'chart-line'
 
 .hosted-chat-nav button:focus-visible { outline: none; box-shadow: inset var(--p-focus-ring); }
 .hosted-chat-nav-history { display: flex; flex: 1; flex-direction: column; min-height: 0; margin-top: var(--space-4); }
+.hosted-chat-nav-history-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); padding-right: var(--space-2); }
+.hosted-chat-nav-error { margin: 0 var(--space-2); font-size: var(--text-xs); color: var(--color-danger); overflow-wrap: anywhere; }
 .hosted-chat-nav-history h2, .hosted-chat-nav-sessions p {
   padding: var(--space-1) var(--space-2);
   color: var(--color-text-muted);
@@ -90,7 +113,7 @@ const icons = { plugins: 'apps', inspiration: 'sparkles', research: 'chart-line'
 .hosted-chat-nav-sessions { min-height: 0; overflow: auto; }
 .hosted-chat-nav-sessions button { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .is-mobile { padding-bottom: var(--space-2); }
-.is-mobile button { min-height: 44px; font-size: var(--text-base); }
+.is-mobile .hosted-chat-nav-actions button, .is-mobile .hosted-chat-nav-sessions button { min-height: 44px; font-size: var(--text-base); }
 .is-mobile .hosted-chat-nav-sessions { overflow: visible; }
 
 .hosted-chat-nav:not(.is-mobile) { padding-inline: var(--sb-inset, 16px); }

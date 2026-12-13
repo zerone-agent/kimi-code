@@ -7,6 +7,8 @@ import { z } from 'zod';
 
 import { okEnvelope } from '../envelope';
 import { readPrivateFile, writePrivateFile } from '../services/auth/privateFiles';
+import { HostedChatHistoryCache, cachedHistory, cachedSessions, historyEntry, isActive, ownedSession, type KhaSession } from '../services/hostedChat/historyCache';
+import { HostedChatHistoryRecorder } from '../services/hostedChat/historyRecorder';
 import { KhaClient, KhaRequestError } from '../services/hostedChat/khaClient';
 
 const sessionParams = z.object({ id: z.string().regex(/^sesn_[a-zA-Z0-9_-]+$/) });
@@ -29,17 +31,7 @@ const renameBody = z.object({ title: z.string().trim().min(1).max(256) });
 const artifactParams = sessionParams.extend({ artifactId: z.string().regex(/^arti_[a-zA-Z0-9_-]+$/) });
 const credentialsBody = z.strictObject({ api_key: z.string().trim().min(1).max(512).regex(/^[!-~]+$/) });
 const firstPartyRoute = { schema: { hide: true } };
-
-interface KhaSession {
-  id: string;
-  title: string;
-  status: string;
-  agent_id: string;
-  environment_id: string;
-  metadata?: Record<string, string>;
-  updated_at: string;
-  resources?: Array<{ type: string; file_id?: string }>;
-}
+const historyQuery = z.object({ refresh: z.literal('1').optional() });
 
 interface KhaList<T> {
   items: T[];
@@ -87,12 +79,6 @@ function errorReply(reply: FastifyReply, error: unknown): void {
   reply.code(status).send({ code: status, msg: message, data: null });
 }
 
-async function ownedSession(client: KhaClient, id: string): Promise<KhaSession> {
-  const session = await client.json<KhaSession>(`/v1/sessions/${encodeURIComponent(id)}`);
-  if (session.metadata?.['kimi_code_chat'] !== '1') throw new KhaRequestError(404, 'Chat not found');
-  return session;
-}
-
 function sessionId(request: FastifyRequest): string {
   return sessionParams.parse(request.params).id;
 }
@@ -113,6 +99,17 @@ async function listAll<T>(client: KhaClient, path: string, query?: Record<string
 export function registerHostedChatRoutes(app: FastifyInstance, core: Scope): void {
   const bootstrap = core.accessor.get(IBootstrapService);
   const credentialsPath = join(bootstrap.homeDir, bootstrap.scope('credentials'), 'kha-api-key');
+  const historyCache = new HostedChatHistoryCache(join(bootstrap.homeDir, 'hosted-chat-history'));
+  const recorder = new HostedChatHistoryRecorder(historyCache, (err) => app.log.warn({ err }, 'Hosted Chat history recording'));
+
+  app.addHook('onReady', async () => {
+    try {
+      await recorder.recover((await readCredentials()).key);
+    } catch (err) {
+      app.log.warn({ err }, 'Could not recover Hosted Chat history recording');
+    }
+  });
+  app.addHook('preClose', () => recorder.close());
 
   async function readCredentials() {
     try {
@@ -129,6 +126,25 @@ export function registerHostedChatRoutes(app: FastifyInstance, core: Scope): voi
 
   async function createClient(): Promise<KhaClient> {
     return new KhaClient((await readCredentials()).key);
+  }
+
+  async function historyClient() {
+    const { key } = await readCredentials();
+    recorder.useKey(key);
+    if (!key) throw new KhaRequestError(503, 'KHA API key is not configured');
+    return { key, client: new KhaClient(key) };
+  }
+
+  async function writeHistory(path: string, data: unknown, request: FastifyRequest): Promise<void> {
+    await historyCache.write(path, data).catch((err: unknown) => request.log.warn({ err }, 'Could not save Hosted Chat history'));
+  }
+
+  async function rememberSession(key: string, session: KhaSession, request: FastifyRequest): Promise<void> {
+    const path = historyCache.path(key, 'sessions');
+    await historyCache.access(path, async () => {
+      const items = await historyCache.read(path, cachedSessions);
+      if (items) await writeHistory(path, [session, ...items.filter((item) => item.id !== session.id)], request);
+    });
   }
 
   app.get('/hosted-chat/credentials', firstPartyRoute, async (request, reply) => {
@@ -154,6 +170,7 @@ export function registerHostedChatRoutes(app: FastifyInstance, core: Scope): voi
     }
     try {
       await writePrivateFile(credentialsPath, key);
+      await recorder.recover(key).catch((err: unknown) => request.log.warn({ err }, 'Could not recover Hosted Chat history recording'));
       return await reply.send(okEnvelope({ source: 'local' }, request.id));
     } catch {
       return errorReply(reply, new KhaRequestError(500, 'Could not save the KHA API key'));
@@ -225,17 +242,18 @@ export function registerHostedChatRoutes(app: FastifyInstance, core: Scope): voi
 
   app.get('/hosted-chat/sessions', firstPartyRoute, async (request, reply) => {
     try {
-      const client = await createClient();
-      const items: KhaSession[] = [];
-      let pageToken: string | undefined;
-      do {
-        const query = new URLSearchParams({ page_size: '100', order: 'updated_at_desc' });
-        if (pageToken) query.set('page_token', pageToken);
-        const page = await client.json<KhaList<KhaSession>>(`/v1/sessions?${query.toString()}`);
-        items.push(...page.items.filter((session) => session.metadata?.['kimi_code_chat'] === '1'));
-        pageToken = page.next_page_token;
-      } while (pageToken);
-      return await reply.send(okEnvelope({ items }, request.id));
+      const { key, client } = await historyClient();
+      const { refresh } = historyQuery.parse(request.query);
+      const path = historyCache.path(key, 'sessions');
+      const items = await historyCache.access(path, async () => {
+        const cached = refresh ? undefined : await historyCache.read(path, cachedSessions);
+        if (cached) return cached;
+        const sessions = await listAll<KhaSession>(client, '/v1/sessions', { order: 'updated_at_desc' });
+        const hosted = sessions.filter((session) => session.metadata?.['kimi_code_chat'] === '1');
+        await writeHistory(path, hosted, request);
+        return hosted;
+      });
+      return await reply.header('Cache-Control', 'no-store').send(okEnvelope({ items }, request.id));
     } catch (error) {
       return errorReply(reply, error);
     }
@@ -245,7 +263,7 @@ export function registerHostedChatRoutes(app: FastifyInstance, core: Scope): voi
     const parsed = createBody.safeParse(request.body);
     if (!parsed.success) return reply.code(400).send({ code: 400, msg: 'Invalid Chat configuration', data: null });
     try {
-      const client = await createClient();
+      const { key, client } = await historyClient();
       const { skill_ids, plugin_ids, ...configuration } = parsed.data;
       let agentOverrides: { skills?: Array<{ skill_id: string; version?: string }>; plugins?: Array<{ plugin_id: string; version?: string }> } | undefined;
       if (skill_ids.length || plugin_ids.length) {
@@ -269,6 +287,7 @@ export function registerHostedChatRoutes(app: FastifyInstance, core: Scope): voi
         ...(agentOverrides ? { agent_overrides: agentOverrides } : {}),
         metadata: { kimi_code_chat: '1' },
       });
+      await rememberSession(key, session, request);
       return await reply.send(okEnvelope(session, request.id));
     } catch (error) {
       return errorReply(reply, error);
@@ -287,10 +306,22 @@ export function registerHostedChatRoutes(app: FastifyInstance, core: Scope): voi
     const parsed = renameBody.safeParse(request.body);
     if (!parsed.success) return reply.code(400).send({ code: 400, msg: 'Invalid Chat title', data: null });
     try {
-      const client = await createClient();
+      const { key, client } = await historyClient();
       const id = sessionId(request);
-      await ownedSession(client, id);
-      return await reply.send(okEnvelope(await client.send<KhaSession>(`/v1/sessions/${id}`, 'PATCH', parsed.data), request.id));
+      const path = historyCache.path(key, id);
+      const renamed = await historyCache.access(path, async () => {
+        await ownedSession(client, id);
+        const current = await client.send<KhaSession>(`/v1/sessions/${id}`, 'PATCH', parsed.data);
+        const cached = await historyCache.read(path, historyEntry);
+        if (cached && 'before' in cached && cached.snapshot) {
+          await writeHistory(path, { ...cached, snapshot: { ...cached.snapshot, session: current } }, request);
+        } else if (cached && 'session' in cached) {
+          await writeHistory(path, { ...cached, session: current }, request);
+        }
+        return current;
+      });
+      await rememberSession(key, renamed, request);
+      return await reply.send(okEnvelope(renamed, request.id));
     } catch (error) {
       return errorReply(reply, error);
     }
@@ -298,21 +329,11 @@ export function registerHostedChatRoutes(app: FastifyInstance, core: Scope): voi
 
   app.get('/hosted-chat/sessions/:id/events', firstPartyRoute, async (request, reply) => {
     try {
-      const client = await createClient();
+      const { key, client } = await historyClient();
       const id = sessionId(request);
-      await ownedSession(client, id);
-      const items: unknown[] = [];
-      let pageToken: string | undefined;
-      let streamCursor: string | undefined;
-      do {
-        const query = new URLSearchParams({ page_size: '100' });
-        if (pageToken) query.set('page_token', pageToken);
-        const page = await client.json<KhaList<unknown>>(`/v1/sessions/${id}/events?${query.toString()}`);
-        items.push(...page.items);
-        streamCursor = page.stream_cursor ?? streamCursor;
-        pageToken = page.next_page_token;
-      } while (pageToken);
-      return await reply.send(okEnvelope({ items, stream_cursor: streamCursor }, request.id));
+      const { refresh } = historyQuery.parse(request.query);
+      const history = await recorder.history(key, client, id, refresh === '1');
+      return await reply.header('Cache-Control', 'no-store').send(okEnvelope(history, request.id));
     } catch (error) {
       return errorReply(reply, error);
     }
@@ -339,13 +360,39 @@ export function registerHostedChatRoutes(app: FastifyInstance, core: Scope): voi
     const parsed = messageBody.safeParse(request.body);
     if (!parsed.success) return reply.code(400).send({ code: 400, msg: 'Message is empty or too long', data: null });
     try {
-      const client = await createClient();
+      const { key, client } = await historyClient();
       const id = sessionId(request);
-      const session = await ownedSession(client, id);
-      if (session.status !== 'idle') return await reply.code(409).send({ code: 409, msg: `Chat is ${session.status}`, data: null });
-      const result = await client.send<unknown>(`/v1/sessions/${id}/events`, 'POST', {
-        events: [{ type: 'user.message', data: { content: [{ type: 'text', text: parsed.data.text }] } }],
-      }, parsed.data.idempotency_key);
+      const path = historyCache.path(key, id);
+      let trackSubmission = false;
+      const submission = historyCache.access(path, async () => {
+        const current = await ownedSession(client, id);
+        if (current.status !== 'idle') throw new KhaRequestError(409, `Chat is ${current.status}`);
+        const previous = await historyCache.read(path, historyEntry);
+        const snapshot = previous && ('before' in previous ? previous.snapshot : previous);
+        await historyCache.setActive(key, id, true);
+        const pending = { before: current.updated_at, previous_cursor: snapshot?.stream_cursor, snapshot };
+        await historyCache.write(path, pending);
+        trackSubmission = true;
+        try {
+          const result = await client.send<unknown>(`/v1/sessions/${id}/events`, 'POST', {
+            events: [{ type: 'user.message', data: { content: [{ type: 'text', text: parsed.data.text }] } }],
+          }, parsed.data.idempotency_key);
+          await writeHistory(path, { ...pending, submitted: true }, request);
+          return { result, session: current };
+        } catch (error) {
+          if (error instanceof KhaRequestError && error.status >= 400 && error.status < 500 && error.status !== 408) {
+            trackSubmission = !!previous && ('before' in previous || isActive(previous.session));
+            if (previous) await historyCache.write(path, previous);
+            else await historyCache.remove(path);
+            if (!trackSubmission) await historyCache.setActive(key, id, false);
+          }
+          throw error;
+        }
+      });
+      const { result, session } = await submission.finally(() => {
+        if (trackSubmission) recorder.start(key, client, id, true);
+      });
+      await rememberSession(key, session, request);
       return await reply.send(okEnvelope(result, request.id));
     } catch (error) {
       return errorReply(reply, error);
@@ -354,10 +401,13 @@ export function registerHostedChatRoutes(app: FastifyInstance, core: Scope): voi
 
   app.post('/hosted-chat/sessions/:id/interrupt', firstPartyRoute, async (request, reply) => {
     try {
-      const client = await createClient();
+      const { key, client } = await historyClient();
       const id = sessionId(request);
-      await ownedSession(client, id);
-      const result = await client.send<unknown>(`/v1/sessions/${id}/events`, 'POST', { events: [{ type: 'user.interrupt' }] });
+      const path = historyCache.path(key, id);
+      const result = await historyCache.access(path, async () => {
+        await ownedSession(client, id);
+        return client.send<unknown>(`/v1/sessions/${id}/events`, 'POST', { events: [{ type: 'user.interrupt' }] });
+      });
       return await reply.send(okEnvelope(result, request.id));
     } catch (error) {
       return errorReply(reply, error);
@@ -366,7 +416,7 @@ export function registerHostedChatRoutes(app: FastifyInstance, core: Scope): voi
 
   app.post('/hosted-chat/sessions/:id/files', firstPartyRoute, async (request, reply) => {
     try {
-      const client = await createClient();
+      const { key, client } = await historyClient();
       const id = sessionId(request);
       await ownedSession(client, id);
       const part = await (request as FastifyRequest & { file(opts?: unknown): Promise<{ filename: string; mimetype: string; file: Readable & { truncated?: boolean } } | undefined> }).file({
@@ -381,7 +431,12 @@ export function registerHostedChatRoutes(app: FastifyInstance, core: Scope): voi
       form.set('purpose', part.mimetype.startsWith('image/') ? 'image' : part.mimetype.startsWith('video/') ? 'video' : 'file-extract');
       const uploaded = await client.json<{ id: string }>('/v1/files', { method: 'POST', body: form });
       if (!uploaded.id.startsWith('file_')) throw new KhaRequestError(502, 'KHA returned an unbindable file ID');
-      await client.send(`/v1/sessions/${id}/resources`, 'POST', { type: 'file', file_id: uploaded.id });
+      const path = historyCache.path(key, id);
+      await historyCache.access(path, async () => {
+        const cached = await historyCache.read(path, cachedHistory);
+        if (cached && !isActive(cached.session)) await historyCache.remove(path);
+        await client.send(`/v1/sessions/${id}/resources`, 'POST', { type: 'file', file_id: uploaded.id });
+      });
       return await reply.send(okEnvelope({ id: uploaded.id, name: part.filename }, request.id));
     } catch (error) {
       return errorReply(reply, error);
