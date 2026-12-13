@@ -1,8 +1,8 @@
-import { watch, type Ref } from 'vue';
+import { ref, watch, type Ref } from 'vue';
 import { z } from 'zod';
 import type { AppSession, AppWorkspace, KimiWebApi } from '@moonshot-ai/app-core/api';
 import { resolveLocalPath } from '@moonshot-ai/app-core/lib';
-import { makeId, makeSession, openSession, securities, type Desk, type Role } from './state';
+import { makeId, makeSession, normalizeWorkbenchNames, openSession, securities, setWorkbenchArchived, type Desk, type Role } from './state';
 
 const sessionOptions = z.object({
   customer: z.string(),
@@ -15,6 +15,8 @@ const profileSchema = z.object({
   role: z.enum(['research', 'advisor', 'banking', 'sales']),
   name: z.string().trim().min(1).optional(),
   heatmap: z.boolean().optional(),
+  archived: z.boolean().optional(),
+  blank: z.boolean().optional(),
   defaultAt: z.number().nonnegative().optional(),
   sessions: z.record(z.string(), sessionOptions).optional(),
 });
@@ -133,6 +135,8 @@ function restoreProject({ workspace, binding, sessions, profile }: RestoredProje
   desk.workspaceRoot = workspace.root;
   desk.binding = binding;
   desk.name = profile.name ?? desk.name;
+  if (profile.archived !== undefined) setWorkbenchArchived(desk, profile.archived);
+  if (profile.blank !== undefined) desk.blank = profile.blank;
   desk.role = profile.role;
   desk.heatmap = profile.heatmap ?? desk.heatmap;
   for (const remote of sessions) {
@@ -171,7 +175,8 @@ function sessionSettings(desk: Desk): NonNullable<Profile['sessions']> {
 
 export async function restoreWorkbenches(api: CatalogApi, current: () => boolean, warn: (message: string) => void): Promise<void> {
   const [{ home }, projects] = await Promise.all([api.getFsHome(), api.listWorkspaces()]);
-  if (!home || !current()) return;
+  if (!current()) return;
+  if (!home) throw new Error('无法获取工作台目录。');
   const base = resolveLocalPath(home, 'Kimi证券工作台');
   const workspaces = projects.filter(item => !item.hostId && item.kind === 'managed' &&
     (item.root.startsWith(base + '/') || item.root.startsWith(base + '\\')));
@@ -187,11 +192,12 @@ export async function restoreWorkbenches(api: CatalogApi, current: () => boolean
     if (!result.value) continue;
     const desk = restoreProject(result.value);
     const timestamp = result.value.profile.defaultAt ?? 0;
-    if (timestamp > newest) {
+    if (!desk.archived && timestamp > newest) {
       preferred = desk;
       newest = timestamp;
     }
   }
+  normalizeWorkbenchNames(securities.desks);
   if (preferred) {
     securities.defaultDeskId = preferred.id;
     if (!securities.active && !securities.sessionId && window.location.pathname === '/') {
@@ -204,21 +210,27 @@ export async function restoreWorkbenches(api: CatalogApi, current: () => boolean
 function settingsSnapshot() {
   return securities.desks.flatMap(desk => desk.binding ? [{
     binding: desk.binding, role: desk.role, name: desk.name, heatmap: desk.heatmap,
-    isDefault: securities.defaultDeskId === desk.id, sessions: sessionSettings(desk),
+    archived: Boolean(desk.archived), isDefault: securities.defaultDeskId === desk.id, sessions: sessionSettings(desk),
   }] : []);
 }
 
-export function useWorkbenchPersistence(api: CatalogApi, connected: Ref<boolean>, warn: (message: string) => void): void {
+export function useWorkbenchPersistence(api: CatalogApi, connected: Ref<boolean>, warn: (message: string) => void): Ref<boolean> {
+  const catalogReady = ref(false);
   let restoring = false;
   let writes = Promise.resolve();
   watch(connected, async (ready, _, onCleanup) => {
-    if (!ready) return;
+    if (!ready) { catalogReady.value = false; return; }
     let current = true;
     onCleanup(() => { current = false; });
     restoring = true;
     try {
       await writes;
-      await restoreWorkbenches(api, () => current, warn);
+      let incomplete = false;
+      await restoreWorkbenches(api, () => current, message => {
+        incomplete = true;
+        warn(message);
+      });
+      if (current) catalogReady.value = !incomplete;
     } catch {
       warn('工作台列表恢复失败，已保留本机记录，请刷新重试。');
     } finally {
@@ -233,12 +245,13 @@ export function useWorkbenchPersistence(api: CatalogApi, connected: Ref<boolean>
       if (!prior) continue;
       const changes: Profile = { version: 1, role: item.role };
       if (item.name !== prior.name) changes.name = item.name;
+      if (item.archived !== prior.archived) changes.archived = item.archived;
       if (item.heatmap !== prior.heatmap) changes.heatmap = item.heatmap;
       if (item.isDefault && !prior.isDefault) changes.defaultAt = Date.now();
       const sessions = Object.entries(item.sessions).filter(([id, value]) =>
         JSON.stringify(value) !== JSON.stringify(prior.sessions[id]));
       if (sessions.length) changes.sessions = Object.fromEntries(sessions);
-      if (!changes.name && changes.heatmap === undefined && !changes.defaultAt && !changes.sessions) continue;
+      if (!changes.name && changes.archived === undefined && changes.heatmap === undefined && !changes.defaultAt && !changes.sessions) continue;
       const binding = item.binding;
       binding.pending = mergeProfile(binding.pending, changes);
       writes = writes.then(async () => {
@@ -251,4 +264,5 @@ export function useWorkbenchPersistence(api: CatalogApi, connected: Ref<boolean>
       });
     }
   });
+  return catalogReady;
 }

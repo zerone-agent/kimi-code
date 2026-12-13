@@ -33,7 +33,7 @@ import TranscriptSearch from './TranscriptSearch.vue';
 import YanxuBrandMark from '../securities/YanxuBrandMark.vue';
 import { CreateEnvironmentPicker, CreateSourceBranchPicker } from '@moonshot-ai/app-components';
 import { Dialog, Icon, Menu, MenuItem, MenuSearch, menuNavigationIndex, Spinner, Tooltip, UiDocumentKey, useImeComposition } from '@moonshot-ai/app-ui';
-import { filterWorkspaces } from '@moonshot-ai/app-core/lib';
+import { filterWorkspaces, pathSearchKey } from '@moonshot-ai/app-core/lib';
 import { safeRemove, STORAGE_KEYS } from '@moonshot-ai/app-core/lib';
 import { isMacosDesktop } from '@moonshot-ai/app-core/lib';
 import { osGlobalFailures, resolvedBindingKeys } from '../../composables/useShortcuts';
@@ -70,6 +70,10 @@ const props = defineProps<{
   draftScopeKey?: string;
   workbenchSkillPicker?: boolean;
   workbenchRole?: WorkbenchRole;
+  standardWorkbenchLayout?: boolean;
+  workbenchPicker?: boolean;
+  workbenchSubmitBlockedReason?: string;
+  createWorkbenchOnSubmit?: boolean;
   workbenchName?: string;
   workbenchSessionName?: string;
   workbenchId?: string;
@@ -131,10 +135,11 @@ const screenshotProps = computed(() => ({
 
 const client = useKimiWebClient();
 const { state: pluginsState, probeSupport: probePluginSupport } = usePlugins();
-onMounted(() => { if (props.workbenchRole) void probePluginSupport(); });
+const customWorkbenchLayout = computed(() => Boolean(props.workbenchRole) && !props.standardWorkbenchLayout);
+onMounted(() => { if (customWorkbenchLayout.value) void probePluginSupport(); });
 const securities = useSecurities();
 const marketplace = ref<ZeroneSkill[]>([]);
-watch(() => props.workbenchRole && client.skills.value.some((skill) => skill.name.startsWith('zerone-'))
+watch(() => customWorkbenchLayout.value && client.skills.value.some((skill) => skill.name.startsWith('zerone-'))
   ? (locale.value.toLowerCase().startsWith('zh') ? 'zh' : 'en') : null, async (language, _, cleanup) => {
   if (!language) return;
   const controller = new AbortController();
@@ -142,14 +147,14 @@ watch(() => props.workbenchRole && client.skills.value.some((skill) => skill.nam
   const entries = await listZeroneSkills(language, controller.signal).catch(() => []);
   if (!controller.signal.aborted) marketplace.value = entries;
 }, { immediate: true });
-const workbenchMethods = computed(() => props.workbenchRole
+const workbenchMethods = computed(() => props.workbenchRole && customWorkbenchLayout.value
   ? workbenchComposerMethods(props.workbenchRole, securities.skills.value, securities.installed.value)
   : []);
-const skillCatalog = computed(() => props.workbenchRole
+const skillCatalog = computed(() => props.workbenchRole && customWorkbenchLayout.value
   ? workbenchSkillCatalog(props.workbenchRole, securities.skills.value, client.skills.value, marketplace.value)
   : undefined);
-const workbenchHome = computed(() => Boolean(props.workbenchRole) && !starting.value && !previewChatActive.value);
-const securitiesHome = computed(() => !props.workbenchRole && !starting.value && !previewChatActive.value);
+const workbenchHome = computed(() => customWorkbenchLayout.value && !starting.value && !previewChatActive.value);
+const securitiesHome = computed(() => !customWorkbenchLayout.value && !starting.value && !previewChatActive.value);
 const brandedHome = computed(() => workbenchHome.value || securitiesHome.value);
 const securitiesRoleLabel = computed(() => securitiesRoles.find(item => item.id === securities.role.value)?.title);
 const securitiesSelection = computed(() => securities.selectedByWorkspace.value[client.activeWorkspaceId.value ?? '']);
@@ -213,14 +218,14 @@ const {
 } = useWorkspaceTrust();
 
 const trustSubmitBlockedReason = computed(() =>
-  trustReadPending.value && !hostBlocked.value ? t('workspace.trust.checking') : undefined,
+  props.workbenchSubmitBlockedReason ?? (!props.createWorkbenchOnSubmit && trustReadPending.value && !hostBlocked.value ? t('workspace.trust.checking') : undefined),
 );
 const trustSubmitBlockedTooltip = computed(() =>
-  trustReadPending.value && !hostBlocked.value ? t('workspace.trust.checkingHint') : undefined,
+  !props.createWorkbenchOnSubmit && trustReadPending.value && !hostBlocked.value ? t('workspace.trust.checkingHint') : undefined,
 );
 
 function gateSubmit(): boolean {
-  return !hostBlocked.value && gateSubmitForTrust();
+  return !props.workbenchSubmitBlockedReason && (props.createWorkbenchOnSubmit || (!hostBlocked.value && gateSubmitForTrust()));
 }
 
 
@@ -240,6 +245,10 @@ const wsChipRef = ref<HTMLButtonElement | null>(null);
 const wsPickUp = ref(false);
 const wsPickMaxHeight = ref<string | null>(null);
 
+const workbenchProjectsOnly = computed(() => Boolean(props.workbenchPicker));
+const workbenchChoices = computed(() => props.workbenchOptions ?? []);
+const pickerWorkspaceId = computed(() => workbenchProjectsOnly.value ? props.workbenchId : activeWorkspaceId.value);
+
 const activeWorkspaceLabel = computed(() => {
   const w = workspaces.value.find((ws) => ws.id === activeWorkspaceId.value);
   return w?.name ?? workspaceName.value ?? '';
@@ -250,12 +259,16 @@ const showWorkspaceHome = computed(
   () => !props.mobile && !starting.value && draftEntry.value === 'workspace' && sidebarTabs.value,
 );
 
-const hasWorkspaces = computed(() => workspaces.value.length > 0);
+const hasWorkspaces = computed(() => workbenchProjectsOnly.value || workspaces.value.length > 0);
 
 const workspaceQuery = ref('');
 const wsSearchRef = ref<InstanceType<typeof MenuSearch> | null>(null);
 const filteredWorkspaces = computed(() =>
-  filterWorkspaces(workspaces.value, workspaceQuery.value, hostsStore().searchTerms),
+  workbenchProjectsOnly.value
+    ? workbenchChoices.value.filter(desk => pathSearchKey(desk.name).includes(pathSearchKey(workspaceQuery.value.trim())))
+      .map(desk => ({ ...desk, hostId: undefined, description: undefined }))
+    : filterWorkspaces(workspaces.value, workspaceQuery.value, hostsStore().searchTerms)
+      .map(workspace => ({ ...workspace, description: hostsStore().workspacePathLabel(workspace, t) })),
 );
 
 watch(wsPickOpen, async (open) => {
@@ -322,7 +335,14 @@ function toggleWsPick(event: MouseEvent): void {
 }
 
 function pickWorkspace(id: string): void {
-  if (hostsStore().blocked(workspaces.value.find((workspace) => workspace.id === id)?.hostId)) return;
+  if (workbenchProjectsOnly.value) {
+    if (!workbenchChoices.value.some(desk => desk.id === id)) return;
+    wsPickOpen.value = false;
+    if (id !== props.workbenchId) emit('selectWorkbench', id);
+    return;
+  }
+  const workspace = workspaces.value.find((item) => item.id === id);
+  if (!workspace || hostsStore().blocked(workspace.hostId)) return;
   wsPickOpen.value = false;
   if (id !== activeWorkspaceId.value) emit('selectWorkspace', id);
 }
@@ -402,7 +422,7 @@ const chatSuggestions = [
 
 async function loadSecuritiesTask(skill: { title: string }, text: string): Promise<void> {
   securitiesContextOpen.value = false;
-  if (!insertSecuritiesPrompt(skill.title, text)) return;
+  if (!insertSecuritiesPrompt(skill.title, text) || props.createWorkbenchOnSubmit) return;
   await nextTick();
   emptyComposerRef.value?.submit?.();
 }
@@ -999,9 +1019,9 @@ defineExpose({ revealWorkbenchTurn, loadComposerForEdit, prependComposerTaskProm
 </script>
 
 <template>
-  <section class="con conversation-layout" :class="{ mobile, 'workbench-conversation': Boolean(workbenchRole) }">
+  <section class="con conversation-layout" :class="{ mobile, 'workbench-conversation': customWorkbenchLayout }">
     <ChatHeader
-      v-if="chatActive && !mobile && !workbenchRole && !(turns.length === 0 && !sessionLoading)"
+      v-if="chatActive && !mobile && !customWorkbenchLayout && !(turns.length === 0 && !sessionLoading)"
       :debug-context-enabled="debugModeEnabled && Boolean(sessionId)"
       :debug-context-active="showDebugContext"
       @copy-all="(onCopied) => chatPaneRef?.copyConversation(onCopied)"
@@ -1010,11 +1030,11 @@ defineExpose({ revealWorkbenchTurn, loadComposerForEdit, prependComposerTaskProm
       @toggle-debug-context="toggleDebugContext"
     />
     <div
-      v-else-if="!mobile && !workbenchRole"
+      v-else-if="!mobile && !customWorkbenchLayout"
       class="conversation-top-drag"
       :class="{ 'macos-desktop': isMacosDesktop }"
     />
-    <ViewToggles v-if="showEmptyToggles && !workbenchRole" class="empty-toggles" />
+    <ViewToggles v-if="showEmptyToggles && !customWorkbenchLayout" class="empty-toggles" />
 
     <ConversationToc
       :items="conversationTocItems"
@@ -1091,7 +1111,7 @@ defineExpose({ revealWorkbenchTurn, loadComposerForEdit, prependComposerTaskProm
               :defer-submit-reset="true"
               :extra-builtin-commands="feedbackCommands"
               :extra-add-items="composerExtraAddItems"
-              :placeholder-text="workbenchRole ? workbenchRecommendations[workbenchRole].placeholder : securitiesHome ? securitiesPlaceholder : undefined"
+              :placeholder-text="customWorkbenchLayout && workbenchRole ? workbenchRecommendations[workbenchRole].placeholder : securitiesHome ? securitiesPlaceholder : undefined"
               v-bind="screenshotProps"
               @snapshot-change="workbenchRole && emit('workbenchSnapshotChange', $event)"
               @submit="handleComposerSubmit"
@@ -1116,7 +1136,6 @@ defineExpose({ revealWorkbenchTurn, loadComposerForEdit, prependComposerTaskProm
                     </select>
                     <svg class="workbench-select-arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6l6 -6" /></svg>
                   </div>
-                  <span class="workbench-picker-hint">{{ roleNames[workbenchRole] }} · 使用本台资料</span>
                 </div>
               </template>
             </Composer>
@@ -1150,7 +1169,7 @@ defineExpose({ revealWorkbenchTurn, loadComposerForEdit, prependComposerTaskProm
                         @click.stop="toggleWsPick"
                       >
                         <WorkspaceIcon :host-id="activeHostId" status="all" />
-                        <span class="ws-chip-name">{{ activeWorkspaceLabel }}</span>
+                        <span class="ws-chip-name">{{ workbenchProjectsOnly ? (workbenchName || '请选择工作台') : activeWorkspaceLabel }}</span>
                         <Icon class="chip-trigger-chev" name="chevron-down" size="sm" />
                       </button>
                     </Tooltip>
@@ -1181,8 +1200,8 @@ defineExpose({ revealWorkbenchTurn, loadComposerForEdit, prependComposerTaskProm
                           :key="w.id"
                           class="ws-row"
                           role="option"
-                          :selected="w.id === activeWorkspaceId"
-                          :description="hostsStore().workspacePathLabel(w, t)"
+                          :selected="w.id === pickerWorkspaceId"
+                          :description="w.description"
                           :disabled="hostsStore().blocked(w.hostId)"
                           @click.stop="pickWorkspace(w.id)"
                         >
@@ -1193,8 +1212,8 @@ defineExpose({ revealWorkbenchTurn, loadComposerForEdit, prependComposerTaskProm
                           {{ t('workspace.projectSearchNoResults') }}
                         </div>
                       </div>
-                      <MenuItem separator />
-                      <MenuItem role="button" @click.stop="closeWsPick(); emit('addWorkspace')">
+                      <MenuItem v-if="!workbenchProjectsOnly" separator />
+                      <MenuItem v-if="!workbenchProjectsOnly" role="button" @click.stop="closeWsPick(); emit('addWorkspace')">
                         <Icon name="folder-plus" />
                         <span>{{ t('conversation.addWorkspace') }}</span>
                       </MenuItem>
@@ -1224,7 +1243,7 @@ defineExpose({ revealWorkbenchTurn, loadComposerForEdit, prependComposerTaskProm
               </template>
               <Dialog :open="securitiesContextOpen" title="工作上下文" @close="securitiesContextOpen = false">
                 <WorkspaceHome
-                  v-if="showWorkspaceHome"
+                  v-if="showWorkspaceHome && !workbenchProjectsOnly"
                   :workspace-name="activeWorkspaceLabel"
                   :workspace-root="panelRoots.root"
                   :workspace-dirs="panelRoots.roots"
@@ -1232,9 +1251,10 @@ defineExpose({ revealWorkbenchTurn, loadComposerForEdit, prependComposerTaskProm
                 />
                 <div class="securities-context-details">
                   <label>当前岗位<span>{{ securitiesRoleLabel }}</span></label>
-                  <label>工作台<select :value="activeWorkspaceId ?? ''" aria-label="当前工作台" @change="selectSecuritiesWorkspace">
+                  <label>工作台<select :value="pickerWorkspaceId ?? ''" aria-label="当前工作台" @change="selectSecuritiesWorkspace">
                     <option disabled value="">请选择工作台</option>
-                    <option v-for="workspace in workspaces" :key="workspace.id" :value="workspace.id" :disabled="hostsStore().blocked(workspace.hostId)">{{ workspace.name }} · {{ hostsStore().workspacePathLabel(workspace, t) }}</option>
+                    <option v-for="option in workbenchProjectsOnly ? workbenchChoices : []" :key="option.id" :value="option.id">{{ option.name }}</option>
+                    <option v-for="workspace in workbenchProjectsOnly ? [] : workspaces" :key="workspace.id" :value="workspace.id" :disabled="hostsStore().blocked(workspace.hostId)">{{ workspace.name }} · {{ hostsStore().workspacePathLabel(workspace, t) }}</option>
                   </select></label>
                   <label>运行环境<span v-if="activeWorkspaceId" class="securities-environment"><CreateEnvironmentPicker :workspace-id="activeWorkspaceId" /><CreateSourceBranchPicker :workspace-id="activeWorkspaceId" /></span><span v-else>选择工作台后设置</span></label>
                   <label>资料范围<span>{{ securitiesSelection?.materials || '当前工作台与已添加材料' }}</span></label>
@@ -1306,11 +1326,11 @@ defineExpose({ revealWorkbenchTurn, loadComposerForEdit, prependComposerTaskProm
               @reorder-queue="handleReorderQueue"
               @steer-queued="emit('steerQueued', $event)"
             >
-              <template v-if="workbenchRole" #transcript-header>
+              <template v-if="customWorkbenchLayout" #transcript-header>
                 <div class="workbench-session-context"><span>{{ workbenchName }} · 工作台共享资料</span><button type="button" @click="emit('openWorkbenchShared')">共享资料 ↗</button></div>
                 <div class="workbench-thread-origin"><span>{{ workbenchName }}<template v-if="workbenchRole && workbenchName !== roleNames[workbenchRole]"> · {{ roleNames[workbenchRole] }}</template></span><h2>{{ workbenchSessionName || '新对话' }}</h2></div>
               </template>
-              <template v-if="workbenchRole" #assistant-run-header>
+              <template v-if="customWorkbenchLayout" #assistant-run-header>
                 <div class="workbench-assistant-name"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 18a2 2 0 0 1 2 2a2 2 0 0 1 2 -2a2 2 0 0 1 -2 -2a2 2 0 0 1 -2 2m0 -12a2 2 0 0 1 2 2a2 2 0 0 1 2 -2a2 2 0 0 1 -2 -2a2 2 0 0 1 -2 2m-7 12a6 6 0 0 1 6 -6a6 6 0 0 1 -6 -6a6 6 0 0 1 -6 6a6 6 0 0 1 6 6" /></svg><span>华泰研序</span></div>
               </template>
               <template v-if="workbenchRole" #turn-results="{ turn }">
@@ -1375,8 +1395,9 @@ defineExpose({ revealWorkbenchTurn, loadComposerForEdit, prependComposerTaskProm
       >
         <template #notice>
           <HostNotice class="dock-host-notice" :host-id="activeHostId" />
+          <slot name="workbench-notice" />
         </template>
-        <template v-if="workbenchRole" #composer-footer>
+        <template v-if="customWorkbenchLayout" #composer-footer>
           <div class="workbench-composer-footer">
             <button type="button" @click="emit('openWorkbenchShared')"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h4l3 3h7a2 2 0 0 1 2 2v8a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-11a2 2 0 0 1 2 -2" /></svg>工作台资料</button>
             <button v-if="client.experimentalFlags.value['securities_workspace'] || !pluginsState.unsupported" type="button" @click="emit('openWorkbenchCapabilities')"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5a1 1 0 0 1 1 -1h4a1 1 0 0 1 1 1v4a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1l0 -4" /><path d="M4 15a1 1 0 0 1 1 -1h4a1 1 0 0 1 1 1v4a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1l0 -4" /><path d="M14 15a1 1 0 0 1 1 -1h4a1 1 0 0 1 1 1v4a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1l0 -4" /><path d="M14 7l6 0" /><path d="M17 4l0 6" /></svg>插件</button>
@@ -1692,11 +1713,9 @@ defineExpose({ revealWorkbenchTurn, loadComposerForEdit, prependComposerTaskProm
 .workbench-select-wrap svg { position: absolute; width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
 .workbench-select-icon { left: 12px; }
 .workbench-select-arrow { right: 12px; }
-.workbench-picker-hint { color: #657287; font-size: 12px; }
 :global(html[data-color-scheme='dark'] .workbench-select-wrap) { border-color: #3c4353; background: #262b37; color: #b3c0ff; }
-:global(html[data-color-scheme='dark'] .workbench-picker-hint) { color: #a8b1c2; }
-@media (prefers-color-scheme: dark) { :global(html[data-color-scheme='system'] .workbench-select-wrap) { border-color: #3c4353; background: #262b37; color: #b3c0ff; } :global(html[data-color-scheme='system'] .workbench-picker-hint) { color: #a8b1c2; } }
-@container (max-width: 500px) { .workbench-home-picker { flex-wrap: wrap; gap: 8px; } .workbench-select-wrap { flex: 1; max-width: none; } .workbench-picker-hint { flex-basis: 100%; padding-left: 44px; } }
+@media (prefers-color-scheme: dark) { :global(html[data-color-scheme='system'] .workbench-select-wrap) { border-color: #3c4353; background: #262b37; color: #b3c0ff; } }
+@container (max-width: 500px) { .workbench-home-picker { flex-wrap: wrap; gap: 8px; } .workbench-select-wrap { flex: 1; max-width: none; } }
 .workbench-home-recommendations { --workbench-card-ink: #202938; --workbench-card-secondary: #5f6b7c; --workbench-card-tertiary: #657287; width: min(800px, 100%); margin-top: 36px; }
 .workbench-home-heading { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; margin-bottom: 14px; font-size: 14px; }
 .workbench-home-heading span { color: var(--workbench-card-tertiary); font-size: 12px; }
@@ -1725,7 +1744,6 @@ defineExpose({ revealWorkbenchTurn, loadComposerForEdit, prependComposerTaskProm
 @media (max-width: 980px) {
   .workbench-home-grid { grid-template-columns: 1fr; }
   .workbench-home-picker { flex-wrap: wrap; }
-  .workbench-picker-hint { flex-basis: 100%; padding-left: 51px; }
 }
 .securities-context-details label { display: grid; grid-template-columns: 72px minmax(0, 1fr); align-items: start; gap: 14px; font-size: 12px; line-height: 1.7; }
 .securities-context-details label > span { color: #5f6b7c; overflow-wrap: anywhere; }

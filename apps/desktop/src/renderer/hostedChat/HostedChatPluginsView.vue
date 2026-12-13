@@ -8,7 +8,7 @@ import { HostedChatRequestError, hostedChatApi, type HostedCapabilitySelection }
 import type { HostedAgentEditor, HostedChatSetup } from './setup';
 
 const props = defineProps<{ setup: HostedChatSetup }>();
-const emit = defineEmits<{ openDraft: []; configureCredentials: [] }>();
+const emit = defineEmits<{ configureCredentials: [] }>();
 const { t } = useI18n();
 const {
   config, loadingConfig, configError, loadConfig, agentId, agentOptions, environmentId, agentEditors, submitting,
@@ -138,12 +138,9 @@ function toggleSelection(id: string, checked: boolean): void {
 
 <template>
   <section class="hosted-chat-plugins yanxu-theme yanxu-compact-page">
-    <header class="hosted-chat-page-head">
-      <h1>{{ t('hostedChat.sections.plugins') }}</h1>
-      <Button variant="secondary" size="sm" icon="chat-new" @click="emit('openDraft')">{{ t('hostedChat.returnToChat') }}</Button>
-    </header>
     <div class="hosted-chat-plugins-scroll">
       <div class="hosted-chat-page-content hosted-chat-plugins-content">
+        <h1 class="hosted-chat-page-title">{{ t('hostedChat.sections.plugins') }}</h1>
         <div v-if="loadingConfig" class="hosted-chat-plugins-loading" role="status">
           <Spinner size="sm" />{{ t('hostedChat.connecting') }}
         </div>
@@ -267,7 +264,7 @@ function toggleSelection(id: string, checked: boolean): void {
   padding: 12px;
   border: var(--p-hairline) solid var(--color-line);
   border-radius: var(--yanxu-card-radius);
-  background: var(--color-surface);
+  background: var(--color-surface-raised);
 }
 .hosted-chat-plugins-fields > * { min-width: 0; }
 .hosted-chat-plugins-actions {
@@ -304,16 +301,16 @@ function toggleSelection(id: string, checked: boolean): void {
   min-width: 0;
   border: var(--p-hairline) solid var(--color-line);
   border-radius: var(--yanxu-card-radius);
-  background: var(--color-surface);
+  background: var(--color-surface-raised);
 }
-.hosted-chat-plugins-list:not(.is-read-only) > li:hover { background: var(--color-hover); }
+.hosted-chat-plugins-list:not(.is-read-only) > li:hover { border-color: var(--color-accent-bd); }
 .hosted-chat-plugins-list > li.is-selected { border-color: var(--color-accent-bd); background: var(--color-selected); }
-.hosted-chat-plugins-list :deep(.ui-check) { display: flex; height: 100%; align-items: flex-start; padding: var(--space-3); }
+.hosted-chat-plugins-list :deep(.ui-check) { display: flex; height: 100%; align-items: flex-start; padding: 12px 14px; }
 .hosted-chat-plugins-list.is-read-only :deep(.ui-check) { opacity: 1; cursor: default; user-select: text; }
 .hosted-chat-plugins-list :deep(.ui-check__box) { margin-top: 9px; }
 .hosted-chat-plugins-summary { display: flex; align-items: center; gap: var(--space-2); }
 .hosted-chat-plugins-name, .hosted-chat-plugins-description { display: block; overflow-wrap: anywhere; }
-.hosted-chat-plugins-name { font-weight: var(--weight-medium); }
+.hosted-chat-plugins-name { font-size: 14px; font-weight: var(--weight-medium); }
 .hosted-chat-plugins-description {
   display: -webkit-box;
   -webkit-box-orient: vertical;

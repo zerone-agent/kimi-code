@@ -35,7 +35,7 @@ const options = computed(() => [
   display: flex;
   flex: none;
   gap: 2px;
-  margin: 0 16px 22px;
+  margin: 0 16px var(--space-2);
   padding: 4px;
   border-radius: 9px;
   background: var(--color-line);

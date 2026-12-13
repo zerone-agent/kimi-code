@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue';
+import { computed, onMounted, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { serverEndpointLabel } from '../api/config';
 import {
@@ -13,7 +13,6 @@ import {
 import { logWarn } from '@moonshot-ai/app-core/lib';
 import type { HostedChatSection } from '@moonshot-ai/app-core/lib';
 import {
-  openTabAttention,
   sessionDisplayStatus,
   canDropWorkspaceFolders,
   extractDroppedFolderPaths,
@@ -23,21 +22,19 @@ import { SearchSessionsDialog } from '@moonshot-ai/app-components';
 import UpdateIndicator from './UpdateIndicator.vue';
 import SecuritiesIcon from './securities/SecuritiesIcon.vue';
 import WorkbenchNav from '../securities/WorkbenchNav.vue';
-import { securities as workbenchState } from '../securities/state';
+import { activeSession as activeWorkbenchSession, securities as workbenchState } from '../securities/state';
 import DebugMenu from './DebugMenu.vue';
 import UserMenu from './UserMenu.vue';
 import HistoryNavButtons from './window/HistoryNavButtons.vue';
-import { RcDeviceSwitcher, SessionListPanel, useAnchoredMenu } from '@moonshot-ai/app-components';
+import { RcDeviceSwitcher, useAnchoredMenu } from '@moonshot-ai/app-components';
 import { hasCustomTitleBar, hasDesktopBridge, isLinuxDesktop, isMacosDesktop } from '@moonshot-ai/app-core/lib';
-import type { WorkspaceView } from '../types';
-import { useSessionMentions, useSidebarTabs } from '@moonshot-ai/app-core/composables';
+import { useSessionMentions } from '@moonshot-ai/app-core/composables';
 import { resolvedBindingKeys, shortcutTooltip } from '../composables/useShortcuts';
-import { canOpenDirectoryInNative, openDirectoryInNative } from '../lib/nativeOpenIn';
 import { useKimiWebClient, type SidebarArea } from '@moonshot-ai/app-client/client';
 import { sessionViewsStore, sessionsStore, workspacesStore } from '@moonshot-ai/app-client/stores';
 import { track } from '@moonshot-ai/app-client/contracts';
 import type { SessionCreatedSource } from '../../shared/track-events';
-import { Icon, IconButton, Kbd, Menu, MenuItem, Pill, SegmentedControl } from '@moonshot-ai/app-ui';
+import { Icon, IconButton, Kbd, Menu, MenuItem, Pill } from '@moonshot-ai/app-ui';
 import HostedChatNavigation from '../hostedChat/HostedChatNavigation.vue';
 import HostedChatSidebarTabs from '../hostedChat/HostedChatSidebarTabs.vue';
 
@@ -93,12 +90,7 @@ const emit = defineEmits<{
   openTaskCenter: [];
   openMeetings: [];
   openLibrary: [];
-  createInWorkspace: [workspaceId: string];
-  addWorkspace: [];
-  editWorkspace: [workspace: WorkspaceView];
   addWorkspacePaths: [paths: string[]];
-  generateTitle: [id: string, done: (title: string | null) => void];
-  deleteWorkspace: [id: string];
   openSettings: [];
   openFeedback: [];
   login: [];
@@ -107,15 +99,17 @@ const emit = defineEmits<{
 }>();
 
 const client = useKimiWebClient();
-const showHostedChat = computed(() => !workbenchState.active && client.mainView.value === 'hostedChat');
+const visibleMainView = computed(() => workbenchState.active ? 'workbench' : client.mainView.value);
+const workbenchEntryCurrent = computed(() => visibleMainView.value === 'workbench' && (workbenchState.selecting || !activeWorkbenchSession()));
+const showHostedChat = computed(() => visibleMainView.value === 'hostedChat');
 const sessionViews = sessionViewsStore();
 const workspaces = workspacesStore();
 const sessionStore = sessionsStore();
 
 const sessions = computed(() => sessionViews.sessionsForView);
-const pinnedSessions = computed(() => sessionViews.pinnedSessions);
 const pendingBySession = computed(() => sessionViews.pendingBySession);
 const unreadBySession = computed(() => sessionViews.unreadBySession);
+const workbenchRealTimes = computed(() => Object.fromEntries(sessions.value.map((session) => [session.id, session.time])));
 const workbenchRealTitles = computed(() => Object.fromEntries(client.sessions.value.map((session) => [session.id, session.title])));
 const workbenchRealStatuses = computed(() => {
   const rows = new Map(sessions.value.map((session) => [session.id, session]));
@@ -133,17 +127,13 @@ const workbenchRealStatuses = computed(() => {
     })];
   }));
 });
-const activeWorkspaceId = computed(() => ['dashboard', 'taskCenter', 'capabilities', 'meetings', 'library'].includes(client.mainView.value) ? null : workspaces.activeWorkspaceId);
 const activeId = computed(() => ['dashboard', 'taskCenter', 'capabilities', 'meetings', 'library'].includes(client.mainView.value) ? '' : sessionStore.activeSessionId ?? '');
-const flatSessions = client.flatSessions;
-const doneSessions = client.doneSessions;
 const backend = client.backend;
 
-const panelRef = ref<InstanceType<typeof SessionListPanel> | null>(null);
 
 const showSearch = ref(false);
+const { sessionMentions } = useSessionMentions();
 const sessionSearchKeys = computed(() => resolvedBindingKeys('searchSessions'));
-const newChatKeys = computed(() => resolvedBindingKeys('newSession'));
 const settingsTooltip = computed(() => shortcutTooltip(t('settings.title'), 'openSettings'));
 const collapseTooltip = computed(() => shortcutTooltip(t('sidebar.collapseSidebar'), 'toggleSidebar'));
 
@@ -169,106 +159,13 @@ const searchWorkspaces = computed(() => sessionViews.workspaceGroups.map((g) => 
 
 function onSearchSelectSession(sessionId: string): void {
   emit('select', { sessionId, source: 'search' });
-  panelRef.value?.locateSession(sessionId);
 }
 
 function onSearchSelectWorkspace(workspaceId: string): void {
-  panelRef.value?.locateWorkspace(workspaceId);
+  workspaces.openWorkspace(workspaceId);
 }
 
-const statusTab = ref<'open' | 'done' | 'workspaces'>('open');
-
-const { sidebarTabs } = useSidebarTabs();
-const { sessionMentions } = useSessionMentions();
-watch(sidebarTabs, (on) => {
-  if (!on && statusTab.value !== 'open') statusTab.value = 'open';
-});
-
-const openAttention = computed(() =>
-  openTabAttention(
-    [...pinnedSessions.value, ...flatSessions.value].map((s) => ({
-      busy: s.busy,
-      unread: unreadBySession.value[s.id] ?? false,
-      questionCount: pendingBySession.value[s.id]?.questions ?? 0,
-      approvalCount: pendingBySession.value[s.id]?.approvals ?? 0,
-      pendingInteraction: s.pendingInteraction,
-      lastTurnReason: s.lastTurnReason,
-    })),
-  ),
-);
-
-const doneAttention = computed(() =>
-  openTabAttention(
-    doneSessions.value.map((s) => ({
-      busy: s.busy,
-      unread: unreadBySession.value[s.id] ?? false,
-      questionCount: pendingBySession.value[s.id]?.questions ?? 0,
-      approvalCount: pendingBySession.value[s.id]?.approvals ?? 0,
-      pendingInteraction: s.pendingInteraction,
-      lastTurnReason: s.lastTurnReason,
-    })),
-  ),
-);
-
-const TAB_ATTENTION_SWATCH = 'var(--color-accent)';
-
-const statusTabOptions = computed(() => [
-  {
-    value: 'open',
-    label: t('sidebar.tabOpen'),
-    swatch: openAttention.value === null ? undefined : TAB_ATTENTION_SWATCH,
-  },
-  {
-    value: 'done',
-    label: t('sidebar.tabDone'),
-    swatch: doneAttention.value === null ? undefined : TAB_ATTENTION_SWATCH,
-  },
-  { value: 'workspaces', label: t('sidebar.tabWorkspaces') },
-]);
-
-function setStatusTab(tab: string): void {
-  if (!sidebarTabs.value) return;
-  statusTab.value = tab as 'open' | 'done' | 'workspaces';
-  if (tab === 'done') void client.ensureDoneSessions();
-}
-
-function selectSibling(delta: 1 | -1): void {
-  const panel = panelRef.value;
-  if (!panel) return;
-  const ids = panel.getSiblingOrder();
-  if (ids.length === 0) return;
-  const currentId = statusTab.value === 'workspaces' ? (activeWorkspaceId.value ?? '') : activeId.value;
-  const idx = ids.findIndex((id) => id === currentId);
-  const nextIdx =
-    idx === -1 ? (delta > 0 ? 0 : ids.length - 1) : (idx + delta + ids.length) % ids.length;
-  const id = ids[nextIdx];
-  if (id === undefined) return;
-  if (statusTab.value === 'workspaces') {
-    panel.expandGroupIfCollapsed(null);
-    emit('createInWorkspace', id);
-    return;
-  }
-  const wsId = panel.groupOfSession(id);
-  panel.expandGroupIfCollapsed(wsId, id);
-  emit('select', { sessionId: id, source: 'sidebar' });
-}
-
-function onSelectSession(sessionId: string): void {
-  emit('select', { sessionId, source: 'sidebar' });
-}
-
-const canOpenWorkspaceDirectory = computed(() => canOpenDirectoryInNative());
-
-async function onOpenWorkspaceDirectory(path: string): Promise<void> {
-  const opened = await openDirectoryInNative(path);
-  if (!opened) client.notify({ severity: 'warning', title: t('sidebar.openDirectoryFailed') });
-}
-
-function revealPinnedSection(): void {
-  panelRef.value?.revealPinnedSection();
-}
-
-defineExpose({ openSearch, toggleSearch, isSearchOpen: () => showSearch.value, setStatusTab, selectSibling, revealPinnedSection });
+defineExpose({ openSearch, toggleSearch, isSearchOpen: () => showSearch.value });
 
 const folderDropDepth = ref(0);
 const folderDropActive = ref(false);
@@ -414,85 +311,50 @@ async function chooseBackend(name: BackendName): Promise<void> {
           @open-section="emit('openHostedChatSection', $event)"
         />
 
-        <!-- Sidebar actions share one container so New chat and Search are true
-             sibling controls. The optional workspace action occupies column 2. -->
         <div v-show="!showHostedChat" class="sidebar-actions">
           <button class="btn-new-chat" type="button" @click.stop="emit('create')">
             <Icon name="plus" />
             <span>{{ t('sidebar.newChat') }}</span>
-            <Kbd :keys="newChatKeys" />
           </button>
-          <button class="search" type="button" @click="onSearchButtonClick">
-            <Icon class="search-icon" name="search" />
-            <span class="search-input">{{ t('sidebar.search') }}</span>
-            <Kbd :keys="sessionSearchKeys" />
-          </button>
-          <button class="dashboard-entry" type="button" :aria-current="client.mainView.value === 'taskCenter' ? 'page' : undefined" @click="emit('openTaskCenter')">
-            <SecuritiesIcon name="checklist" /><span>{{ t('workspace.taskCenter.title') }}</span>
-          </button>
-          <button class="dashboard-entry" type="button" :aria-current="client.mainView.value === 'dashboard' ? 'page' : undefined" @click="emit('openDashboard')">
-            <SecuritiesIcon name="layout-dashboard" />
-            <span>{{ t('workspace.market.dashboard') }}</span>
-          </button>
-          <button class="dashboard-entry" type="button" :aria-current="workbenchState.active ? 'page' : undefined" @click="workbenchState.active = true; workbenchState.selecting = true">
+          <button class="dashboard-entry" type="button" :aria-current="workbenchEntryCurrent ? 'page' : undefined" @click="workbenchState.active = true; workbenchState.selecting = true">
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
               <path d="M3 9a2 2 0 0 1 2 -2h14a2 2 0 0 1 2 2v9a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-9" />
               <path d="M8 7v-2a2 2 0 0 1 2 -2h4a2 2 0 0 1 2 2v2" />
             </svg>
             <span>工作台</span>
           </button>
-          <button class="dashboard-entry" type="button" :aria-current="client.mainView.value === 'meetings' ? 'page' : undefined" @click="emit('openMeetings')">
+          <button class="dashboard-entry" type="button" :aria-current="visibleMainView === 'taskCenter' ? 'page' : undefined" @click="emit('openTaskCenter')">
+            <SecuritiesIcon name="checklist" /><span>{{ t('workspace.taskCenter.title') }}</span>
+          </button>
+          <button class="dashboard-entry plugin-entry" type="button" :aria-current="visibleMainView === 'capabilities' ? 'page' : undefined" @click="workbenchState.active = false; client.openCapabilities()">
+            <SecuritiesIcon name="apps" /><span>插件</span>
+          </button>
+          <button class="dashboard-entry" type="button" :aria-current="visibleMainView === 'dashboard' ? 'page' : undefined" @click="emit('openDashboard')">
+            <SecuritiesIcon name="layout-dashboard" />
+            <span>{{ t('workspace.market.dashboard') }}</span>
+          </button>
+          <button class="dashboard-entry" type="button" :aria-current="visibleMainView === 'meetings' ? 'page' : undefined" @click="emit('openMeetings')">
             <SecuritiesIcon name="meetings" />
             <span>{{ t('meeting.title') }}</span>
           </button>
-          <button class="dashboard-entry" type="button" :aria-current="client.mainView.value === 'library' ? 'page' : undefined" @click="emit('openLibrary')">
+          <button class="dashboard-entry" type="button" :aria-current="visibleMainView === 'library' ? 'page' : undefined" @click="emit('openLibrary')">
             <SecuritiesIcon name="knowledge" />
             <span>{{ t('library.title') }}</span>
           </button>
-          <button class="dashboard-entry plugin-entry" type="button" :aria-current="client.mainView.value === 'capabilities' ? 'page' : undefined" @click="workbenchState.active = false; client.openCapabilities()">
-            <SecuritiesIcon name="apps" /><span>插件</span>
+          <button class="search" type="button" @click="onSearchButtonClick">
+            <Icon class="search-icon" name="search" />
+            <span class="search-input">{{ t('sidebar.search') }}</span>
+            <Kbd :keys="sessionSearchKeys" />
           </button>
         </div>
 
-        <!-- The 进行中 / 已完成 / 工作空间 tabs are the sidebar's top level when
-             the 实验室 multi-tab toggle is on; the single-list form (toggle off)
-             skips them and pins statusTab to 'open'. Flat/grouped is a display
-             switch inside the two session tabs (the section label's switcher
-             below). -->
-        <div v-if="sidebarTabs && desktopBridge" v-show="!showHostedChat" class="status-tabs">
-          <SegmentedControl
-            class="status-seg"
-            size="sm"
-            :model-value="statusTab"
-            :options="statusTabOptions"
-            @update:model-value="setStatusTab"
-          />
-        </div>
-
-        <WorkbenchNav v-show="!showHostedChat" :real-statuses="workbenchRealStatuses" :real-titles="workbenchRealTitles" />
-
-        <SessionListPanel
-          v-show="Boolean(desktopBridge) && !showHostedChat"
-          ref="panelRef"
-          :status-tab="statusTab"
-          :can-edit-workspace="true"
-          :workspace-hover-enabled="desktopBridge"
-          :can-open-workspace-directory="canOpenWorkspaceDirectory"
-          @open-workspace-directory="onOpenWorkspaceDirectory"
-          @update:status-tab="setStatusTab"
-          @select="onSelectSession"
-          @create-in-workspace="(id) => emit('createInWorkspace', id)"
-          @add-workspace="emit('addWorkspace')"
-          @edit-workspace="emit('editWorkspace', $event)"
-          @generate-title="(id, done) => emit('generateTitle', id, done)"
-          @delete-workspace="(id) => emit('deleteWorkspace', id)"
-        />
+        <WorkbenchNav v-show="!showHostedChat" :desktop="desktopBridge" :real-times="workbenchRealTimes" :real-statuses="workbenchRealStatuses" :real-titles="workbenchRealTitles" />
 
       </div>
 
       <!-- Footer: account area (user menu) pinned under the session list, with
            the settings entry pinned at its right edge. -->
-      <div class="side-footer" :class="{ 'side-footer--shadowed': !showHostedChat && panelRef?.sessionsCanScrollDown }">
+      <div class="side-footer">
         <div class="side-footer-account">
           <UserMenu
             @login="emit('login')"
@@ -770,13 +632,6 @@ async function chooseBackend(name: BackendName): Promise<void> {
 }
 .btn-new-chat:hover { background: var(--color-accent-hover); }
 .dashboard-entry:hover { background: var(--sb-hover); color: var(--color-text); }
-.btn-new-chat :deep(.ui-kbd) {
-  color: inherit;
-  background: rgb(255 255 255 / 12%);
-  border: 1px solid rgb(255 255 255 / 20%);
-  border-radius: 3px;
-  font-size: 11px;
-}
 .btn-new-chat :deep(svg),
 .dashboard-entry :deep(svg),
 .search :deep(svg) { width: 20px; height: 20px; flex: none; }
@@ -788,7 +643,6 @@ async function chooseBackend(name: BackendName): Promise<void> {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.btn-new-chat :deep(.ui-kbd) { margin-left: auto; }
 
 .search :deep(.ui-kbd) {
   opacity: 0;
@@ -835,20 +689,6 @@ async function chooseBackend(name: BackendName): Promise<void> {
   white-space: nowrap;
 }
 
-.status-tabs {
-  padding: var(--space-2) var(--sb-inset) 0;
-}
-.status-seg {
-  width: 100%;
-  display: flex;
-}
-.status-seg :deep(.ui-seg__item) {
-  flex: 1;
-  min-width: 0;
-  justify-content: center;
-  padding: 0 var(--space-1);
-  overflow: hidden;
-}
 .side-footer {
   flex: none;
   position: relative;
@@ -868,24 +708,6 @@ async function chooseBackend(name: BackendName): Promise<void> {
 .side-footer-settings {
   flex: none;
 }
-.side-footer::before {
-  content: '';
-  position: absolute;
-  left: 0;
-  right: 0;
-  height: var(--p-sidebar-seam-h);
-  pointer-events: none;
-  opacity: 0;
-  transition: opacity var(--duration-base) var(--ease-out);
-  bottom: 100%;
-  background:
-    linear-gradient(to top, color-mix(in srgb, var(--color-text) 1.5%, transparent), transparent 35%),
-    linear-gradient(to top, color-mix(in srgb, var(--color-text) 1%, transparent), transparent 65%),
-    linear-gradient(to top, color-mix(in srgb, var(--color-text) 0.75%, transparent), transparent);
-  transition-duration: var(--duration-slow);
-}
-.side-footer--shadowed::before { opacity: 1; }
-
 .folder-drop-overlay {
   position: absolute;
   inset: 0;

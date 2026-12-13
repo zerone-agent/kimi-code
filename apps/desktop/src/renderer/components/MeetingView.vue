@@ -2,6 +2,7 @@
 import { computed, onMounted, reactive, ref, watch } from 'vue';
 import { meetingsStore } from '@moonshot-ai/app-client/stores';
 import { useKimiI18n } from '@moonshot-ai/app-i18n';
+import { isMacosDesktop } from '@moonshot-ai/app-core/lib';
 import { Markdown } from '@moonshot-ai/app-markdown';
 import { Button, Dialog, EmptyState, Icon, IconButton, SegmentedControl } from '@moonshot-ai/app-ui';
 import {
@@ -237,7 +238,8 @@ onMounted(() => {
 </script>
 
 <template>
-  <main class="meeting-main yanxu-theme yanxu-compact-page dashboard-main conversation-layout" :class="{ 'meeting-macos': props.mobile === false }">
+  <main class="meeting-main yanxu-theme yanxu-compact-page dashboard-main conversation-layout" :class="{ 'conversation-page-with-drag': isMacosDesktop && !props.mobile }">
+    <div v-if="isMacosDesktop && !props.mobile" class="conversation-top-drag macos-desktop" aria-hidden="true" />
     <div class="mt-shell" :class="{ 'mt-syncing': meetings.syncing }">
       <aside class="mt-list" :aria-label="t('meeting.title')">
         <div class="mt-list-head"><h2>{{ t('meeting.title') }}</h2></div>
@@ -453,7 +455,7 @@ onMounted(() => {
 .mt-search:focus-within, .text-input:focus-visible { border-color: var(--color-accent); box-shadow: var(--p-focus-ring); }
 .meeting-main { min-height: 0; overflow: hidden; color: var(--color-text); box-sizing: border-box; }
 .mt-shell { display: grid; grid-template-columns: 250px minmax(0, 1fr); height: 100%; min-height: 0; text-align: left; position: relative; }
-.mt-list { padding: 14px var(--yanxu-page-gutter); min-width: 0; overflow-y: auto; border-right: 1px solid var(--color-line); background: var(--color-surface); }
+.mt-list { padding: 14px var(--yanxu-page-gutter); min-width: 0; overflow-y: auto; border-right: 1px solid var(--color-line); background: var(--color-bg); }
 .mt-list-head { margin-bottom: 12px; }
 .mt-list-head h2 { font-size: 18px; font-weight: 600; margin: 0; }
 .mt-entry-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
@@ -490,7 +492,7 @@ onMounted(() => {
 .mt-sync-banner { margin: 0; padding: 8px 14px; border-bottom: 1px solid var(--color-line); background: color-mix(in srgb, var(--color-warning) 12%, var(--color-bg)); color: var(--color-text-2); font-size: 11px; }
 .mt-status { color: var(--color-accent); font-size: 11px; padding: 2px 6px; border-radius: 4px; background: var(--color-accent-soft); }
 .mt-preview-tabs { padding: 6px 16px; border-bottom: 1px solid var(--color-line); flex: none; }
-.mt-document-scroll { background: var(--color-surface); overflow: auto; min-height: 0; flex: 1; }
+.mt-document-scroll { background: var(--color-bg); overflow: auto; min-height: 0; flex: 1; }
 .mt-document-wrap { box-sizing: border-box; max-width: var(--yanxu-page-width); margin: 0 auto; padding: 12px var(--yanxu-page-gutter) 32px; }
 .mt-warning { margin: 0 0 8px; font-size: 12px; color: var(--color-warning); background: var(--color-warning-soft); padding: 10px 12px; border-radius: 6px; }
 .mt-document { padding: 16px clamp(14px, 3vw, 24px) 20px; border: 1px solid var(--color-line); border-radius: var(--yanxu-card-radius); background: var(--color-bg); }

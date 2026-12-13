@@ -131,12 +131,13 @@ CSV files can switch between table and source views; file links with line number
 
 The Yanxu new-chat page and the **插件** (Plugins) sidebar entry are available by default on desktop and web, with Chinese interface text. This feature is generally available and no longer appears under experimental features. The old `securities_workspace` setting and `KIMI_CODE_EXPERIMENTAL_SECURITIES_WORKSPACE` environment variable no longer control its visibility.
 
-On desktop, you can also open the securities workbench from **Work → 我的工作台** (My workbenches). On your first visit, select the **证券分析师** (Securities analyst) or **投资顾问** (Investment advisor) preset and confirm the workbench name. Existing workbenches and sessions appear below this entry; select a session to continue the conversation.
+On desktop, select a preset in **Work → 工作台** (Workbenches), enter a name, and confirm to start a new session. The default workbench is for general questions, organizing materials, and drafting documents.
 
-1. Select **证券分析师** (Securities analyst) or **投资顾问** (Investment advisor) on the new-chat page. Use the work-context control below the composer to choose a workspace. Switching roles restores the workspace previously selected for that role.
-2. Select a morning brief, daily industry intelligence, research-report review, client follow-up or account explanation to send the task and start a conversation. The current draft and attached materials are included. The conversation requests any missing company or client scope, dates and materials.
+When you select **新建会话** (New session), the app preselects an available workbench. Use the picker below the composer to switch workbenches. If none are available, the app creates a default workbench when you send your first message. To continue an existing session, select it under **我的工作台** (My workbenches) in the sidebar.
 
-Select the role summary below the composer to inspect the work context, switch workspaces and execution environments, and review material scope and selected capabilities. The work context includes **新建项目** (New project), **插件** (Plugins) and **资料库** (Materials). In workspace view, it also shows the current session directory and additional directories. On desktop, you can open a terminal here or use **Open In** to open the local session directory.
+Hover over a workbench name to rename or archive it. After confirming the archive, you can restore workbenches and sessions in **Settings → Archived sessions**.
+
+On the web, use the work-context control below the composer to choose a workspace and execution environment. When you choose a morning brief, daily industry intelligence, or another suggested task, add the scope, dates, and materials it needs.
 
 In **插件**, find capabilities by category or keyword. **数据与工具** (Data and tools) shares its catalog and installation status with **Plugins** in Settings. Open a plugin's details to install, enable, or authorize it. Once enabled, select **在对话中使用** (Use in conversation). Coverage depends on each service and account permissions.
 

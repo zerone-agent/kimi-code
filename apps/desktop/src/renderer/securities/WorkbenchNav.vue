@@ -1,13 +1,56 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
 import type { SessionDisplayStatus } from '@moonshot-ai/app-core/lib';
-import { Icon } from '@moonshot-ai/app-ui';
-import { newSession, openSession, workbenchSessionTitle, securities, type Desk, type Session } from './state';
+import { useI18n } from 'vue-i18n';
+import { useConfirmDialog } from '@moonshot-ai/app-client/composables';
+import { formatTime } from '@moonshot-ai/app-client/stores';
+import { measureSidebarSessionTitle } from '@moonshot-ai/app-components/support';
+import { Button, Dialog, Icon, Input } from '@moonshot-ai/app-ui';
+import { activeSession, isWorkbenchNameTaken, newSession, openSession, workbenchSessionTitle, securities, setWorkbenchArchived, type Desk, type Session } from './state';
 import WorkbenchSessionRow from './WorkbenchSessionRow.vue';
 
-const props = withDefaults(defineProps<{ realStatuses?: Record<string, SessionDisplayStatus>; realTitles?: Record<string, string> }>(), { realStatuses: () => ({}), realTitles: () => ({}) });
+const props = withDefaults(defineProps<{ realStatuses?: Record<string, SessionDisplayStatus>; realTitles?: Record<string, string>; realTimes?: Record<string, string>; desktop?: boolean }>(), { realStatuses: () => ({}), realTitles: () => ({}), realTimes: () => ({}) });
+
+const { t } = useI18n();
+
+function sessionTime(session: Session): string {
+  const realTime = session.kimiSessionId ? props.realTimes[session.kimiSessionId] : undefined;
+  return realTime ?? formatTime(t, new Date(session.updated).toISOString());
+}
 
 const showArchived = ref(false);
+const visibleWorkbenches = computed(() => securities.desks.filter(desk => !desk.archived));
+const { confirm } = useConfirmDialog();
+
+const renamingWorkbench = ref<Desk>();
+const workbenchName = ref('');
+const renameConflict = computed(() => {
+  const desk = renamingWorkbench.value;
+  return Boolean(desk && isWorkbenchNameTaken(workbenchName.value, desk.id));
+});
+
+function startWorkbenchRename(desk: Desk): void {
+  workbenchName.value = desk.name;
+  renamingWorkbench.value = desk;
+}
+
+function saveWorkbenchName(): void {
+  const desk = renamingWorkbench.value;
+  const name = workbenchName.value.trim();
+  if (!desk || desk.archived || !name || renameConflict.value) return;
+  desk.name = name;
+  renamingWorkbench.value = undefined;
+}
+
+async function archiveWorkbench(desk: Desk): Promise<void> {
+  await confirm({
+    title: '归档工作台',
+    message: `确定归档「${desk.name}」？会话和资料会保留，可在「设置 → 已归档的会话」中恢复。`,
+    confirmLabel: '归档',
+    initialFocus: 'cancel',
+    action: () => setWorkbenchArchived(desk, true),
+  });
+}
 const expandedCustomer = ref<{ deskId: string; name: string } | null>(null);
 const activeCustomers = computed(() => {
   const desk = securities.desks.find((item) => item.id === securities.deskId);
@@ -27,6 +70,13 @@ function isCustomerExpanded(desk: Desk, name: string): boolean {
 function toggleCustomer(desk: Desk, name: string): void {
   expandedCustomer.value = isCustomerExpanded(desk, name) ? null : { deskId: desk.id, name };
 }
+function measureDeskName(event: MouseEvent): void {
+  if (!props.desktop || !(event.currentTarget instanceof HTMLElement)) return;
+  const box = event.currentTarget.querySelector<HTMLElement>('.sidebar-session-title');
+  const text = box?.querySelector<HTMLElement>('.sidebar-session-title-inner') ?? null;
+  measureSidebarSessionTitle(box, text);
+}
+
 function toggleDesk(desk: Desk): void {
   if (securities.expanded.includes(desk.id))
     securities.expanded = securities.expanded.filter((id) => id !== desk.id);
@@ -74,20 +124,21 @@ function rename(session: Session): void {
 </script>
 
 <template>
-  <section class="securities-nav" aria-label="证券工作台">
+  <section class="securities-nav" :class="{ 'desktop-workbench-list': desktop }" aria-label="证券工作台">
     <div class="nav-heading">
       <button
         type="button"
         class="nav-title"
         @click="
           securities.active = true;
-          securities.selecting = securities.desks.length === 0;
+          securities.selecting = visibleWorkbenches.length === 0;
         "
       >
         <span>我的工作台</span>
       </button>
       <button
         type="button"
+        v-if="!desktop"
         class="icon"
         aria-label="新建工作台"
         title="新建工作台"
@@ -99,22 +150,43 @@ function rename(session: Session): void {
         <Icon name="plus" size="sm" />
       </button>
     </div>
-    <div v-for="desk in securities.desks" :key="desk.id" class="desk">
-      <div class="desk-line" :class="{ active: securities.active && securities.deskId === desk.id }">
-        <button type="button" class="desk-name" :aria-expanded="securities.expanded.includes(desk.id)" @click="toggleDesk(desk)">
-          <Icon :name="securities.expanded.includes(desk.id) ? 'chevron-down' : 'chevron-right'" size="sm" />
+    <div v-for="desk in visibleWorkbenches" :key="desk.id" class="desk">
+      <div class="desk-line" :class="{ active: securities.active && !securities.selecting && securities.deskId === desk.id && (!desktop || !activeSession()) }">
+        <button type="button" class="desk-name" :aria-expanded="securities.expanded.includes(desk.id)" @mouseenter="measureDeskName" @click="toggleDesk(desk)">
+          <Icon class="desk-chevron" :name="securities.expanded.includes(desk.id) ? 'chevron-down' : 'chevron-right'" size="sm" />
           <svg class="desk-folder" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
             <path d="M5 4h4l3 3h7a2 2 0 0 1 2 2v8a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-11a2 2 0 0 1 2 -2" />
           </svg>
-          <span>{{ desk.name }}</span>
+          <span :class="{ 'sidebar-session-title': desktop }"><span :class="{ 'sidebar-session-title-inner': desktop }">{{ desk.name }}</span></span>
         </button>
         <button
+          v-if="desktop"
+          type="button"
+          class="icon"
+          :aria-label="`重命名${desk.name}`"
+          title="重命名工作台"
+          @click="startWorkbenchRename(desk)"
+        >
+          <Icon name="pencil" size="sm" />
+        </button>
+        <button
+          v-if="!desktop"
           type="button"
           class="icon"
           :aria-label="`在${desk.name}新建会话`"
           @click="newSession(desk)"
         >
           <Icon name="plus" size="sm" />
+        </button>
+        <button
+          v-if="desktop"
+          type="button"
+          class="icon"
+          :aria-label="`归档${desk.name}`"
+          title="归档工作台"
+          @click="archiveWorkbench(desk)"
+        >
+          <Icon name="archive" size="sm" />
         </button>
       </div>
       <div v-if="securities.expanded.includes(desk.id)" class="desk-sessions">
@@ -124,7 +196,9 @@ function rename(session: Session): void {
           :archived="session.archived"
           :title="sessionTitle(session)"
           :status-label="sessionStatusLabel(session)"
-          :selected="securities.active && securities.sessionId === session.id"
+          :desktop="desktop"
+          :time="desktop ? sessionTime(session) : undefined"
+          :selected="securities.active && !securities.selecting && securities.sessionId === session.id"
           @open="openSession(desk, session)"
           @rename="rename(session)"
           @archive="session.archived = !session.archived"
@@ -151,7 +225,9 @@ function rename(session: Session): void {
             :archived="session.archived"
             :title="sessionTitle(session)"
             :status-label="sessionStatusLabel(session)"
-            :selected="securities.active && securities.sessionId === session.id"
+            :desktop="desktop"
+            :time="desktop ? sessionTime(session) : undefined"
+            :selected="securities.active && !securities.selecting && securities.sessionId === session.id"
             @open="openSession(desk, session)"
             @rename="rename(session)"
             @archive="session.archived = !session.archived"
@@ -160,13 +236,21 @@ function rename(session: Session): void {
       </div>
     </div>
     <button
-      v-if="showArchived || securities.desks.some((desk) => desk.sessions.some((session) => session.archived))"
+      v-if="!desktop && (showArchived || visibleWorkbenches.some((desk) => desk.sessions.some((session) => session.archived)))"
       type="button"
       class="archive"
       @click="showArchived = !showArchived"
     >
       {{ showArchived ? '返回当前会话' : '已归档的会话' }}
     </button>
+    <Dialog :open="Boolean(renamingWorkbench)" title="重命名工作台" size="sm" initial-focus="input" @close="renamingWorkbench = undefined">
+      <Input v-model="workbenchName" aria-label="工作台名称" :maxlength="30" @keydown.enter.prevent="saveWorkbenchName" />
+      <p v-if="renameConflict" class="rename-error" role="alert">已有同名工作台，请换一个名称。</p>
+      <template #foot>
+        <Button variant="secondary" @click="renamingWorkbench = undefined">取消</Button>
+        <Button variant="primary" :disabled="!workbenchName.trim() || renameConflict" @click="saveWorkbenchName">保存</Button>
+      </template>
+    </Dialog>
   </section>
 </template>
 
@@ -229,7 +313,7 @@ function rename(session: Session): void {
   padding: 0 4px;
   border-radius: 7px;
 }
-.desk:has(.session-line.selected) > .desk-line { background: var(--color-accent-soft); color: var(--color-accent); }
+.securities-nav:not(.desktop-workbench-list) .desk:has(.session-line.selected) > .desk-line { background: var(--color-accent-soft); color: var(--color-accent); }
 .desk-name {
   display: flex;
   align-items: center;
@@ -242,7 +326,7 @@ function rename(session: Session): void {
   font-size: 13px;
   text-align: left;
 }
-.desk-name span,
+.desk-name > span,
 .customer-toggle span {
   min-width: 0;
   overflow: hidden;
@@ -315,4 +399,79 @@ button:focus-visible {
   width: 17px;
   height: 17px;
 }
+
+.desktop-workbench-list {
+  --workbench-session-action-width: 24px;
+  padding-inline: var(--sb-inset);
+}
+.desktop-workbench-list .nav-heading {
+  margin-bottom: var(--space-1);
+  padding-inline: calc(var(--sb-pad-x) - var(--sb-inset));
+}
+.desktop-workbench-list .nav-title {
+  font-size: var(--text-xs);
+  font-weight: var(--weight-medium);
+}
+.desktop-workbench-list .desk + .desk {
+  margin-top: 0;
+}
+.desktop-workbench-list .desk-line {
+  min-height: 34px;
+  padding-inline: calc(var(--sb-pad-x) - var(--sb-inset)) 0;
+  border-radius: var(--radius-sm);
+}
+.desktop-workbench-list .desk-line:not(.active):hover {
+  background: var(--sb-hover, var(--color-hover));
+}
+.desktop-workbench-list .desk-line.active {
+  background: var(--sb-selected, var(--color-selected));
+  color: var(--color-text);
+}
+.desktop-workbench-list .desk-line > .icon {
+  width: var(--workbench-session-action-width, 24px);
+}
+@media (hover: hover) {
+  .desktop-workbench-list .desk-line:not(:hover):not(:has(:focus-visible)) > .icon {
+    display: none;
+  }
+}
+.rename-error {
+  margin: var(--space-2) 0 0;
+  color: var(--color-danger);
+}
+.desktop-workbench-list .desk-name {
+  min-height: 34px;
+  padding: 0;
+  gap: var(--sb-gap);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-medium);
+}
+.desktop-workbench-list .desk-name:not(:hover) .sidebar-session-title-inner {
+  width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+@media (prefers-reduced-motion: reduce) {
+  .desktop-workbench-list .desk-name .sidebar-session-title-inner {
+    width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}
+.desktop-workbench-list .desk-name:hover {
+  background: transparent;
+  color: inherit;
+}
+.desktop-workbench-list .desk-chevron,
+.desktop-workbench-list :deep(.session::before) {
+  display: none;
+}
+.desktop-workbench-list .desk-sessions {
+  margin: var(--space-1) 0 0;
+  --workbench-session-indent: calc(var(--sb-pad-x) - var(--sb-inset) + 24px);
+  padding-left: 0;
+  border: 0;
+}
 </style>
+
+<style scoped src="@moonshot-ai/app-components/sidebar-session-row.css" />

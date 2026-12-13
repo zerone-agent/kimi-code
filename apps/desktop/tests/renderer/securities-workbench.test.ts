@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApp, h, nextTick, type App } from 'vue';
+import { useConfirmDialog } from '@moonshot-ai/app-client/composables';
+import { createKimiI18n } from '@moonshot-ai/app-i18n';
 import Workbench from '../../src/renderer/securities/Workbench.vue';
 import quotes from '../../src/renderer/securities/quotes.json';
 import WorkbenchNav from '../../src/renderer/securities/WorkbenchNav.vue';
@@ -11,6 +13,11 @@ import {
   findWorkbenchSession,
   createDesk,
   newSession,
+  normalizeWorkbenchNames,
+  preferredWorkbench,
+  restoreWorkbenchConversation,
+  setWorkbenchArchived,
+  isWorkbenchNameTaken,
   openSession,
   securities,
 } from '../../src/renderer/securities/state';
@@ -59,6 +66,61 @@ afterEach(() => {
 });
 
 describe('证券工作台前端演示', () => {
+  it('恢复桌面会话时选中原工作台，忽略普通会话和已归档的工作台', () => {
+    const desk = createDesk('research', '默认工作台', { workspaceId: 'project', workspaceRoot: '/test/desk', sessionId: 'existing-session' });
+    const session = desk.sessions[0]!;
+    securities.active = false;
+    restoreWorkbenchConversation('ordinary-session');
+    expect(securities.active).toBe(false);
+
+    restoreWorkbenchConversation('existing-session');
+    expect(securities.active).toBe(true);
+    expect(securities.deskId).toBe(desk.id);
+    expect(securities.sessionId).toBe(session.id);
+    expect(desk.sessions).toHaveLength(1);
+
+    securities.active = false;
+    desk.archived = true;
+    restoreWorkbenchConversation('existing-session');
+    expect(securities.active).toBe(false);
+  });
+
+  it('默认工作台与其他预设一样确认后才创建', async () => {
+    app.unmount();
+    app = createApp(Workbench, { showDefaultPreset: true });
+    app.mount(host);
+
+    await click('默认工作台');
+    expect(host.querySelector('[role="dialog"]')?.textContent).toContain('确认创建工作台');
+    expect(securities.desks).toHaveLength(0);
+
+    await click('确认创建并进入对话');
+    expect(securities.desks).toMatchObject([{ name: '默认工作台', blank: true, sessions: [{ name: '新对话' }] }]);
+    expect(securities.selecting).toBe(false);
+  });
+
+  it('新对话优先选中可用的默认工作台，归档后回退到其他已有工作台', () => {
+    const first = createDesk('research', '研究', { workspaceId: 'project-1', workspaceRoot: '/test/one', sessionId: 'session-1' });
+    const preferred = createDesk('advisor', '投顾', { workspaceId: 'project-2', workspaceRoot: '/test/two', sessionId: 'session-2' });
+    expect(preferredWorkbench(securities.desks, preferred.id)?.id).toBe(preferred.id);
+    preferred.archived = true;
+    expect(preferredWorkbench(securities.desks, preferred.id)?.id).toBe(first.id);
+  });
+
+  it('保留已有编号，为旧重名和新工作台分配空闲编号，并识别改名冲突', () => {
+    const original = createDesk('research', '研究');
+    const duplicate = createDesk('research', '旧名称');
+    const numbered = createDesk('research', '研究（2）');
+    duplicate.name = original.name;
+
+    normalizeWorkbenchNames(securities.desks);
+
+    expect([original.name, duplicate.name, numbered.name]).toEqual(['研究', '研究（3）', '研究（2）']);
+    expect(createDesk('research', '研究').name).toBe('研究（4）');
+    expect(isWorkbenchNameTaken(' 研究（2） ', original.id)).toBe(true);
+    expect(isWorkbenchNameTaken('研究', original.id)).toBe(false);
+  });
+
   it('证据按当前会话分页，删除末页唯一一条后回到有效页', async () => {
     const desk = createDesk('research', '证据分页');
     const first = activeSession()!;
@@ -1720,7 +1782,7 @@ describe('证券工作台前端演示', () => {
     const secondCustomer = newSession(second, '王女士');
     const navHost = document.createElement('div');
     host.append(navHost);
-    const navApp = createApp(WorkbenchNav);
+    const navApp = createApp(WorkbenchNav).use(createKimiI18n({ locale: 'zh' }));
     navApp.mount(navHost);
     await nextTick();
     const toggles = [...navHost.querySelectorAll<HTMLButtonElement>('.customer-toggle')];
@@ -1751,9 +1813,12 @@ describe('证券工作台前端演示', () => {
     wangOld.updated = 6;
     const navHost = document.createElement('div');
     host.append(navHost);
-    const navApp = createApp(WorkbenchNav);
+    const navApp = createApp(WorkbenchNav, { desktop: true }).use(createKimiI18n({ locale: 'zh' }));
     navApp.mount(navHost);
     await nextTick();
+    expect(navHost.querySelector('.desk-line.active')).toBeNull();
+    expect(navHost.querySelector('[aria-label="新建工作台"]')).toBeNull();
+    expect(navHost.querySelector('.sidebar-session-time')?.textContent).toBeTruthy();
     expect(general.name).toBe('通用会话');
     expect(other.name).toBe('新对话');
     const generalRows = [
@@ -1780,6 +1845,95 @@ describe('证券工作台前端演示', () => {
     navApp.unmount();
   });
 
+  it('桌面工作台名称超出可用宽度时才滚动', () => {
+    createDesk('research', '证券分析师行业研究工作台');
+    const nav = document.createElement('div');
+    host.append(nav);
+    const navApp = createApp(WorkbenchNav, { desktop: true }).use(createKimiI18n({ locale: 'zh' }));
+    navApp.mount(nav);
+    try {
+      const button = nav.querySelector('.desk-name')!;
+      const title = button.querySelector<HTMLElement>('.sidebar-session-title')!;
+      const text = title.querySelector<HTMLElement>('.sidebar-session-title-inner')!;
+      Object.defineProperty(text, 'scrollWidth', { value: 180 });
+      const width = vi.spyOn(title, 'clientWidth', 'get').mockReturnValue(100);
+      button.dispatchEvent(new MouseEvent('mouseenter'));
+      expect(title.classList.contains('scrollable')).toBe(true);
+      expect(title.style.getPropertyValue('--sb-scroll-d')).toBe('-88px');
+      width.mockReturnValue(180);
+      button.dispatchEvent(new MouseEvent('mouseenter'));
+      expect(title.classList.contains('scrollable')).toBe(false);
+    } finally {
+      navApp.unmount();
+    }
+  });
+
+  it('工作台重命名位于归档左侧，并校验同名', async () => {
+    createDesk('research', '行业研究');
+    createDesk('advisor', '客户服务');
+    const nav = document.createElement('div');
+    host.append(nav);
+    const navApp = createApp(WorkbenchNav, { desktop: true }).use(createKimiI18n({ locale: 'zh' }));
+    navApp.mount(nav);
+    try {
+      const rename = nav.querySelector<HTMLButtonElement>('[aria-label="重命名行业研究"]')!;
+      expect(rename.nextElementSibling?.getAttribute('aria-label')).toBe('归档行业研究');
+      expect(nav.querySelector('[aria-label="在行业研究新建会话"]')).toBeNull();
+      rename.click();
+      await nextTick();
+      const dialog = document.querySelector('[aria-label="工作台名称"]')!.closest('[role="dialog"]')!;
+      const input = dialog.querySelector<HTMLInputElement>('input')!;
+      const save = [...dialog.querySelectorAll('button')].find(button => button.textContent?.trim() === '保存')!;
+      input.value = '客户服务';
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      await nextTick();
+      expect(save.disabled).toBe(true);
+      input.value = '行业观察';
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      await nextTick();
+      save.click();
+      await nextTick();
+      expect(nav.querySelector('[aria-label="重命名行业观察"]')).not.toBeNull();
+    } finally {
+      navApp.unmount();
+    }
+  });
+
+  it('确认归档工作台，并隐藏首页的归档入口', async () => {
+    createDesk('research', '行业研究');
+    const desk = securities.desks[0]!;
+    const session = desk.sessions[0]!;
+    session.draft = '待编辑的稿件';
+    const nav = document.createElement('div');
+    host.append(nav);
+    const navApp = createApp(WorkbenchNav, { desktop: true }).use(createKimiI18n({ locale: 'zh' }));
+    const { current, settle, runAction } = useConfirmDialog();
+    navApp.mount(nav);
+    try {
+      const archive = nav.querySelector<HTMLButtonElement>('[aria-label="归档行业研究"]')!;
+      archive.click();
+      expect(current.value?.message).toContain('行业研究');
+      settle(false);
+      await nextTick();
+      expect(nav.querySelector('.desk')).not.toBeNull();
+
+      archive.click();
+      await runAction();
+      await nextTick();
+      expect(nav.querySelector('.desk')).toBeNull();
+      expect(securities.sessionId).toBe('');
+
+      expect(nav.textContent).not.toContain('已归档的工作台');
+      setWorkbenchArchived(desk, false);
+      await nextTick();
+      expect(nav.querySelector('.desk')).not.toBeNull();
+      expect(desk.sessions[0]?.draft).toBe('待编辑的稿件');
+    } finally {
+      settle(false);
+      navApp.unmount();
+    }
+  });
+
   it('归档及恢复保留私稿和共享资料', async () => {
     createDesk('advisor', '客户服务');
     const desk = securities.desks[0]!;
@@ -1796,7 +1950,7 @@ describe('证券工作台前端演示', () => {
     const other = newSession(desk);
     const navHost = document.createElement('div');
     host.append(navHost);
-    const navApp = createApp(WorkbenchNav);
+    const navApp = createApp(WorkbenchNav).use(createKimiI18n({ locale: 'zh' }));
     navApp.mount(navHost);
     await nextTick();
     const firstRow = [...navHost.querySelectorAll<HTMLElement>('.session-line')].find((row) =>

@@ -34,6 +34,15 @@ describe('工作台创建与恢复', () => {
     expect(readPendingProvision(localStorage)).toMatchObject({ stage: 'ready', sessionId: session.id });
   });
 
+  it('为默认工作台创建真实会话，并保存空白面板标记供恢复', async () => {
+    const { port, api } = setup();
+    await provisionWorkbench(port, { ...input, name: '默认工作台', blank: true });
+    expect(api.createSession).toHaveBeenCalledWith(expect.objectContaining({
+      metadata: { workbench_creation_id: input.id, securities_workbench: { version: 1, role: input.role, blank: true } },
+    }));
+    expect(readPendingProvision(localStorage)?.blank).toBe(true);
+  });
+
   it('会话创建响应丢失后通过项目和元数据恢复，不重复创建', async () => {
     const { port, api } = setup();
     api.createSession.mockRejectedValueOnce(new Error('连接中断'));

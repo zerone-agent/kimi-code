@@ -18,7 +18,7 @@ vi.mock('@moonshot-ai/app-components', async importOriginal => {
   const actual = await importOriginal<typeof import('@moonshot-ai/app-components')>();
   return {
     ...actual,
-    SessionListPanel: { render: () => null },
+    SessionListPanel: { render: () => h('section', { 'aria-label': '项目' }) },
     SearchSessionsDialog: { render: () => null },
     RcDeviceSwitcher: { render: () => null },
   };
@@ -36,7 +36,8 @@ import { securities as workbenchState } from '../../src/renderer/securities/stat
 
 it('opens the securities workbench from desktop Work and hides it in Chat', async () => {
   vi.stubGlobal('kimiDesktop', {});
-  experimentalFlags.value = { hosted_chat: true };
+  mainView.value = 'meetings';
+  experimentalFlags.value = {};
   workbenchState.active = false;
   workbenchState.selecting = false;
   const host = document.createElement('div');
@@ -46,6 +47,19 @@ it('opens the securities workbench from desktop Work and hides it in Chat', asyn
   document.body.append(host);
   app.mount(host);
   try {
+    expect(host.querySelector('section[aria-label="项目"]')).toBeNull();
+    const entry = [...host.querySelectorAll('button')].find(item => item.textContent?.trim() === '工作台');
+    expect(entry).toBeDefined();
+    const previous = host.querySelector('.sidebar-actions [aria-current="page"]');
+    expect(previous).not.toBeNull();
+    expect(previous).not.toBe(entry);
+    entry!.click();
+    await nextTick();
+    expect(workbenchState.active).toBe(true);
+    expect(workbenchState.selecting).toBe(true);
+    expect([...host.querySelectorAll('.sidebar-actions [aria-current="page"]')]).toEqual([entry]);
+    workbenchState.active = false;
+    workbenchState.selecting = false;
     const workbench = [...host.querySelectorAll('button')].find(item => item.textContent?.includes('我的工作台'));
     expect(workbench).toBeDefined();
     expect(getComputedStyle(workbench!.closest('section')!).display).not.toBe('none');

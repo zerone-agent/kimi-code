@@ -89,9 +89,9 @@ function mountChat(initialId?: string) {
   host = root;
   document.body.append(root);
   app = createApp({ render: () => inspirationOpen.value
-    ? h(HostedChatInspirationView, { onChoose: (prompt) => { setup.useInspiration(prompt); id.value = undefined; inspirationOpen.value = false; }, onBack: () => { inspirationOpen.value = false; } })
+    ? h(HostedChatInspirationView, { onChoose: (prompt) => { setup.useInspiration(prompt); id.value = undefined; inspirationOpen.value = false; } })
     : pluginsOpen.value
-      ? h(HostedChatPluginsView, { setup, onOpenDraft: () => { pluginsOpen.value = false; } })
+      ? h(HostedChatPluginsView, { setup })
       : h(HostedChatView, { setup, id: id.value, research: research.value, onOpen: (value) => { id.value = value; research.value = false; } }),
   }).use(i18n);
   app.mount(root);
@@ -467,8 +467,8 @@ it('loads, saves and switches agent configurations while preserving the chat dra
   save?.click();
   await vi.waitFor(() => expect(host.textContent).toContain('Configuration saved'));
   expect(hostedChatApi.saveAgentCapabilities).toHaveBeenCalledExactlyOnceWith('agent_research', '1', { skill_ids: [], plugin_ids: ['plg_example'] });
-  const back = Array.from(host.querySelectorAll<HTMLButtonElement>('header button')).find((button) => button.textContent?.trim() === 'Back to new session');
-  back?.click();
+  expect(host.textContent).not.toContain('Back to new session');
+  pluginsOpen.value = false;
 
   await vi.waitFor(() => expect(host.querySelector('textarea')?.value).toBe('Summarize this file'));
   expect(composerAgent()?.textContent).toContain('Default');

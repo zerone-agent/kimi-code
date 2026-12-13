@@ -62,6 +62,15 @@ describe('按真实项目恢复证券工作台', () => {
     expect(api.updateSession).toHaveBeenCalledTimes(1);
   });
 
+  it('恢复默认工作台时保留空白面板和初始会话', async () => {
+    const { anchor, restore } = setup('默认工作台');
+    anchor.metadata = { securities_workbench: { version: 1, role: 'research', blank: true } };
+    await restore();
+    expect(securities.desks).toMatchObject([{
+      name: '默认工作台', blank: true, sessions: [{ kimiSessionId: anchor.id }],
+    }]);
+  });
+
   it('跳过普通项目、创建标记不符、归属不符以及未知岗位', async () => {
     const { api, workspace, anchor, restore } = setup();
     const root = workspace.root;
