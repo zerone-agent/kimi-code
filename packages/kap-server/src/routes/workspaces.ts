@@ -3,6 +3,19 @@ import {
   IBootstrapService,
   IHostFileSystem,
   IProjectService,
+  PARENT_SESSION_ID_KEY,
+  CHILD_SESSION_KIND_KEY,
+  IAdvisorCustomers,
+  IAdvisorFollowups,
+  IAdvisorRecords,
+  AdvisorRecordError,
+  advisorVisitSchema,
+  recordAdvisorEvidenceSchema,
+  editAdvisorRecapSchema,
+  ISessionManager,
+  advisorFollowupSchema,
+  advisorCustomerSchema,
+  createAdvisorCustomerSchema,
   IProjectTrust,
   IProjectTrustStore,
   IProjectAliases,
@@ -18,6 +31,8 @@ import { normalizeDir, workspaceRootKey } from '@moonshot-ai/agent-core-v2/_base
 import { isAbsolute, join, normalize, resolve } from 'node:path';
 
 import { z } from 'zod';
+import type { FastifyReply } from 'fastify';
+import { buildContentDisposition } from '../lib/contentDisposition';
 
 import { errEnvelope, okEnvelope } from '../envelope';
 import { requestLog } from '../lib/requestLog';
@@ -45,6 +60,7 @@ import {
   workspaceIdParamSchema,
   workspaceTrustResponseSchema,
 } from '../protocol/rest-workspace';
+import type { ConversationService } from '../services/conversation/conversationService';
 import type { Workspace as WorkspaceWire } from '../protocol/workspace';
 import { collectFromHosts, hostProjects, type HostSources } from '../services/hosts/hostFanout';
 
@@ -53,7 +69,201 @@ type WorkspaceRouteHost = GetRouteHost & PostRouteHost & PatchRouteHost & Delete
 const detailsSchema = z.array(z.object({ path: z.string(), message: z.string() }));
 const duplicateDirDetailsSchema = z.array(z.object({ path: z.string(), directory: z.string() }));
 
-export function registerWorkspacesRoutes(app: WorkspaceRouteHost, core: Scope, hosts?: HostSources): void {
+export function registerWorkspacesRoutes(app: WorkspaceRouteHost, core: Scope, conversations: ConversationService, hosts?: HostSources): void {
+  const customerPath = '/workspaces/{workspace_id}/advisor/customers';
+  const customerRoute = {
+    path: customerPath,
+    tags: ['workspaces'],
+    params: workspaceIdParamSchema,
+    errors: { [ErrorCode.WORKSPACE_NOT_FOUND]: {}, [ErrorCode.INTERNAL_ERROR]: {} },
+  };
+  async function visibleAdvisorProject(id: string, headers: Record<string, unknown>): Promise<boolean> {
+    const project = await core.accessor.get(IProjectService).get(id);
+    const visibility = visibilityClientKind(callerClientKind(core, headers));
+    return project?.securitiesWorkbenchRole === 'advisor' && isVisibleToClient(project.visibility, visibility);
+  }
+  async function requireAdvisorProject(
+    request: { params: { workspace_id: string }; headers: Record<string, unknown>; id: string },
+    reply: { send(payload: ReturnType<typeof errEnvelope>): unknown },
+  ): Promise<string | undefined> {
+    const id = request.params.workspace_id;
+    if (await visibleAdvisorProject(id, request.headers)) return id;
+    reply.send(errEnvelope(ErrorCode.WORKSPACE_NOT_FOUND, 'Advisor workbench not found', request.id));
+    return undefined;
+  }
+
+  const listCustomers = defineRoute({
+    ...customerRoute,
+    method: 'GET',
+    operationId: 'listAdvisorCustomers',
+    success: { data: z.array(advisorCustomerSchema) },
+  }, async (req, reply) => {
+    const id = await requireAdvisorProject(req, reply);
+    if (id === undefined) return;
+    reply.send(okEnvelope(await core.accessor.get(IAdvisorCustomers).list(id), req.id));
+  });
+  const createCustomer = defineRoute({
+    ...customerRoute,
+    method: 'POST',
+    operationId: 'createAdvisorCustomer',
+    body: createAdvisorCustomerSchema,
+    success: { data: advisorCustomerSchema },
+  }, async (req, reply) => {
+    const id = await requireAdvisorProject(req, reply);
+    if (id === undefined) return;
+    reply.send(okEnvelope(await core.accessor.get(IAdvisorCustomers).create(id, req.body), req.id));
+  });
+  app.get(listCustomers.path, listCustomers.options, listCustomers.handler as Parameters<WorkspaceRouteHost['get']>[2]);
+  app.post(createCustomer.path, createCustomer.options, createCustomer.handler as Parameters<WorkspaceRouteHost['post']>[2]);
+
+  const listFollowups = defineRoute({
+    ...customerRoute,
+    path: '/workspaces/{workspace_id}/advisor/followups',
+    method: 'GET',
+    operationId: 'listAdvisorFollowups',
+    success: { data: z.array(advisorFollowupSchema) },
+  }, async (req, reply) => {
+    const id = await requireAdvisorProject(req, reply);
+    if (id === undefined) return;
+    reply.send(okEnvelope(await core.accessor.get(IAdvisorFollowups).list(id), req.id));
+  });
+  app.get(listFollowups.path, listFollowups.options, listFollowups.handler as Parameters<WorkspaceRouteHost['get']>[2]);
+  const visitsPath = '/workspaces/{workspace_id}/advisor/visits';
+  const visitRoute = {
+    ...customerRoute,
+    path: visitsPath,
+    errors: { ...customerRoute.errors, [ErrorCode.VALIDATION_FAILED]: {}, [ErrorCode.SESSION_NOT_FOUND]: {} },
+  };
+  const listVisits = defineRoute({
+    ...visitRoute, method: 'GET', operationId: 'listAdvisorVisits',
+    success: { data: z.array(advisorVisitSchema) },
+  }, async (req, reply) => {
+    const id = await requireAdvisorProject(req, reply);
+    if (id === undefined) return;
+    reply.send(okEnvelope(await core.accessor.get(IAdvisorRecords).list(id), req.id));
+  });
+  const recordEvidence = defineRoute({
+    ...visitRoute, path: visitsPath + '/evidence', method: 'POST', operationId: 'recordAdvisorEvidence',
+    body: recordAdvisorEvidenceSchema, success: { data: advisorVisitSchema },
+  }, async (req, reply) => {
+    const id = await requireAdvisorProject(req, reply);
+    if (id === undefined) return;
+    const session = await core.accessor.get(ISessionManager).status(req.body.sessionId);
+    const visibility = visibilityClientKind(callerClientKind(core, req.headers));
+    if (!session || session.projectId !== id || !isVisibleToClient(session.visibility, visibility)) {
+      reply.send(errEnvelope(ErrorCode.SESSION_NOT_FOUND, 'Source session not found in the advisor project', req.id));
+      return;
+    }
+    if (req.body.sourceMessageId) {
+      const turns = await conversations.mainTurns(session.id);
+      const item = turns?.flatMap(turn => turn.items).find(candidate => candidate.item_id === req.body.sourceMessageId);
+      if (item?.type !== 'user_message' || item.origin.kind !== 'user' ||
+        !req.body.text.trim() || !item.text.includes(req.body.text)) {
+        reply.send(errEnvelope(ErrorCode.VALIDATION_FAILED, 'The record must be an exact excerpt of the selected user message', req.id));
+        return;
+      }
+    }
+    try {
+      reply.send(okEnvelope(await core.accessor.get(IAdvisorRecords).recordEvidence(id, req.body), req.id));
+    } catch (error) {
+      if (!(error instanceof AdvisorRecordError)) throw error;
+      reply.send(errEnvelope(ErrorCode.VALIDATION_FAILED, error.message, req.id));
+    }
+  });
+  const editRecap = defineRoute({
+    ...visitRoute, path: visitsPath + '/{round_id}/recap', method: 'PATCH', operationId: 'editAdvisorRecap',
+    params: workspaceIdParamSchema.extend({ round_id: z.string().regex(/^[a-f0-9]{64}$/) }),
+    body: editAdvisorRecapSchema, success: { data: advisorVisitSchema },
+  }, async (req, reply) => {
+    const id = await requireAdvisorProject(req, reply);
+    if (id === undefined) return;
+    try {
+      reply.send(okEnvelope(await core.accessor.get(IAdvisorRecords).editRecap(id, req.params.round_id, req.body), req.id));
+    } catch (error) {
+      if (!(error instanceof AdvisorRecordError)) throw error;
+      reply.send(errEnvelope(ErrorCode.VALIDATION_FAILED, error.message, req.id, { reason: error.kind }));
+    }
+  });
+  app.get(listVisits.path, listVisits.options, listVisits.handler as Parameters<WorkspaceRouteHost['get']>[2]);
+  app.post(recordEvidence.path, recordEvidence.options, recordEvidence.handler as Parameters<WorkspaceRouteHost['post']>[2]);
+  app.patch(editRecap.path, editRecap.options, editRecap.handler as Parameters<WorkspaceRouteHost['patch']>[2]);
+  const downloadEvidence = defineRoute({
+    ...visitRoute,
+    path: visitsPath + '/{round_id}/evidence/{evidence_id}/file',
+    method: 'GET', operationId: 'downloadAdvisorEvidence',
+    params: workspaceIdParamSchema.extend({ round_id: z.string().regex(/^[a-f0-9]{64}$/), evidence_id: z.uuid() }),
+    rawResponse: { 200: { type: 'string', format: 'binary' } },
+  }, async (req, reply) => {
+    const id = req.params.workspace_id;
+    const raw = reply as FastifyReply;
+    if (!(await visibleAdvisorProject(id, req.headers))) {
+      raw.code(404).send(errEnvelope(ErrorCode.WORKSPACE_NOT_FOUND, 'Advisor workbench not found', req.id));
+      return;
+    }
+    try {
+      const file = await core.accessor.get(IAdvisorRecords).readAttachment(id, req.params.round_id, req.params.evidence_id);
+      raw.header('content-disposition', buildContentDisposition(file.name, 'application/octet-stream'))
+        .type('application/octet-stream').send(Buffer.from(file.bytes));
+    } catch (error) {
+      if (!(error instanceof AdvisorRecordError)) throw error;
+      raw.code(404).send(errEnvelope(ErrorCode.FILE_NOT_FOUND, error.message, req.id));
+    }
+  });
+  app.get(downloadEvidence.path, downloadEvidence.options, downloadEvidence.handler as Parameters<WorkspaceRouteHost['get']>[2]);
+  const migrateAdvisor = defineRoute({
+    ...customerRoute,
+    method: 'POST',
+    path: '/workspaces/{workspace_id}/advisor/migrate',
+    operationId: 'migrateAdvisorWorkbench',
+    body: z.strictObject({ anchorId: z.string().min(1) }),
+    success: { data: createWorkspaceResponseSchema },
+    errors: { ...customerRoute.errors, [ErrorCode.VALIDATION_FAILED]: {} },
+  }, async (req, reply) => {
+    const id = req.params.workspace_id;
+    const registry = core.accessor.get(IProjectService);
+    const project = await registry.get(id);
+    const visibility = visibilityClientKind(callerClientKind(core, req.headers));
+    if (project?.kind !== 'managed' || !isVisibleToClient(project.visibility, visibility)) {
+      reply.send(errEnvelope(ErrorCode.WORKSPACE_NOT_FOUND, 'Workspace not found', req.id));
+      return;
+    }
+    const anchor = await core.accessor.get(ISessionManager).status(req.body.anchorId);
+    const custom = anchor?.custom;
+    const creationId = custom?.['workbench_creation_id'];
+    const profile = z.object({ version: z.literal(1), role: z.literal('advisor') }).safeParse(custom?.['securities_workbench']);
+    if (anchor?.projectId !== id || !isVisibleToClient(anchor.visibility, visibility) ||
+      custom?.[PARENT_SESSION_ID_KEY] !== undefined || custom?.[CHILD_SESSION_KIND_KEY] !== undefined ||
+      typeof creationId !== 'string' || !creationId || /[\\/]/.test(creationId) || !profile.success) {
+      reply.send(errEnvelope(ErrorCode.VALIDATION_FAILED, 'The session is not the bound advisor workbench anchor', req.id));
+      return;
+    }
+    const index = core.accessor.get(ISessionIndex);
+    let before: string | undefined;
+    let anchorCount = 0;
+    do {
+      const page = await index.listRecent({
+        projectIds: [id], includeArchived: true, limit: 100, ...(before ? { before } : {}),
+      });
+      anchorCount += page.items.filter(item => item.custom?.['workbench_creation_id'] === creationId &&
+        item.custom[PARENT_SESSION_ID_KEY] === undefined && item.custom[CHILD_SESSION_KIND_KEY] === undefined).length;
+      if (anchorCount > 1 || (page.nextCursor !== undefined && before === page.nextCursor)) {
+        reply.send(errEnvelope(ErrorCode.VALIDATION_FAILED, 'The original workbench anchor is ambiguous', req.id));
+        return;
+      }
+      before = page.nextCursor;
+    } while (before !== undefined);
+    if (anchorCount !== 1) {
+      reply.send(errEnvelope(ErrorCode.VALIDATION_FAILED, 'The original workbench anchor could not be verified', req.id));
+      return;
+    }
+    const migrated = await registry.migrateAdvisorWorkbench(id, creationId);
+    if (!migrated) {
+      reply.send(errEnvelope(ErrorCode.VALIDATION_FAILED, 'The project does not match the original workbench creation', req.id));
+      return;
+    }
+    reply.send(okEnvelope(await toWireWorkspace(core, migrated), req.id));
+  });
+  app.post(migrateAdvisor.path, migrateAdvisor.options, migrateAdvisor.handler as Parameters<WorkspaceRouteHost['post']>[2]);
   const listRoute = defineRoute(
     {
       method: 'GET',
@@ -137,6 +347,7 @@ export function registerWorkspacesRoutes(app: WorkspaceRouteHost, core: Scope, h
         name: req.body.name,
         additionalDirs: additional.dirs,
         idempotencyKey: req.body.idempotency_key,
+        ...(req.body.securities_workbench_role ? { securitiesWorkbenchRole: req.body.securities_workbench_role } : {}),
         clientKind: requestClientKind(core, req),
       });
       reply.send(okEnvelope(await toWireWorkspace(core, ws), req.id));
@@ -501,6 +712,7 @@ export async function toWireWorkspace(
     last_opened_at: new Date(ws.lastOpenedAt).toISOString(),
     session_count: sessionCount,
     client_kind: ws.clientKind,
+    securities_workbench_role: ws.securitiesWorkbenchRole,
     visibility: ws.visibility === undefined ? undefined : [...ws.visibility],
   };
 }

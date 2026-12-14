@@ -567,7 +567,92 @@ export interface ListImportableSessionsOptions {
   cursor?: string;
 }
 
+export type AppSecuritiesWorkbenchRole = 'research' | 'advisor' | 'banking' | 'sales';
+
+export interface AppAdvisorFollowupBase {
+  id: string;
+  sessionId: string;
+  createdAt: string;
+  sources: AppAdvisorCustomer[];
+}
+
+export type AppAdvisorFollowup = AppAdvisorFollowupBase & (
+  | { type: 'analysis'; customers: { customerId: string; reason: string; timing: string }[] }
+  | { type: 'preparation'; customerId: string; roundId: string; goal: string; opening: string; talkingPoints: string[]; questions: string[] }
+);
+
+export type AppAdvisorTaskTarget =
+  | { operation: 'analysis' }
+  | { operation: 'preparation'; customerId: string; roundId?: string }
+  | { operation: 'recap'; roundId: string }
+  | { operation: 'archive'; roundId: string; expectedRevision: number }
+  | { operation: 'task'; roundId: string; taskId: string; expectedRevision: number };
+
+export interface AppAdvisorTaskBinding {
+  projectId: string;
+  target: AppAdvisorTaskTarget;
+}
+
+export interface AppAdvisorEvidenceInput {
+  fileId?: string;
+  sourceMessageId?: string;
+  customerId: string;
+  roundId?: string;
+  sessionId: string;
+  text: string;
+  actualVisitTime?: string;
+}
+
+export interface AppAdvisorEvidence extends Omit<AppAdvisorEvidenceInput, 'fileId'> {
+  attachment?: { name: string; mediaType: string; size: number } & (
+    | { status: 'readable'; extractedText: string }
+    | { status: 'unreadable' }
+  );
+  id: string;
+  roundId: string;
+  createdAt: string;
+}
+
+export interface AppAdvisorRecap {
+  id: string;
+  summary: string;
+  message: string;
+  evidenceIds: string[];
+  revision: number;
+  createdAt: string;
+}
+
+export interface AppAdvisorVisit {
+  id: string;
+  customerId: string;
+  evidence: AppAdvisorEvidence[];
+  draft?: AppAdvisorRecap;
+  submissions?: AppAdvisorRecap[];
+  archives: { id: string; recap: AppAdvisorRecap; archivedAt: string }[];
+  tasks: {
+    id: string;
+    description: string;
+    timing: string;
+    archiveId: string;
+    status: 'pending' | 'completed';
+    progress: {
+      text: string;
+      at: string;
+      source?: { sessionId: string; turnId: number; toolCallId: string };
+    }[];
+    revision: number;
+  }[];
+}
+
+export interface AppAdvisorCustomer {
+  id: string;
+  name: string;
+  notes: string;
+  createdAt: string;
+}
+
 export interface AppWorkspace {
+  securitiesWorkbenchRole?: AppSecuritiesWorkbenchRole;
   id: string;
   root: string;
   hostId?: string;
@@ -1779,7 +1864,15 @@ export interface KimiWebApi {
   getMarketCardRun(workspaceId: string, cardId: string, runId: string, options?: ReadRequestOptions): Promise<AppMarketCardRun>;
   readMarketCardArtifact(workspaceId: string, cardId: string, runId: string, kind: AppMarketArtifactKind, options?: FileDownloadOptions): Promise<Blob>;
   listWorkspaces(): Promise<AppWorkspace[]>;
-  addWorkspace(input: { root: string; name?: string; additionalDirs?: string[]; idempotencyKey: string; hostId?: string }): Promise<AppWorkspace>;
+  migrateAdvisorWorkbench(workspaceId: string, anchorId: string): Promise<AppWorkspace>;
+  downloadAdvisorEvidence(workspaceId: string, roundId: string, evidenceId: string): Promise<Blob>;
+  listAdvisorVisits(workspaceId: string): Promise<AppAdvisorVisit[]>;
+  recordAdvisorEvidence(workspaceId: string, input: AppAdvisorEvidenceInput): Promise<AppAdvisorVisit>;
+  editAdvisorRecap(workspaceId: string, roundId: string, input: { summary: string; message: string; expectedRevision: number }): Promise<AppAdvisorVisit>;
+  listAdvisorFollowups(workspaceId: string): Promise<AppAdvisorFollowup[]>;
+  listAdvisorCustomers(workspaceId: string): Promise<AppAdvisorCustomer[]>;
+  createAdvisorCustomer(workspaceId: string, input: Pick<AppAdvisorCustomer, 'name' | 'notes'>): Promise<AppAdvisorCustomer>;
+  addWorkspace(input: { root: string; name?: string; additionalDirs?: string[]; idempotencyKey: string; hostId?: string; securitiesWorkbenchRole?: AppSecuritiesWorkbenchRole }): Promise<AppWorkspace>;
   updateWorkspace(id: string, input: { name?: string; additionalDirs?: string[] }): Promise<AppWorkspace>;
   setWorkspacePrimary(id: string, path: string): Promise<AppWorkspace>;
   getWorkspaceProjectConfigDirs(root: string): Promise<string[]>;

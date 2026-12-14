@@ -1759,6 +1759,7 @@ GET /api/v1/workspaces response 200.data.items[].kind: enum "implicit"|"managed"
 GET /api/v1/workspaces response 200.data.items[].last_opened_at: any
 GET /api/v1/workspaces response 200.data.items[].name: string minLength=1 maxLength=100
 GET /api/v1/workspaces response 200.data.items[].root: string minLength=1
+GET /api/v1/workspaces response 200.data.items[].securities_workbench_role: enum "advisor"|"banking"|"research"|"sales" optional
 GET /api/v1/workspaces response 200.data.items[].session_count: integer minimum=0 maximum=9007199254740991
 GET /api/v1/workspaces response 200.data.items[].visibility: array optional
 GET /api/v1/workspaces response 200.data.items[].visibility[]: enum "acp"|"cli"|"desktop"|"vscode"
@@ -1778,6 +1779,76 @@ GET /api/v1/workspaces/project-config-dirs response 200.msg: string
 GET /api/v1/workspaces/project-config-dirs response 200.request_id: string
 GET /api/v1/workspaces/project-config-dirs response 200: object closed
 GET /api/v1/workspaces/project-config-dirs: operation
+GET /api/v1/workspaces/{workspace_id}/advisor/customers param path:workspace_id: string pattern="^wd_[a-z0-9._-]+_[0-9a-f]{12}$|^wm_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+GET /api/v1/workspaces/{workspace_id}/advisor/customers response 200: oneOf
+GET /api/v1/workspaces/{workspace_id}/advisor/customers response 200<code=0>.code: enum 0
+GET /api/v1/workspaces/{workspace_id}/advisor/customers response 200<code=0>.data: array
+GET /api/v1/workspaces/{workspace_id}/advisor/customers response 200<code=0>.data[]: shape b76defe8
+GET /api/v1/workspaces/{workspace_id}/advisor/customers response 200<code=0>.details: any optional
+GET /api/v1/workspaces/{workspace_id}/advisor/customers response 200<code=0>.msg: string
+GET /api/v1/workspaces/{workspace_id}/advisor/customers response 200<code=0>.request_id: string
+GET /api/v1/workspaces/{workspace_id}/advisor/customers response 200<code=0>: object closed
+GET /api/v1/workspaces/{workspace_id}/advisor/customers response 200<code=40410>: shape 3fb7704d
+GET /api/v1/workspaces/{workspace_id}/advisor/customers response 200<code=50001>: shape c8fef53e
+GET /api/v1/workspaces/{workspace_id}/advisor/customers: operation
+GET /api/v1/workspaces/{workspace_id}/advisor/followups param path:workspace_id: string pattern="^wd_[a-z0-9._-]+_[0-9a-f]{12}$|^wm_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+GET /api/v1/workspaces/{workspace_id}/advisor/followups response 200: oneOf
+GET /api/v1/workspaces/{workspace_id}/advisor/followups response 200<code=0>.code: enum 0
+GET /api/v1/workspaces/{workspace_id}/advisor/followups response 200<code=0>.data: array
+GET /api/v1/workspaces/{workspace_id}/advisor/followups response 200<code=0>.data[]: oneOf
+GET /api/v1/workspaces/{workspace_id}/advisor/followups response 200<code=0>.data[]<analysis>.createdAt: string format date-time pattern="^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?::[0-5]\\d(?:\\.\\d+)?)?(?:Z))$"
+GET /api/v1/workspaces/{workspace_id}/advisor/followups response 200<code=0>.data[]<analysis>.customers: array maxItems=100
+GET /api/v1/workspaces/{workspace_id}/advisor/followups response 200<code=0>.data[]<analysis>.customers[].customerId: string format uuid pattern="^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+GET /api/v1/workspaces/{workspace_id}/advisor/followups response 200<code=0>.data[]<analysis>.customers[].reason: string minLength=1 maxLength=4000
+GET /api/v1/workspaces/{workspace_id}/advisor/followups response 200<code=0>.data[]<analysis>.customers[].timing: string minLength=1 maxLength=4000
+GET /api/v1/workspaces/{workspace_id}/advisor/followups response 200<code=0>.data[]<analysis>.customers[]: object closed
+GET /api/v1/workspaces/{workspace_id}/advisor/followups response 200<code=0>.data[]<analysis>.id: string pattern="^[a-f0-9]{64}$"
+GET /api/v1/workspaces/{workspace_id}/advisor/followups response 200<code=0>.data[]<analysis>.sessionId: string minLength=1
+GET /api/v1/workspaces/{workspace_id}/advisor/followups response 200<code=0>.data[]<analysis>.sources: array
+GET /api/v1/workspaces/{workspace_id}/advisor/followups response 200<code=0>.data[]<analysis>.sources[]: shape b76defe8
+GET /api/v1/workspaces/{workspace_id}/advisor/followups response 200<code=0>.data[]<analysis>.type: enum "analysis"
+GET /api/v1/workspaces/{workspace_id}/advisor/followups response 200<code=0>.data[]<analysis>: object closed
+GET /api/v1/workspaces/{workspace_id}/advisor/followups response 200<code=0>.data[]<preparation>.createdAt: string format date-time pattern="^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?::[0-5]\\d(?:\\.\\d+)?)?(?:Z))$"
+GET /api/v1/workspaces/{workspace_id}/advisor/followups response 200<code=0>.data[]<preparation>.customerId: string format uuid pattern="^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+GET /api/v1/workspaces/{workspace_id}/advisor/followups response 200<code=0>.data[]<preparation>.goal: string minLength=1 maxLength=4000
+GET /api/v1/workspaces/{workspace_id}/advisor/followups response 200<code=0>.data[]<preparation>.id: string pattern="^[a-f0-9]{64}$"
+GET /api/v1/workspaces/{workspace_id}/advisor/followups response 200<code=0>.data[]<preparation>.opening: string minLength=1 maxLength=4000
+GET /api/v1/workspaces/{workspace_id}/advisor/followups response 200<code=0>.data[]<preparation>.questions: array maxItems=20
+GET /api/v1/workspaces/{workspace_id}/advisor/followups response 200<code=0>.data[]<preparation>.questions[]: string minLength=1 maxLength=4000
+GET /api/v1/workspaces/{workspace_id}/advisor/followups response 200<code=0>.data[]<preparation>.roundId: string pattern="^[a-f0-9]{64}$"
+GET /api/v1/workspaces/{workspace_id}/advisor/followups response 200<code=0>.data[]<preparation>.sessionId: string minLength=1
+GET /api/v1/workspaces/{workspace_id}/advisor/followups response 200<code=0>.data[]<preparation>.sources: array minItems=1 maxItems=1
+GET /api/v1/workspaces/{workspace_id}/advisor/followups response 200<code=0>.data[]<preparation>.sources[]: shape b76defe8
+GET /api/v1/workspaces/{workspace_id}/advisor/followups response 200<code=0>.data[]<preparation>.talkingPoints: array minItems=1 maxItems=20
+GET /api/v1/workspaces/{workspace_id}/advisor/followups response 200<code=0>.data[]<preparation>.talkingPoints[]: string minLength=1 maxLength=4000
+GET /api/v1/workspaces/{workspace_id}/advisor/followups response 200<code=0>.data[]<preparation>.type: enum "preparation"
+GET /api/v1/workspaces/{workspace_id}/advisor/followups response 200<code=0>.data[]<preparation>: object closed
+GET /api/v1/workspaces/{workspace_id}/advisor/followups response 200<code=0>.details: any optional
+GET /api/v1/workspaces/{workspace_id}/advisor/followups response 200<code=0>.msg: string
+GET /api/v1/workspaces/{workspace_id}/advisor/followups response 200<code=0>.request_id: string
+GET /api/v1/workspaces/{workspace_id}/advisor/followups response 200<code=0>: object closed
+GET /api/v1/workspaces/{workspace_id}/advisor/followups response 200<code=40410>: shape 3fb7704d
+GET /api/v1/workspaces/{workspace_id}/advisor/followups response 200<code=50001>: shape c8fef53e
+GET /api/v1/workspaces/{workspace_id}/advisor/followups: operation
+GET /api/v1/workspaces/{workspace_id}/advisor/visits param path:workspace_id: string pattern="^wd_[a-z0-9._-]+_[0-9a-f]{12}$|^wm_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+GET /api/v1/workspaces/{workspace_id}/advisor/visits response 200: oneOf
+GET /api/v1/workspaces/{workspace_id}/advisor/visits response 200<code=0>.code: enum 0
+GET /api/v1/workspaces/{workspace_id}/advisor/visits response 200<code=0>.data: array
+GET /api/v1/workspaces/{workspace_id}/advisor/visits response 200<code=0>.data[]: shape 3f0f6a40
+GET /api/v1/workspaces/{workspace_id}/advisor/visits response 200<code=0>.details: any optional
+GET /api/v1/workspaces/{workspace_id}/advisor/visits response 200<code=0>.msg: string
+GET /api/v1/workspaces/{workspace_id}/advisor/visits response 200<code=0>.request_id: string
+GET /api/v1/workspaces/{workspace_id}/advisor/visits response 200<code=0>: object closed
+GET /api/v1/workspaces/{workspace_id}/advisor/visits response 200<code=40001>: shape a642160a
+GET /api/v1/workspaces/{workspace_id}/advisor/visits response 200<code=40401>: shape 2bda561c
+GET /api/v1/workspaces/{workspace_id}/advisor/visits response 200<code=40410>: shape 3fb7704d
+GET /api/v1/workspaces/{workspace_id}/advisor/visits response 200<code=50001>: shape c8fef53e
+GET /api/v1/workspaces/{workspace_id}/advisor/visits/{round_id}/evidence/{evidence_id}/file param path:evidence_id: string format uuid pattern="^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+GET /api/v1/workspaces/{workspace_id}/advisor/visits/{round_id}/evidence/{evidence_id}/file param path:round_id: string pattern="^[a-f0-9]{64}$"
+GET /api/v1/workspaces/{workspace_id}/advisor/visits/{round_id}/evidence/{evidence_id}/file param path:workspace_id: string pattern="^wd_[a-z0-9._-]+_[0-9a-f]{12}$|^wm_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+GET /api/v1/workspaces/{workspace_id}/advisor/visits/{round_id}/evidence/{evidence_id}/file response 200: string format binary
+GET /api/v1/workspaces/{workspace_id}/advisor/visits/{round_id}/evidence/{evidence_id}/file: operation
+GET /api/v1/workspaces/{workspace_id}/advisor/visits: operation
 GET /api/v1/workspaces/{workspace_id}/git/branches param path:workspace_id: string pattern="^wd_[a-z0-9._-]+_[0-9a-f]{12}$|^wm_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
 GET /api/v1/workspaces/{workspace_id}/git/branches response 200: oneOf
 GET /api/v1/workspaces/{workspace_id}/git/branches response 200<code=0>.code: enum 0
@@ -2111,7 +2182,7 @@ PATCH /api/v1/workspaces/{workspace_id} request.additional_dirs[]: string minLen
 PATCH /api/v1/workspaces/{workspace_id} request.name: string minLength=1 maxLength=100 optional
 PATCH /api/v1/workspaces/{workspace_id} request: object
 PATCH /api/v1/workspaces/{workspace_id} response 200: oneOf
-PATCH /api/v1/workspaces/{workspace_id} response 200<code=0>: shape 927bebf1
+PATCH /api/v1/workspaces/{workspace_id} response 200<code=0>: shape 8765d4b3
 PATCH /api/v1/workspaces/{workspace_id} response 200<code=40001>: shape d4845858
 PATCH /api/v1/workspaces/{workspace_id} response 200<code=40006>.code: enum 40006
 PATCH /api/v1/workspaces/{workspace_id} response 200<code=40006>.data: enum null nullable
@@ -2124,6 +2195,24 @@ PATCH /api/v1/workspaces/{workspace_id} response 200<code=40006>.request_id: str
 PATCH /api/v1/workspaces/{workspace_id} response 200<code=40006>: object closed
 PATCH /api/v1/workspaces/{workspace_id} response 200<code=40409>: shape 197643f0
 PATCH /api/v1/workspaces/{workspace_id} response 200<code=40410>: shape 3fb7704d
+PATCH /api/v1/workspaces/{workspace_id}/advisor/visits/{round_id}/recap param path:round_id: string pattern="^[a-f0-9]{64}$"
+PATCH /api/v1/workspaces/{workspace_id}/advisor/visits/{round_id}/recap param path:workspace_id: string pattern="^wd_[a-z0-9._-]+_[0-9a-f]{12}$|^wm_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+PATCH /api/v1/workspaces/{workspace_id}/advisor/visits/{round_id}/recap request.expectedRevision: integer maximum=9007199254740991 exclusiveMinimum=0
+PATCH /api/v1/workspaces/{workspace_id}/advisor/visits/{round_id}/recap request.message: string minLength=1 maxLength=20000
+PATCH /api/v1/workspaces/{workspace_id}/advisor/visits/{round_id}/recap request.summary: string minLength=1 maxLength=20000
+PATCH /api/v1/workspaces/{workspace_id}/advisor/visits/{round_id}/recap request: object closed
+PATCH /api/v1/workspaces/{workspace_id}/advisor/visits/{round_id}/recap response 200: oneOf
+PATCH /api/v1/workspaces/{workspace_id}/advisor/visits/{round_id}/recap response 200<code=0>.code: enum 0
+PATCH /api/v1/workspaces/{workspace_id}/advisor/visits/{round_id}/recap response 200<code=0>.data: shape 3f0f6a40
+PATCH /api/v1/workspaces/{workspace_id}/advisor/visits/{round_id}/recap response 200<code=0>.details: any optional
+PATCH /api/v1/workspaces/{workspace_id}/advisor/visits/{round_id}/recap response 200<code=0>.msg: string
+PATCH /api/v1/workspaces/{workspace_id}/advisor/visits/{round_id}/recap response 200<code=0>.request_id: string
+PATCH /api/v1/workspaces/{workspace_id}/advisor/visits/{round_id}/recap response 200<code=0>: object closed
+PATCH /api/v1/workspaces/{workspace_id}/advisor/visits/{round_id}/recap response 200<code=40001>: shape a642160a
+PATCH /api/v1/workspaces/{workspace_id}/advisor/visits/{round_id}/recap response 200<code=40401>: shape 2bda561c
+PATCH /api/v1/workspaces/{workspace_id}/advisor/visits/{round_id}/recap response 200<code=40410>: shape 3fb7704d
+PATCH /api/v1/workspaces/{workspace_id}/advisor/visits/{round_id}/recap response 200<code=50001>: shape c8fef53e
+PATCH /api/v1/workspaces/{workspace_id}/advisor/visits/{round_id}/recap: operation
 PATCH /api/v1/workspaces/{workspace_id}: operation
 POST /api/v1/capabilities/{capability_id}:install param path:capability_id: string minLength=1
 POST /api/v1/capabilities/{capability_id}:install request.stop_running_processes: boolean optional
@@ -4715,9 +4804,10 @@ POST /api/v1/workspaces request.additional_dirs[]: string minLength=1
 POST /api/v1/workspaces request.idempotency_key: string minLength=1 maxLength=200 optional
 POST /api/v1/workspaces request.name: string minLength=1 maxLength=100 optional
 POST /api/v1/workspaces request.root: string minLength=1
+POST /api/v1/workspaces request.securities_workbench_role: enum "advisor"|"banking"|"research"|"sales" optional
 POST /api/v1/workspaces request: object
 POST /api/v1/workspaces response 200: oneOf
-POST /api/v1/workspaces response 200<code=0>: shape 927bebf1
+POST /api/v1/workspaces response 200<code=0>: shape 8765d4b3
 POST /api/v1/workspaces response 200<code=40001>: shape d4845858
 POST /api/v1/workspaces response 200<code=40006>.code: enum 40006
 POST /api/v1/workspaces response 200<code=40006>.data: enum null nullable
@@ -4729,6 +4819,50 @@ POST /api/v1/workspaces response 200<code=40006>.msg: string
 POST /api/v1/workspaces response 200<code=40006>.request_id: string
 POST /api/v1/workspaces response 200<code=40006>: object closed
 POST /api/v1/workspaces response 200<code=40409>: shape 197643f0
+POST /api/v1/workspaces/{workspace_id}/advisor/customers param path:workspace_id: string pattern="^wd_[a-z0-9._-]+_[0-9a-f]{12}$|^wm_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+POST /api/v1/workspaces/{workspace_id}/advisor/customers request.name: string minLength=1 maxLength=200
+POST /api/v1/workspaces/{workspace_id}/advisor/customers request.notes: string maxLength=20000
+POST /api/v1/workspaces/{workspace_id}/advisor/customers request: object closed
+POST /api/v1/workspaces/{workspace_id}/advisor/customers response 200: oneOf
+POST /api/v1/workspaces/{workspace_id}/advisor/customers response 200<code=0>.code: enum 0
+POST /api/v1/workspaces/{workspace_id}/advisor/customers response 200<code=0>.data: shape b76defe8
+POST /api/v1/workspaces/{workspace_id}/advisor/customers response 200<code=0>.details: any optional
+POST /api/v1/workspaces/{workspace_id}/advisor/customers response 200<code=0>.msg: string
+POST /api/v1/workspaces/{workspace_id}/advisor/customers response 200<code=0>.request_id: string
+POST /api/v1/workspaces/{workspace_id}/advisor/customers response 200<code=0>: object closed
+POST /api/v1/workspaces/{workspace_id}/advisor/customers response 200<code=40410>: shape 3fb7704d
+POST /api/v1/workspaces/{workspace_id}/advisor/customers response 200<code=50001>: shape c8fef53e
+POST /api/v1/workspaces/{workspace_id}/advisor/customers: operation
+POST /api/v1/workspaces/{workspace_id}/advisor/migrate param path:workspace_id: string pattern="^wd_[a-z0-9._-]+_[0-9a-f]{12}$|^wm_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+POST /api/v1/workspaces/{workspace_id}/advisor/migrate request.anchorId: string minLength=1
+POST /api/v1/workspaces/{workspace_id}/advisor/migrate request: object closed
+POST /api/v1/workspaces/{workspace_id}/advisor/migrate response 200: oneOf
+POST /api/v1/workspaces/{workspace_id}/advisor/migrate response 200<code=0>: shape 8765d4b3
+POST /api/v1/workspaces/{workspace_id}/advisor/migrate response 200<code=40001>: shape a642160a
+POST /api/v1/workspaces/{workspace_id}/advisor/migrate response 200<code=40410>: shape 3fb7704d
+POST /api/v1/workspaces/{workspace_id}/advisor/migrate response 200<code=50001>: shape c8fef53e
+POST /api/v1/workspaces/{workspace_id}/advisor/migrate: operation
+POST /api/v1/workspaces/{workspace_id}/advisor/visits/evidence param path:workspace_id: string pattern="^wd_[a-z0-9._-]+_[0-9a-f]{12}$|^wm_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+POST /api/v1/workspaces/{workspace_id}/advisor/visits/evidence request.actualVisitTime: string minLength=1 maxLength=200 optional
+POST /api/v1/workspaces/{workspace_id}/advisor/visits/evidence request.customerId: string format uuid pattern="^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+POST /api/v1/workspaces/{workspace_id}/advisor/visits/evidence request.fileId: string pattern="^f_[A-Za-z0-9][A-Za-z0-9_-]*$" optional
+POST /api/v1/workspaces/{workspace_id}/advisor/visits/evidence request.roundId: string pattern="^[a-f0-9]{64}$" optional
+POST /api/v1/workspaces/{workspace_id}/advisor/visits/evidence request.sessionId: string minLength=1
+POST /api/v1/workspaces/{workspace_id}/advisor/visits/evidence request.sourceMessageId: string minLength=1 maxLength=300 optional
+POST /api/v1/workspaces/{workspace_id}/advisor/visits/evidence request.text: string maxLength=50000
+POST /api/v1/workspaces/{workspace_id}/advisor/visits/evidence request: object closed
+POST /api/v1/workspaces/{workspace_id}/advisor/visits/evidence response 200: oneOf
+POST /api/v1/workspaces/{workspace_id}/advisor/visits/evidence response 200<code=0>.code: enum 0
+POST /api/v1/workspaces/{workspace_id}/advisor/visits/evidence response 200<code=0>.data: shape 3f0f6a40
+POST /api/v1/workspaces/{workspace_id}/advisor/visits/evidence response 200<code=0>.details: any optional
+POST /api/v1/workspaces/{workspace_id}/advisor/visits/evidence response 200<code=0>.msg: string
+POST /api/v1/workspaces/{workspace_id}/advisor/visits/evidence response 200<code=0>.request_id: string
+POST /api/v1/workspaces/{workspace_id}/advisor/visits/evidence response 200<code=0>: object closed
+POST /api/v1/workspaces/{workspace_id}/advisor/visits/evidence response 200<code=40001>: shape a642160a
+POST /api/v1/workspaces/{workspace_id}/advisor/visits/evidence response 200<code=40401>: shape 2bda561c
+POST /api/v1/workspaces/{workspace_id}/advisor/visits/evidence response 200<code=40410>: shape 3fb7704d
+POST /api/v1/workspaces/{workspace_id}/advisor/visits/evidence response 200<code=50001>: shape c8fef53e
+POST /api/v1/workspaces/{workspace_id}/advisor/visits/evidence: operation
 POST /api/v1/workspaces/{workspace_id}/market-cards param path:workspace_id: string minLength=1
 POST /api/v1/workspaces/{workspace_id}/market-cards request.adjustment: enum "backward"|"forward"|"unadjusted"
 POST /api/v1/workspaces/{workspace_id}/market-cards request.idempotency_key: string minLength=1
@@ -4778,7 +4912,7 @@ POST /api/v1/workspaces/{workspace_id}/primary param path:workspace_id: string p
 POST /api/v1/workspaces/{workspace_id}/primary request.path: string minLength=1
 POST /api/v1/workspaces/{workspace_id}/primary request: object
 POST /api/v1/workspaces/{workspace_id}/primary response 200: oneOf
-POST /api/v1/workspaces/{workspace_id}/primary response 200<code=0>: shape 927bebf1
+POST /api/v1/workspaces/{workspace_id}/primary response 200<code=0>: shape 8765d4b3
 POST /api/v1/workspaces/{workspace_id}/primary response 200<code=40001>: shape d4845858
 POST /api/v1/workspaces/{workspace_id}/primary response 200<code=40409>: shape 197643f0
 POST /api/v1/workspaces/{workspace_id}/primary response 200<code=40410>: shape 3fb7704d
@@ -4902,7 +5036,7 @@ POST /api/v1/worktrees:lookup response 200<code=0>.data.enclosing_repo_root: str
 POST /api/v1/worktrees:lookup response 200<code=0>.data.worktree.branch: string minLength=1 optional
 POST /api/v1/worktrees:lookup response 200<code=0>.data.worktree.repo_root: string minLength=1
 POST /api/v1/worktrees:lookup response 200<code=0>.data.worktree.session_count: integer minimum=0 maximum=9007199254740991
-POST /api/v1/worktrees:lookup response 200<code=0>.data.worktree.workspace: shape f9df043a optional
+POST /api/v1/worktrees:lookup response 200<code=0>.data.worktree.workspace: shape ce714c85 optional
 POST /api/v1/worktrees:lookup response 200<code=0>.data.worktree: object nullable closed
 POST /api/v1/worktrees:lookup response 200<code=0>.data: object closed
 POST /api/v1/worktrees:lookup response 200<code=0>.details: any optional
@@ -5748,6 +5882,7 @@ ws server message session_event<workspace>.workspace.kind: enum "implicit"|"mana
 ws server message session_event<workspace>.workspace.last_opened_at: string
 ws server message session_event<workspace>.workspace.name: string minLength=1 maxLength=100
 ws server message session_event<workspace>.workspace.root: string minLength=1
+ws server message session_event<workspace>.workspace.securities_workbench_role: enum "advisor"|"banking"|"research"|"sales" optional
 ws server message session_event<workspace>.workspace.session_count: integer minimum=0 maximum=9007199254740991
 ws server message session_event<workspace>.workspace.visibility: array optional
 ws server message session_event<workspace>.workspace.visibility[]: enum "acp"|"cli"|"desktop"|"vscode"
@@ -6103,6 +6238,9 @@ shape 15719d42.requested_date: string
 shape 15719d42.run_id: string
 shape 15719d42.started_at: string
 shape 15719d42.state: enum "empty"|"error"|"interrupted"|"invalid"|"running"|"success"
+shape 18873952.at: string format date-time pattern="^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?::[0-5]\\d(?:\\.\\d+)?)?(?:Z))$"
+shape 18873952.source: shape 5f7eebbb optional
+shape 18873952.text: string minLength=1 maxLength=20000
 shape 197643f0.code: enum 40409
 shape 197643f0.data: enum null nullable
 shape 197643f0.details: any optional
@@ -6117,6 +6255,17 @@ shape 1a42e90c.request_id: string
 shape 1b0e86ef.number: integer minimum=-9007199254740991 maximum=9007199254740991
 shape 1b0e86ef.state: enum "closed"|"merged"|"open"
 shape 1b0e86ef.url: string
+shape 1f7f3434.actualVisitTime: string minLength=1 maxLength=200 optional
+shape 1f7f3434.attachment: oneOf optional
+shape 1f7f3434.attachment<#0>: shape f7b1b57e
+shape 1f7f3434.attachment<#1>: shape 9069d768
+shape 1f7f3434.createdAt: string format date-time pattern="^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?::[0-5]\\d(?:\\.\\d+)?)?(?:Z))$"
+shape 1f7f3434.customerId: string format uuid pattern="^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+shape 1f7f3434.id: string format uuid pattern="^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+shape 1f7f3434.roundId: string pattern="^[a-f0-9]{64}$"
+shape 1f7f3434.sessionId: string minLength=1
+shape 1f7f3434.sourceMessageId: string minLength=1 maxLength=300 optional
+shape 1f7f3434.text: string maxLength=50000
 shape 20803055.code: enum 0
 shape 20803055.data: shape abd27210
 shape 20803055.details: any optional
@@ -6222,6 +6371,17 @@ shape 3a0bc7bd.request_id: string
 shape 3c3e0d22.data: string minLength=1
 shape 3c3e0d22.kind: enum "base64"
 shape 3c3e0d22.media_type: string minLength=1
+shape 3f0f6a40.archives: array
+shape 3f0f6a40.archives[]: shape 7e8169b0
+shape 3f0f6a40.customerId: string format uuid pattern="^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+shape 3f0f6a40.draft: shape fc896a66 optional
+shape 3f0f6a40.evidence: array
+shape 3f0f6a40.evidence[]: shape 1f7f3434
+shape 3f0f6a40.id: string pattern="^[a-f0-9]{64}$"
+shape 3f0f6a40.submissions: array default=[]
+shape 3f0f6a40.submissions[]: shape fc896a66
+shape 3f0f6a40.tasks: array
+shape 3f0f6a40.tasks[]: shape 5393d18c
 shape 3fb7704d.code: enum 40410
 shape 3fb7704d.data: enum null nullable
 shape 3fb7704d.details: any optional
@@ -6288,6 +6448,14 @@ shape 50d21f23.data: enum null nullable
 shape 50d21f23.details: any optional
 shape 50d21f23.msg: string
 shape 50d21f23.request_id: string
+shape 5393d18c.archiveId: string pattern="^[a-f0-9]{64}$"
+shape 5393d18c.description: string minLength=1 maxLength=20000
+shape 5393d18c.id: string pattern="^[a-f0-9]{64}$"
+shape 5393d18c.progress: array
+shape 5393d18c.progress[]: shape 18873952
+shape 5393d18c.revision: integer maximum=9007199254740991 exclusiveMinimum=true
+shape 5393d18c.status: enum "completed"|"pending"
+shape 5393d18c.timing: string minLength=1 maxLength=20000
 shape 54fae70b.id: string minLength=1 optional
 shape 54fae70b.kind: enum "url"
 shape 54fae70b.url: string minLength=1
@@ -6309,6 +6477,9 @@ shape 5a5da7e1.request_id: string
 shape 5cd46836.signature: string optional
 shape 5cd46836.thinking: string
 shape 5cd46836.type: enum "thinking"
+shape 5f7eebbb.sessionId: string minLength=1
+shape 5f7eebbb.toolCallId: string minLength=1
+shape 5f7eebbb.turnId: integer minimum=0 maximum=9007199254740991
 shape 6367494b.code: enum 40926
 shape 6367494b.data: enum null nullable
 shape 6367494b.details: any optional
@@ -6373,6 +6544,9 @@ shape 7e1778b7.delay_ms: number minimum=0
 shape 7e1778b7.error: shape 4235e1c4
 shape 7e1778b7.max_attempts: integer maximum=9007199254740991 exclusiveMinimum=0
 shape 7e1778b7.next_attempt: integer maximum=9007199254740991 exclusiveMinimum=0
+shape 7e8169b0.archivedAt: string format date-time pattern="^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?::[0-5]\\d(?:\\.\\d+)?)?(?:Z))$"
+shape 7e8169b0.id: string pattern="^[a-f0-9]{64}$"
+shape 7e8169b0.recap: shape fc896a66
 shape 7f82b9f5.name: string minLength=1 optional
 shape 7f82b9f5.source: oneOf
 shape 7f82b9f5.source<#0>: shape 54fae70b
@@ -6411,6 +6585,11 @@ shape 84d07548.ref.kind: enum "branch"|"sha"|"tag"
 shape 84d07548.ref.value: string
 shape 84d07548.ref: object closed
 shape 84d07548.repo: string
+shape 8765d4b3.code: enum 0
+shape 8765d4b3.data: shape ce714c85
+shape 8765d4b3.details: any optional
+shape 8765d4b3.msg: string
+shape 8765d4b3.request_id: string
 shape 87f50821.input_cache_creation: number minimum=0
 shape 87f50821.input_cache_read: number minimum=0
 shape 87f50821.input_other: number minimum=0
@@ -6444,16 +6623,16 @@ shape 905cf971.data_source_name: string
 shape 905cf971.market_timezone: string
 shape 905cf971.security_code: string
 shape 905cf971.unit: string
+shape 9069d768.extractedText: string maxLength=50000
+shape 9069d768.mediaType: string
+shape 9069d768.name: string
+shape 9069d768.size: integer minimum=0 maximum=9007199254740991
+shape 9069d768.status: enum "readable"
 shape 90bfd007.code: enum 40929
 shape 90bfd007.data: enum null nullable
 shape 90bfd007.details: any optional
 shape 90bfd007.msg: string
 shape 90bfd007.request_id: string
-shape 927bebf1.code: enum 0
-shape 927bebf1.data: shape f9df043a
-shape 927bebf1.details: any optional
-shape 927bebf1.msg: string
-shape 927bebf1.request_id: string
 shape 9284928a.code: enum 40419
 shape 9284928a.data: enum null nullable
 shape 9284928a.details: any optional
@@ -6652,6 +6831,10 @@ shape b75716d2.data: shape ee019e32
 shape b75716d2.details: any optional
 shape b75716d2.msg: string
 shape b75716d2.request_id: string
+shape b76defe8.createdAt: string format date-time pattern="^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?::[0-5]\\d(?:\\.\\d+)?)?(?:Z))$"
+shape b76defe8.id: string format uuid pattern="^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+shape b76defe8.name: string minLength=1 maxLength=200
+shape b76defe8.notes: string maxLength=20000
 shape b7b0ee06.code: enum 40407
 shape b7b0ee06.data: enum null nullable
 shape b7b0ee06.details: any optional
@@ -6729,6 +6912,19 @@ shape ca4ac3fb.ok: boolean
 shape cae788de.args: string optional
 shape cae788de.name: string minLength=1
 shape cae788de.path: string optional
+shape ce714c85.additional_dirs: array
+shape ce714c85.additional_dirs[]: string
+shape ce714c85.client_kind: enum "acp"|"cli"|"cli/rc"|"cli/web"|"desktop"|"desktop/rc"|"vscode" optional
+shape ce714c85.created_at: any
+shape ce714c85.id: string pattern="^wd_[a-z0-9._-]+_[0-9a-f]{12}$|^wm_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+shape ce714c85.kind: enum "implicit"|"managed"
+shape ce714c85.last_opened_at: any
+shape ce714c85.name: string minLength=1 maxLength=100
+shape ce714c85.root: string minLength=1
+shape ce714c85.securities_workbench_role: enum "advisor"|"banking"|"research"|"sales" optional
+shape ce714c85.session_count: integer minimum=0 maximum=9007199254740991
+shape ce714c85.visibility: array optional
+shape ce714c85.visibility[]: enum "acp"|"cli"|"desktop"|"vscode"
 shape cfbc1a4f.error: string optional
 shape cfbc1a4f.execution_id: string
 shape cfbc1a4f.failure_kind: enum "other"|"permission"|"quota"|"rate_limit" optional
@@ -6934,18 +7130,10 @@ shape f7431fdb.data: enum null nullable
 shape f7431fdb.details: any optional
 shape f7431fdb.msg: string
 shape f7431fdb.request_id: string
-shape f9df043a.additional_dirs: array
-shape f9df043a.additional_dirs[]: string
-shape f9df043a.client_kind: enum "acp"|"cli"|"cli/rc"|"cli/web"|"desktop"|"desktop/rc"|"vscode" optional
-shape f9df043a.created_at: any
-shape f9df043a.id: string pattern="^wd_[a-z0-9._-]+_[0-9a-f]{12}$|^wm_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
-shape f9df043a.kind: enum "implicit"|"managed"
-shape f9df043a.last_opened_at: any
-shape f9df043a.name: string minLength=1 maxLength=100
-shape f9df043a.root: string minLength=1
-shape f9df043a.session_count: integer minimum=0 maximum=9007199254740991
-shape f9df043a.visibility: array optional
-shape f9df043a.visibility[]: enum "acp"|"cli"|"desktop"|"vscode"
+shape f7b1b57e.mediaType: string
+shape f7b1b57e.name: string
+shape f7b1b57e.size: integer minimum=0 maximum=9007199254740991
+shape f7b1b57e.status: enum "unreadable"
 shape fa735462.code: enum 40112
 shape fa735462.data: enum null nullable
 shape fa735462.details: any optional
@@ -6956,6 +7144,19 @@ shape faf07186.data: enum null nullable
 shape faf07186.details: any optional
 shape faf07186.msg: string
 shape faf07186.request_id: string
+shape fc896a66.createdAt: string format date-time pattern="^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?::[0-5]\\d(?:\\.\\d+)?)?(?:Z))$"
+shape fc896a66.evidenceIds: array minItems=1 maxItems=30
+shape fc896a66.evidenceIds[]: string format uuid pattern="^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+shape fc896a66.id: string pattern="^[a-f0-9]{64}$"
+shape fc896a66.message: string minLength=1 maxLength=20000
+shape fc896a66.proposedTasks: array maxItems=30
+shape fc896a66.proposedTasks[].description: string minLength=1 maxLength=20000
+shape fc896a66.proposedTasks[].timing: string minLength=1 maxLength=20000
+shape fc896a66.proposedTasks[]: object closed
+shape fc896a66.revision: integer maximum=9007199254740991 exclusiveMinimum=true
+shape fc896a66.roundId: string pattern="^[a-f0-9]{64}$"
+shape fc896a66.sessionId: string minLength=1
+shape fc896a66.summary: string minLength=1 maxLength=20000
 shape fea0ab4f.code: enum 0
 shape fea0ab4f.data.items: array
 shape fea0ab4f.data.items[]: shape d86bb85a

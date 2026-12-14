@@ -383,6 +383,7 @@ export function toAppWorkspace(wire: WireWorkspace): AppWorkspace {
     root: wire.root,
     name: wire.name,
     kind: wire.kind,
+    ...(wire.securities_workbench_role ? { securitiesWorkbenchRole: wire.securities_workbench_role } : {}),
     additionalDirs: wire.additional_dirs,
     lastOpenedAt: wire.last_opened_at,
     sessionCount: wire.session_count,

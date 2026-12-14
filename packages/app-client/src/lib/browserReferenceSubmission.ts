@@ -28,10 +28,13 @@ export function skillActivationArgs(args: string | undefined, snapshot?: Compose
   return withSessionReferences(stripAttachmentLinks(browserReferenceText(args ?? '', snapshot))) || undefined;
 }
 
-export function buildPromptMetadata(prompt: Pick<PromptEnvelope, 'text' | 'attachments' | 'snapshot'>): Record<string, unknown> | undefined {
+export function buildPromptMetadata(prompt: Pick<PromptEnvelope, 'text' | 'attachments' | 'snapshot' | 'advisorTask'>): Record<string, unknown> | undefined {
   const snapshot = prompt.snapshot;
-  if (snapshot === undefined) return undefined;
-  return { kimi_code_composer: withoutOmittedBrowserScreenshots(snapshot), display_text: composerDisplayText(snapshot) };
+  if (snapshot === undefined && prompt.advisorTask === undefined) return undefined;
+  return {
+    ...(snapshot === undefined ? {} : { kimi_code_composer: withoutOmittedBrowserScreenshots(snapshot), display_text: composerDisplayText(snapshot) }),
+    ...(prompt.advisorTask === undefined ? {} : { advisor_workbench_task: prompt.advisorTask }),
+  };
 }
 
 function withoutOmittedBrowserScreenshots(snapshot: ComposerDocumentSnapshot): ComposerDocumentSnapshot {

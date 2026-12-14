@@ -19,6 +19,7 @@ import {
   StorageErrors,
 } from '#/persistence/interface/storage';
 import { watch } from '#human/utils/watch';
+import { parseSecuritiesWorkbenchRole } from './project';
 import { parseClientKind, parseVisibility } from '#/app/clientKind/clientKind';
 
 import type { Project } from './project';
@@ -111,6 +112,11 @@ export class FileProjectPersistence extends Disposable implements IProjectPersis
         merged['root'] = ws.root;
         merged['name'] = ws.name;
         merged['kind'] = ws.kind;
+        if (ws.securitiesWorkbenchRole !== undefined) {
+          merged['securities_workbench_role'] = ws.securitiesWorkbenchRole;
+        } else {
+          delete merged['securities_workbench_role'];
+        }
         merged['created_at'] = new Date(ws.createdAt).toISOString();
         merged['last_opened_at'] = new Date(ws.lastOpenedAt).toISOString();
         if (ws.clientKind !== undefined) {
@@ -268,7 +274,9 @@ function parseProjectsDocument(value: unknown): {
   for (const [id, rawEntry] of Object.entries(rawProjects)) {
     const entry = sanitizeEntry(rawEntry, version === PROJECTS_SCHEMA_VERSION);
     if (entry === null) throw projectsCorrupted(`invalid project entry ${id}`);
+    const role = parseSecuritiesWorkbenchRole((rawEntry as Record<string, unknown>)['securities_workbench_role']);
     workspaces.push({
+      ...(entry.kind === 'managed' && role ? { securitiesWorkbenchRole: role } : {}),
       id,
       root: normalizeDir(entry.root),
       name: entry.name,

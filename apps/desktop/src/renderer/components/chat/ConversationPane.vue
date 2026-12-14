@@ -71,6 +71,7 @@ const props = defineProps<{
   workbenchSkillPicker?: boolean;
   workbenchRole?: WorkbenchRole;
   standardWorkbenchLayout?: boolean;
+  advisorExpandedWorkbench?: boolean;
   workbenchPicker?: boolean;
   workbenchSubmitBlockedReason?: string;
   createWorkbenchOnSubmit?: boolean;
@@ -1057,9 +1058,9 @@ defineExpose({ revealWorkbenchTurn, loadComposerForEdit, prependComposerTaskProm
       :attention="pendingQuestion !== undefined || pendingApproval !== undefined || dockedComposerRef?.needsAttention === true"
       :working="working || starting"
       :has-messages="turns.length > 0 || sessionLoading"
-      :label="t('panel.previewChatOpen')"
-      :title="t('panel.previewChatTitle')"
-      :collapse-label="t('panel.previewChatCollapse')"
+      :label="advisorExpandedWorkbench ? '打开 Chat' : t('panel.previewChatOpen')"
+      :title="advisorExpandedWorkbench ? 'Chat' : t('panel.previewChatTitle')"
+      :collapse-label="advisorExpandedWorkbench ? '收起 Chat' : t('panel.previewChatCollapse')"
       :attention-label="t('panel.previewChatAttention')"
       :composer-popup-open="composerPopupOpen()"
       @expand="focusComposer"

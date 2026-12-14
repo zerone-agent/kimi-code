@@ -1,8 +1,12 @@
 <script setup lang="ts">
+import type { AppAdvisorTaskTarget } from '@moonshot-ai/app-core/api';
 import { isMacosDesktop } from '@moonshot-ai/app-core/lib';
 import { Markdown } from '@moonshot-ai/app-markdown';
 import DealMaterials from './DealMaterials.vue';
 import { salesSamples } from './dealMaterials';
+import AdvisorVisits from './AdvisorVisits.vue';
+import AdvisorFollowups from './AdvisorFollowups.vue';
+import AdvisorCustomers from './AdvisorCustomers.vue';
 import TaskMaterials from './TaskMaterials.vue';
 import { checkAmounts, prompts } from './roleTasks';
 import ListPager from './ListPager.vue';
@@ -34,8 +38,8 @@ import {
   type Tab,
 } from './state';
 
-const props = withDefaults(defineProps<{ showDefaultPreset?: boolean; nativePanel?: boolean; externalConversation?: boolean; panelActive?: boolean; finishedReplyId?: string; panelVisible?: boolean; panelReady?: boolean; realMaterials?: Material[]; sentMarket?: Material[]; realReplies?: RealReplyCandidate[]; queuePaused?: boolean; queueStorageFailed?: boolean; reportError?: string; creatingWorkbench?: boolean; createError?: string; realSessionTitle?: string; openSharedRequest?: number }>(), { realMaterials: () => [], sentMarket: () => [], realReplies: () => [], queuePaused: false, queueStorageFailed: false, reportError: '', creatingWorkbench: false, createError: '', realSessionTitle: '', openSharedRequest: 0 });
-const emit = defineEmits<{ prepareCase: [task: keyof typeof prompts, materials: Material[]]; marketBrief: [materials: Material[]]; togglePanel: []; showPanel: [open: boolean]; removeMaterial: [material: Material]; taskPrompt: [prompt: string, sessionId: string]; selectMaterial: [material: Material, complete: (success: boolean) => void]; resumeQueue: []; viewRealOrigin: [payload: { sessionId: string; turnId: string }]; cancelRealOrigin: []; createWorkbench: [role: Role, name: string, blank?: boolean]; bindLegacyWorkbench: []; renameSession: [session: Session, title: string] }>();
+const props = withDefaults(defineProps<{ showDefaultPreset?: boolean; advisorProjectReady?: boolean; nativePanel?: boolean; externalConversation?: boolean; panelActive?: boolean; finishedReplyId?: string; panelVisible?: boolean; panelReady?: boolean; realMaterials?: Material[]; sentMarket?: Material[]; realReplies?: RealReplyCandidate[]; queuePaused?: boolean; queueStorageFailed?: boolean; reportError?: string; creatingWorkbench?: boolean; createError?: string; realSessionTitle?: string; openSharedRequest?: number }>(), { realMaterials: () => [], sentMarket: () => [], realReplies: () => [], queuePaused: false, queueStorageFailed: false, reportError: '', creatingWorkbench: false, createError: '', realSessionTitle: '', openSharedRequest: 0 });
+const emit = defineEmits<{ prepareCase: [task: keyof typeof prompts, materials: Material[]]; marketBrief: [materials: Material[]]; togglePanel: []; showPanel: [open: boolean]; removeMaterial: [material: Material]; taskPrompt: [prompt: string, sessionId: string, target?: AppAdvisorTaskTarget]; selectMaterial: [material: Material, complete: (success: boolean) => void]; resumeQueue: []; viewRealOrigin: [payload: { sessionId: string; turnId: string }]; cancelRealOrigin: []; createWorkbench: [role: Role, name: string, blank?: boolean]; bindLegacyWorkbench: []; renameSession: [session: Session, title: string] }>();
 const slots = useSlots();
 const desk = computed(activeDesk);
 const session = computed(activeSession);
@@ -377,13 +381,14 @@ function tabCountDescription(tab: Tab): string | undefined {
 const customer = computed(() => customers.find((item) => item.name === session.value?.customer));
 const previewCustomer = computed(() => customer.value ?? customers[0]);
 const tabs = computed<{ id: Tab; label: string }[]>(() => [
+  ...(props.advisorProjectReady ? [{ id: 'followups' as const, label: '回访' }] : []),
   ...(desk.value?.role === 'research'
     ? [{ id: 'industry' as const, label: '行业情报' }]
-    : desk.value?.role === 'advisor' ? [{ id: 'customers' as const, label: '客户' }]
+    : desk.value?.role === 'advisor' ? [{ id: 'customers' as const, label: props.advisorProjectReady ? '客户资料' : '客户' }]
     : desk.value?.role === 'banking' ? [{ id: 'project' as const, label: '项目资料' }]
     : desk.value?.role === 'sales' ? [{ id: 'reports' as const, label: '研报' }] : []),
   ...(desk.value?.role === 'research' ? [{ id: 'market' as const, label: '行情' }] : []),
-  { id: 'shared', label: '共享' },
+  ...(props.advisorProjectReady ? [{ id: 'advisor-todos' as const, label: '待办' }] : [{ id: 'shared' as const, label: '共享' }]),
   { id: 'evidence', label: '证据' },
   { id: 'artifacts', label: '产物' },
 ]);
@@ -571,7 +576,29 @@ function openEvidence(item: Material): void {
   session.value.tab = 'evidence';
   showSource(item, back);
 }
-defineExpose({ openDraft, openEvidence, openNativeDraftQuote });
+const advisorResultRequest = ref<{ id: string; sessionId: string }>();
+const currentAdvisorResultRequest = computed(() => advisorResultRequest.value?.sessionId === session.value?.id
+  ? advisorResultRequest.value : undefined);
+
+function openAdvisorResult(id: string, target: 'followups' | 'artifacts' = 'followups'): void {
+  if (!session.value || !props.advisorProjectReady) return;
+  session.value.tab = target;
+  advisorResultRequest.value = { id, sessionId: session.value.id };
+  panelHidden.value = false;
+}
+
+const advisorEvidenceRequest = ref<{ messageId: string; text: string; sessionId: string }>();
+const currentAdvisorEvidenceRequest = computed(() => advisorEvidenceRequest.value?.sessionId === session.value?.id
+  ? advisorEvidenceRequest.value : undefined);
+
+function openAdvisorEvidence(messageId: string, text: string): void {
+  if (!session.value || !props.advisorProjectReady) return;
+  session.value.tab = 'evidence';
+  advisorEvidenceRequest.value = { messageId, text, sessionId: session.value.id };
+  panelHidden.value = false;
+}
+
+defineExpose({ openDraft, openEvidence, openNativeDraftQuote, openAdvisorResult, openAdvisorEvidence });
 
 const artifactView = [session, () => session.value?.tab, editingArtifact, selectedDraft] as const;
 watch(artifactView, (_, [old, previous, wasEditing, prior]) => {
@@ -621,10 +648,11 @@ function confirmCreate(): void {
   modal.value = null;
   void nextTick(() => composer.value?.focus());
 }
-function fillPrompt(prompt: string): void {
+function fillPrompt(prompt: string, target?: AppAdvisorTaskTarget): void {
   if (!session.value) return;
   if (slots.conversation) {
-    emit('taskPrompt', prompt, session.value.id);
+    if (target) emit('taskPrompt', prompt, session.value.id, target);
+    else emit('taskPrompt', prompt, session.value.id);
     return;
   }
   const current = session.value;
@@ -1793,7 +1821,7 @@ function visibleShared(item: Material): boolean {
       </section>
 
       <Teleport v-if="!desk.blank" defer to="#workbench-panel-target" :disabled="!nativePanel">
-      <aside v-if="nativePanel || !panelHidden" class="work-panel" :class="{ 'workbench yanxu-theme embedded-panel': nativePanel }" aria-label="工作台右栏">
+      <aside v-if="nativePanel || !panelHidden" class="work-panel" :class="{ 'workbench yanxu-theme embedded-panel': nativePanel, 'advisor-work-panel': props.advisorProjectReady }" aria-label="工作台右栏">
         <header class="panel-head">
           <div>
             <h2>{{ desk.role === 'research' ? '行业研究工作台' : desk.role === 'advisor' ? '客户服务工作台' : desk.role === 'banking' ? '项目资料工作台' : '路演工作台' }}</h2>
@@ -2052,6 +2080,20 @@ function visibleShared(item: Material): boolean {
                 @click="emit('marketBrief', comparison.rows.map(row => row.material))">带入对话，准备晨会简报</button>
             </template>
           </template>
+          <AdvisorFollowups
+            v-else-if="session.tab === 'followups' && props.advisorProjectReady && desk.workspaceId"
+            :key="session.id"
+            :workspace-id="desk.workspaceId"
+            :refresh-key="props.finishedReplyId"
+            :result-request="currentAdvisorResultRequest"
+            @prompt="fillPrompt"
+          />
+          <AdvisorCustomers
+            v-else-if="session.tab === 'customers' && props.advisorProjectReady && desk.workspaceId"
+            :key="session.id"
+            :workspace-id="desk.workspaceId"
+            :refresh-key="props.finishedReplyId"
+          />
           <template v-else-if="session.tab === 'customers'"
             ><div class="hero">
               <span class="meta">客户服务工作台 · 今日回访优先级</span>
@@ -2141,10 +2183,28 @@ function visibleShared(item: Material): boolean {
             <button class="outline" type="button" @click="modal = 'materials'; search = ''">选择资料用于本次提问 →</button>
             <p class="demo-note">不同工作台的数据相互独立。资料明确选择后才会带入本次提问。</p></template
           >
+          <AdvisorVisits
+            v-else-if="session.tab === 'advisor-todos' && props.advisorProjectReady && desk.workspaceId"
+            :key="session.id"
+            :workspace-id="desk.workspaceId"
+            :refresh-key="props.finishedReplyId"
+            mode="todos"
+            @prompt="fillPrompt"
+          />
           <template v-else-if="session.tab === 'evidence'"
           >
+            <AdvisorVisits
+              v-if="props.advisorProjectReady && desk.workspaceId"
+              :key="session.id"
+              :workspace-id="desk.workspaceId"
+              :session-id="session.kimiSessionId"
+              :evidence-request="currentAdvisorEvidenceRequest"
+              :refresh-key="props.finishedReplyId"
+              mode="evidence"
+              @prompt="fillPrompt"
+            />
             <ListPager label="证据" v-bind="evidencePage.pager" @change="changePage('evidencePage', $event)" />
-            <div v-if="!evidenceMaterials.length && !props.sentMarket.length" class="empty">
+            <div v-if="!props.advisorProjectReady && !evidenceMaterials.length && !props.sentMarket.length" class="empty">
               在行情图或资料详情中，<br />明确选择材料后，<br />可在这里查看选材。
             </div>
             <div v-if="props.sentMarket.length && evidencePage.first.length" class="artifact-heading">本次待发送</div>
@@ -2272,6 +2332,22 @@ function visibleShared(item: Material): boolean {
                 </template>
               </div>
             </div>
+            <AdvisorFollowups
+              v-if="props.advisorProjectReady && desk.workspaceId"
+              :key="session.id"
+              :workspace-id="desk.workspaceId"
+              :refresh-key="props.finishedReplyId"
+              preparations-only
+            />
+            <AdvisorVisits
+              v-if="props.advisorProjectReady && desk.workspaceId"
+              :key="session.id + ':visits'"
+              :workspace-id="desk.workspaceId"
+              :refresh-key="props.finishedReplyId"
+              :result-id="currentAdvisorResultRequest?.id"
+              mode="artifacts"
+              @prompt="fillPrompt"
+            />
             <p v-if="artifactError" role="alert" class="artifact-error">{{ artifactError }}</p>
             <p v-if="slots.conversation && !completedReplies.length" class="demo-note">有完整回复后即可建稿。</p>
             <input

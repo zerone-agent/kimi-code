@@ -639,6 +639,23 @@ describe('WorkspaceService (file-backed)', () => {
     expect((await restart().list()).find((w) => w.id === created.id)?.root).toBe(slashPathOf(homeDir));
   });
 
+  it('persists a securities workbench role for one managed project only', async () => {
+    const registry = restart();
+    const advisor = await registry.create({
+      root: homeDir,
+      idempotencyKey: 'advisor-project',
+      securitiesWorkbenchRole: 'advisor',
+    });
+    const regular = await registry.create({ root: homeDir });
+    const restored = restart();
+    expect((await restored.get(advisor.id))?.securitiesWorkbenchRole).toBe('advisor');
+    expect((await restored.get(regular.id))?.securitiesWorkbenchRole).toBeUndefined();
+    expect(await restored.create({ root: homeDir, idempotencyKey: 'advisor-project' })).toMatchObject({
+      id: advisor.id,
+      securitiesWorkbenchRole: 'advisor',
+    });
+  });
+
   it('create dedupes retries by idempotency key across restarts', async () => {
     const registry = build();
     const first = await registry.create({ root: homeDir, idempotencyKey: 'key-1' });

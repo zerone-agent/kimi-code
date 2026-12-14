@@ -40,6 +40,7 @@ import { IAgentToolRegistryService } from '#/agent/toolRegistry/toolRegistry';
 import { AgentToolRegistryService } from '#/agent/toolRegistry/toolRegistryService';
 import { SELECT_TOOLS_TOOL_NAME } from '#/features/toolSelect/toolSelect';
 import { toolSelectKey } from '#/features/toolSelect/toolSelectOps';
+import { ISessionContext, makeSessionContext } from '#/session/sessionContext/sessionContext';
 import { ISessionToolPolicyGate } from '#/session/sessionToolPolicyGate/sessionToolPolicyGate';
 import type { Environment, EnvironmentCapability } from '#/environment/environment';
 import type { AgentTool, ToolExecution } from '#/tool/toolContract';
@@ -167,11 +168,11 @@ describe('AgentToolActivationService', () => {
     },
   };
 
-  function createActivationHost() {
-    disposables = new DisposableStore();
+  function createActivationHost(sessionContext?: ISessionContext) {
     const ix = createServices(disposables, {
       strict: true,
       additionalServices: (reg) => {
+        if (sessionContext) reg.defineInstance(ISessionContext, sessionContext);
         reg.definePartialInstance(IAgentLoopService, {
           data: () => profileData as ProfileData,
         });
@@ -265,6 +266,31 @@ describe('AgentToolActivationService', () => {
     const registry = ix.get(IAgentToolRegistryService);
     expect(registry.resolve('Alpha')).toBeInstanceOf(AlphaTool);
     expect(registry.resolve('Beta')).toBeInstanceOf(BetaTool);
+  });
+
+  it.each([
+    ['first session', 'session-a', 'advisor-project', true],
+    ['second session', 'session-b', 'advisor-project', true],
+    ['reopened session', 'session-a', 'advisor-project', true],
+    ['unrelated session', 'session-c', 'other-project', false],
+    ['unbound session', 'session-d', '', false],
+  ])('reads project membership from the current context for the %s', async (_, sessionId, workspaceId, expected) => {
+    registerAgentToolService(IAlphaTool, AlphaTool, {
+      name: 'Alpha',
+      when: accessor => accessor.get(ISessionContext).workspaceId === 'advisor-project',
+    });
+    const ix = createActivationHost(makeSessionContext({
+      sessionId,
+      workspaceId,
+      sessionDir: '/example/session',
+      sessionScope: sessionId,
+      cwd: '/example/workspace',
+    }));
+
+    await ix.get(IAgentToolActivationService).activate();
+
+    expect(ix.get(IAgentToolRegistryService).resolve('Alpha') instanceof AlphaTool).toBe(expected);
+    expect(alphaConstructions).toBe(expected ? 1 : 0);
   });
 
   it('declares the environment requirements used by every static environment-bound tool', () => {

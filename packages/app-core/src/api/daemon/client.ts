@@ -16,6 +16,7 @@ import type {
   MeetingServiceResult,
   EditableTextFile,
   AppHost,
+  AppSecuritiesWorkbenchRole,
   AppHostConnectFailure,
   AppHostDefinition,
   AppHostTestResult,
@@ -54,6 +55,10 @@ import type {
   AppSshConfigHosts,
   AppProviderCopyResult,
   AppWorkspace,
+  AppAdvisorCustomer,
+  AppAdvisorEvidenceInput,
+  AppAdvisorVisit,
+  AppAdvisorFollowup,
   AppClientKind,
   AppImportableSessionsPage,
   AppVisibilityClientKind,
@@ -1972,15 +1977,49 @@ export class DaemonKimiWebApi implements KimiWebApi {
     }
   }
 
+  async migrateAdvisorWorkbench(workspaceId: string, anchorId: string): Promise<AppWorkspace> {
+    return toAppWorkspace(await this.http.post<WireWorkspace>(`/workspaces/${encodeURIComponent(workspaceId)}/advisor/migrate`, { anchorId }));
+  }
+
+  async downloadAdvisorEvidence(workspaceId: string, roundId: string, evidenceId: string): Promise<Blob> {
+    return this.http.getBlob(`/workspaces/${encodeURIComponent(workspaceId)}/advisor/visits/${encodeURIComponent(roundId)}/evidence/${encodeURIComponent(evidenceId)}/file`);
+  }
+
+  async listAdvisorVisits(workspaceId: string): Promise<AppAdvisorVisit[]> {
+    return this.http.get<AppAdvisorVisit[]>(`/workspaces/${encodeURIComponent(workspaceId)}/advisor/visits`);
+  }
+
+  async recordAdvisorEvidence(workspaceId: string, input: AppAdvisorEvidenceInput): Promise<AppAdvisorVisit> {
+    return this.http.post<AppAdvisorVisit>(`/workspaces/${encodeURIComponent(workspaceId)}/advisor/visits/evidence`, input);
+  }
+
+  async editAdvisorRecap(workspaceId: string, roundId: string, input: { summary: string; message: string; expectedRevision: number }): Promise<AppAdvisorVisit> {
+    return this.http.patch<AppAdvisorVisit>(`/workspaces/${encodeURIComponent(workspaceId)}/advisor/visits/${encodeURIComponent(roundId)}/recap`, input);
+  }
+
+  async listAdvisorFollowups(workspaceId: string): Promise<AppAdvisorFollowup[]> {
+    return this.http.get<AppAdvisorFollowup[]>(`/workspaces/${encodeURIComponent(workspaceId)}/advisor/followups`);
+  }
+
+  async listAdvisorCustomers(workspaceId: string): Promise<AppAdvisorCustomer[]> {
+    return this.http.get<AppAdvisorCustomer[]>(`/workspaces/${encodeURIComponent(workspaceId)}/advisor/customers`);
+  }
+
+  async createAdvisorCustomer(workspaceId: string, input: Pick<AppAdvisorCustomer, 'name' | 'notes'>): Promise<AppAdvisorCustomer> {
+    return this.http.post<AppAdvisorCustomer>(`/workspaces/${encodeURIComponent(workspaceId)}/advisor/customers`, input);
+  }
+
   async addWorkspace(input: {
     root: string;
     name?: string;
     additionalDirs?: string[];
     idempotencyKey: string;
+    securitiesWorkbenchRole?: AppSecuritiesWorkbenchRole;
   }): Promise<AppWorkspace> {
     const body: Record<string, unknown> = { root: input.root, idempotency_key: input.idempotencyKey };
     if (input.name !== undefined) body['name'] = input.name;
     if (input.additionalDirs !== undefined) body['additional_dirs'] = input.additionalDirs;
+    if (input.securitiesWorkbenchRole !== undefined) body['securities_workbench_role'] = input.securitiesWorkbenchRole;
     const data = await this.http.post<WireWorkspace>('/workspaces', body);
     return toAppWorkspace(data);
   }

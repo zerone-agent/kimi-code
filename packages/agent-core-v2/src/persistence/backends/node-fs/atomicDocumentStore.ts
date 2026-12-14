@@ -61,15 +61,15 @@ class AtomicDocumentStoreBase implements IAtomicDocumentStore {
     }
   }
 
-  async set<T>(scope: string, key: string, value: T): Promise<void> {
-    await this.storage.write(scope, key, this.codec.encode(value), { atomic: true });
+  async set<T>(scope: string, key: string, value: T, signal?: AbortSignal): Promise<void> {
+    await this.storage.write(scope, key, this.codec.encode(value), { atomic: true, ...(signal ? { signal } : {}) });
   }
 
-  async delete(scope: string, key: string): Promise<void> {
-    await this.storage.delete(scope, key);
+  delete(scope: string, key: string): Promise<void> {
+    return this.storage.delete(scope, key);
   }
 
-  async list(scope: string, prefix?: string): Promise<readonly string[]> {
+  list(scope: string, prefix?: string): Promise<readonly string[]> {
     return this.storage.list(scope, prefix);
   }
 

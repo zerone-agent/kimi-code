@@ -216,6 +216,7 @@ export class ProjectService implements IProjectService {
           root: normalizeDir(input.root),
           name: input.name ?? basename(input.root),
           kind: 'managed',
+          ...(input.securitiesWorkbenchRole ? { securitiesWorkbenchRole: input.securitiesWorkbenchRole } : {}),
           additionalDirs,
           createdAt: now,
           lastOpenedAt: now,
@@ -269,6 +270,31 @@ export class ProjectService implements IProjectService {
         this.event.publish(new ProjectUpdated({ payload: { workspace: touched } }));
       }
       return touched;
+    });
+  }
+
+  migrateAdvisorWorkbench(id: string, creationId: string): Promise<Project | undefined> {
+    return this.runExclusive(async () => {
+      await this.ensureMerged();
+      let updated: Project | undefined;
+      let changed = false;
+      await this.store.update(catalog => {
+        const project = catalog.workspaces.find(item => item.id === id);
+        if (project?.kind !== 'managed' || !Object.hasOwn(catalog.idempotencyKeys ?? {}, creationId) ||
+          catalog.idempotencyKeys?.[creationId] !== id) return catalog;
+        const parts = normalizeDir(project.root).split('/');
+        if (parts.at(-1) !== creationId || parts.at(-2) !== 'Kimi证券工作台') return catalog;
+        if (project.securitiesWorkbenchRole === 'advisor') {
+          updated = project;
+          return catalog;
+        }
+        if (project.securitiesWorkbenchRole !== undefined) return catalog;
+        updated = { ...project, securitiesWorkbenchRole: 'advisor' };
+        changed = true;
+        return { ...catalog, workspaces: catalog.workspaces.map(item => item.id === id ? updated! : item) };
+      });
+      if (changed && updated) this.event.publish(new ProjectUpdated({ payload: { workspace: updated } }));
+      return updated;
     });
   }
 

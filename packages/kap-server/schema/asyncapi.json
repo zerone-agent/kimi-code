@@ -3307,6 +3307,15 @@
                       "minLength": 1,
                       "type": "string"
                     },
+                    "securities_workbench_role": {
+                      "enum": [
+                        "research",
+                        "advisor",
+                        "banking",
+                        "sales"
+                      ],
+                      "type": "string"
+                    },
                     "session_count": {
                       "maximum": 9007199254740991,
                       "minimum": 0,

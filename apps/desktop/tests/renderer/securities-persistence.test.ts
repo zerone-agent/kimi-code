@@ -26,6 +26,10 @@ function setup(name = '证券分析师工作台') {
     getFsHome: async () => ({ home: '/home/example', recentRoots: [] }),
     listSessions: vi.fn(async () => ({ items: sessions, total: sessions.length, nextPageToken: null as string | null, hasMore: false })),
     getSession: vi.fn(async () => anchor),
+    migrateAdvisorWorkbench: vi.fn(async (_id: string, _anchorId: string) => {
+      workspace.securitiesWorkbenchRole = 'advisor';
+      return workspace;
+    }),
     updateSession: vi.fn(async (_id: string, input: UpdateSessionInput) => {
       anchor.metadata = input.metadata;
       return { session: anchor };
@@ -46,7 +50,7 @@ beforeEach(emptyBrowser);
 describe('按真实项目恢复证券工作台', () => {
   it.each([
     ['证券分析师工作台', 'research', 'industry'],
-    ['投资顾问工作台', 'advisor', 'customers'],
+    ['投资顾问工作台', 'advisor', 'followups'],
     ['投行项目经理工作台', 'banking', 'project'],
     ['机构销售工作台', 'sales', 'reports'],
   ])('从空浏览器还原%s，迁移一次并保留本机草稿', async (name, role, tab) => {
@@ -60,6 +64,22 @@ describe('按真实项目恢复证券工作台', () => {
     expect(securities.desks).toHaveLength(1);
     expect(securities.desks[0]!.sessions[0]!.draft).toBe('未保存的修改');
     expect(api.updateSession).toHaveBeenCalledTimes(1);
+    expect(api.migrateAdvisorWorkbench.mock.calls).toEqual(role === 'advisor' ? [['project', 'anchor']] : []);
+    expect(desk.advisorProjectReady).toBe(role === 'advisor');
+  });
+
+  it('迁移失败时保留可访问的原工作台并在下次恢复重试', async () => {
+    const { api, restore, warn } = setup('投资顾问工作台');
+    api.migrateAdvisorWorkbench.mockRejectedValueOnce(new Error('network error'));
+    await restore();
+    const desk = securities.desks[0]!;
+    expect(desk.sessions[0]?.kimiSessionId).toBe('anchor');
+    expect(desk.advisorProjectReady).toBe(false);
+    desk.sessions[0]!.draft = '原草稿';
+    expect(warn).toHaveBeenCalled();
+    await restore();
+    expect(desk.advisorProjectReady).toBe(true);
+    expect(desk.sessions[0]?.draft).toBe('原草稿');
   });
 
   it('恢复默认工作台时保留空白面板和初始会话', async () => {

@@ -1,4 +1,4 @@
-import type { AppClientKind, AppVisibilityClientKind } from '../types';
+import type { AppClientKind, AppSecuritiesWorkbenchRole, AppVisibilityClientKind } from '../types';
 
 export interface WireEnvelope<T> {
   code: number;
@@ -334,6 +334,7 @@ export interface WireSessionWarningsResponse {
 }
 
 export interface WireWorkspace {
+  securities_workbench_role?: AppSecuritiesWorkbenchRole;
   id: string;
   root: string;
   name: string;
