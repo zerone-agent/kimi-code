@@ -58,6 +58,8 @@ import {
   IEventService,
   IEnvironmentService,
   IConfigService,
+  IAtomicDocumentStore,
+  ICustomWorkbench,
   IFileSystemStorageService,
   ISessionActivityView,
   ISessionContext,
@@ -696,6 +698,12 @@ describe('server-v2 /api/v1/sessions', () => {
     expect(editorTool?.parameters).not.toHaveProperty('oneOf');
     expect(await toolFor(second, 'EditCustomWorkbench')).toBeUndefined();
     expect(await toolFor(foreign, 'EditCustomWorkbench')).toBeUndefined();
+    const instructions = await call(first, 'EditCustomWorkbench', { action: 'read' });
+    expect(instructions.output).toContain('record.values[fieldId]');
+    expect(instructions.output).toContain('dashboard.submit(addToolId, values)');
+    expect(instructions.output).toContain('dashboard.submit(listToolId)');
+    expect(instructions.output).toContain('workbench-refresh');
+    expect(instructions.output).toContain('patch.title');
     const patch = {
       web: '<main><h1>回访记录</h1></main>',
       tabs: [
@@ -758,6 +766,240 @@ describe('server-v2 /api/v1/sessions', () => {
     expect(emptyCopy.body.data).toEqual([]);
     const stale = await postJson(path(otherProject), { action: 'derive', source: { project_id: firstProject, revision: 1 } });
     expect(stale.status).toBe(409);
+  });
+
+  async function editableWorkbench() {
+    vi.stubEnv('KIMI_CODE_TRUST_WORKSPACE', '1');
+    await restartWithFreshHome();
+    const { id: projectId } = (await postJson<{ id: string }>('/api/v1/workspaces', {
+      root: home, securities_workbench_role: 'advisor',
+    })).body.data;
+    const path = `/api/v1/workspaces/${projectId}/custom-workbench`;
+    const session = async () => (await postJson<SessionWire>('/api/v1/sessions', { workspace_id: projectId })).body.data.id;
+    const editor = await session();
+    const business = await session();
+    await postJson(path, { action: 'derive' });
+    await postJson(path, { action: 'bind_editor', session_id: editor });
+    const accessor = (server as RunningServer).core.accessor;
+    const workbenches = accessor.get(ICustomWorkbench);
+    const read = () => workbenches.readForEditor(projectId, editor);
+    return { path, projectId, editor, business, read, accessor, workbenches };
+  }
+
+  it('limits custom workbench editor guidance to the bound session, even with active business instructions', async () => {
+    const { path, editor, business, read, accessor } = await editableWorkbench();
+    const loopFor = async (sessionId: string) => {
+      const session = await resumeSessionById(accessor, sessionId);
+      if (!session) throw new Error('Missing workbench session');
+      return (await ensureMainAgent(session)).accessor;
+    };
+    const builder = await loopFor(editor);
+    const other = await loopFor(business);
+    const builderPrompt = () => builder.get(IAgentLoopService).getSystemPrompt();
+    const otherPrompt = () => other.get(IAgentLoopService).getSystemPrompt();
+    expect(builderPrompt()).toContain('EditCustomWorkbench');
+    expect(builderPrompt()).toContain('expected_revision');
+    expect(otherPrompt()).not.toContain('EditCustomWorkbench');
+    const guidance = builder.get(IAgentToolRegistryService).resolve('EditCustomWorkbench')?.description;
+    expect(guidance).toContain('dashboard.writeSlot');
+    expect(guidance).toContain('dashboard.submit');
+    expect(guidance).toContain('workbench-refresh');
+    const instructions = (await read()).draft.definition.system_prompt;
+    await postJson(path, { action: 'enable', expected_revision: 1 });
+    expect(builderPrompt()).not.toContain(instructions);
+    expect(otherPrompt()).toContain(instructions);
+    expect(otherPrompt()).toContain('RunCustomWorkbench');
+    await postJson(path, { action: 'bind_editor', session_id: business });
+    expect(builderPrompt()).not.toContain('EditCustomWorkbench');
+    expect(builderPrompt()).toContain(instructions);
+    expect(otherPrompt()).toContain('EditCustomWorkbench');
+    expect(otherPrompt()).not.toContain(instructions);
+  });
+
+  it('builds a custom workbench record form through the editor tool and shares its records with the business tool', async () => {
+    const { path, editor, business, read, accessor, workbenches, projectId } = await editableWorkbench();
+    let sequence = 0;
+    async function invoke(sessionId: string, name: string, args: object) {
+      const session = await resumeSessionById(accessor, sessionId);
+      if (!session) throw new Error('Missing workbench session');
+      const tool = (await ensureMainAgent(session)).accessor.get(IAgentToolRegistryService).resolve(name);
+      if (!tool) throw new Error(`Missing tool ${name}`);
+      const execution = await tool.resolveExecution(args);
+      if (execution.isError) return execution;
+      return execution.execute({ turnId: 1, toolCallId: `record-form-${++sequence}`, signal: new AbortController().signal });
+    }
+    const update = (expected_revision: number, patch: object) =>
+      invoke(editor, 'EditCustomWorkbench', { action: 'update', expected_revision, patch });
+    const preset = (await read()).draft.definition;
+    const fields = [
+      { id: 'customer', label: '客户称呼', kind: 'text', required: true },
+      { id: 'notes', label: '沟通要点', kind: 'textarea', required: true },
+      { id: 'date', label: '下次跟进日期', kind: 'date', required: false },
+    ];
+    const form = { id: 'visit_notes', label: '回访速记', fields, chat_label: '让 AI 整理回访' };
+    const created = await update(1, { title: '投顾回访助手', record_form: form });
+    expect(created.isError, JSON.stringify(created.output)).not.toBe(true);
+    const preview = await read();
+    expect(preview.active).toBeUndefined();
+    expect(preview.draft.revision).toBe(2);
+    const draft = preview.draft.definition;
+    expect(draft.title).toBe('投顾回访助手');
+    expect(draft).not.toHaveProperty('record_form');
+    expect(draft.tabs?.slice(1)).toEqual(preset.tabs);
+    expect(draft.tabs?.[0]).toMatchObject({ id: form.id, label: form.label });
+    const web = draft.tabs?.[0]?.web;
+    for (const marker of [form.chat_label, 'list_visit_notes', 'add_visit_notes', 'dashboard.readSlot', 'dashboard.writeSlot', 'dashboard.submit', 'workbench-refresh']) {
+      expect(web).toContain(marker);
+    }
+    expect(draft.collections).toEqual(expect.arrayContaining(preset.collections));
+    expect(draft.collections.find(item => item.id === form.id)?.fields).toMatchObject(
+      fields.map(({ id, label, required }) => ({ id, label, required })),
+    );
+    expect(draft.tools).toEqual(expect.arrayContaining([
+      ...preset.tools,
+      expect.objectContaining({ id: 'list_visit_notes', collection: form.id, operation: 'list_records' }),
+      expect.objectContaining({ id: 'add_visit_notes', collection: form.id, operation: 'add_record' }),
+    ]));
+    expect((await update(1, { record_form: { ...form, id: 'stale' } })).isError).toBe(true);
+    expect(workbenches.prompt(projectId, business)).toBeUndefined();
+    expect((await postJson(path, { action: 'enable', expected_revision: 2 })).status).toBe(200);
+    expect(workbenches.prompt(projectId, business)).toContain('add_visit_notes');
+    expect(workbenches.prompt(projectId, business)).toContain('list_visit_notes');
+    expect(workbenches.prompt(projectId, editor)).not.toContain('add_visit_notes');
+    const run = (tool_id: string, values?: Record<string, string>) =>
+      invoke(business, 'RunCustomWorkbench', { action: 'run', revision: 2, tool_id, values });
+    expect((await run('add_visit_notes', { customer: '样例甲' })).isError).toBe(true);
+    const values = { customer: '样例甲', notes: '下周确认材料' };
+    const written = await run('add_visit_notes', values);
+    expect(written.isError).not.toBe(true);
+    const listed = await run('list_visit_notes');
+    expect(listed.output).toBe(written.output);
+    const page = await postJson(path + '/records', { session_id: business, revision: 2, tool_id: 'list_visit_notes' });
+    expect(page.body.data).toMatchObject([{ collection: form.id, values }]);
+
+    const reserved = { id: 'reserved', title: '其他记录', fields: [{ id: 'text', label: '事项', required: true }] };
+    expect((await update(2, { collections: [...draft.collections, reserved] })).isError).not.toBe(true);
+    const before = await read();
+    for (const id of ['customers', reserved.id, 'followup']) {
+      expect((await update(3, { record_form: { ...form, id } })).isError, id).toBe(true);
+    }
+    for (const conflict of [{ tabs: [] }, { collections: [] }, { tools: [] }, { web: '<main>替换</main>' }]) {
+      expect((await update(3, { record_form: { ...form, id: 'mixed' }, ...conflict })).isError).toBe(true);
+    }
+    expect(await read()).toEqual(before);
+    const label = '<b>原样文字</b>';
+    const escaped = await update(3, { record_form: {
+      ...form, id: 'quoted', label, chat_label: label, fields: [{ ...fields[0], label }],
+    } });
+    expect(escaped.isError).not.toBe(true);
+    const quoted = (await read()).draft.definition.tabs?.[0];
+    expect(quoted).toMatchObject({ id: 'quoted', label });
+    expect(quoted?.web).toContain('原样文字');
+    expect(quoted?.web).not.toContain(label);
+  });
+
+  it('edits custom workbench layouts and restores the enabled version without losing project records', async () => {
+    const { path, projectId, editor, business, read, workbenches } = await editableWorkbench();
+    const custom = {
+      id: 'customers', label: '速记', web: '<main>回访记录</main>', advisor_sources: ['visits' as const],
+    };
+    await workbenches.edit(projectId, editor, 1, {
+      tabs: [{ id: 'evidence', label: '证据' }, custom],
+    }, new AbortController().signal);
+    const layout = {
+      action: 'edit_layout', session_id: editor, expected_revision: 2, title: ' 客户跟进 ',
+      tabs: [{ id: 'customers', label: ' 回访速记 ' }, { id: 'followups', label: '回访' }],
+    };
+    const edited = await postJson(path, layout);
+    expect(edited.body.data).toMatchObject({
+      draft: { revision: 3, definition: { title: '客户跟进', tabs: [{ ...custom, label: '回访速记' }, layout.tabs[1]] } },
+    });
+    expect(edited.body.data).not.toHaveProperty('active');
+    expect((await postJson(path, layout)).status).toBe(409);
+    await postJson(path, { action: 'enable', expected_revision: 3 });
+    const saved = await postJson(path + '/records', {
+      session_id: business, revision: 3, tool_id: 'add_followup',
+      write: { request_id: 'fc53783f-73c0-4aec-b16b-f293cac2d8b5', values: { description: '明天跟进' } },
+    });
+    expect(saved.body.code).toBe(0);
+    const active = (await read()).active;
+    const next = await postJson(path, { ...layout, expected_revision: 3, title: '暂存', tabs: [{ id: 'evidence', label: '证据' }] });
+    expect(next.body.data).toMatchObject({ active, draft: { revision: 4, definition: { title: '暂存' } } });
+    const restore = { action: 'restore_active', session_id: editor, expected_revision: 4 };
+    expect((await postJson(path, { ...restore, session_id: business })).status).toBe(404);
+    const restored = await postJson(path, restore);
+    expect(restored.body.data).toMatchObject({ active, draft: { revision: 5, definition: active?.definition } });
+    expect((await postJson(path, restore)).status).toBe(409);
+    const listed = await postJson(path + '/records', { session_id: business, revision: 3, tool_id: 'list_followups' });
+    expect(listed.body.data).toEqual(saved.body.data);
+  });
+
+  it('offers the custom workbench records template only for supported tool contracts and preserves existing pages', async () => {
+    const { path, projectId, editor, read, workbenches } = await editableWorkbench();
+    const template = { id: 'project-records', label: '项目清单' };
+    const layout = { action: 'edit_layout', session_id: editor, title: '工作记录', tabs: [template] };
+    expect((await getJson(path)).body.data).toMatchObject({ layout_templates: [template] });
+    const added = await postJson(path, { ...layout, expected_revision: 1 });
+    expect(added.body.data).toMatchObject({ draft: { revision: 2, definition: { tabs: [{ ...template, web: expect.any(String) }] } } });
+    const web = '<main>自定义清单</main>';
+    await workbenches.edit(projectId, editor, 2, { tabs: [{ ...template, web }] }, new AbortController().signal);
+    const kept = await postJson(path, { ...layout, expected_revision: 3 });
+    expect(kept.body.data).toMatchObject({ draft: { revision: 4, definition: { tabs: [{ ...template, web }] } } });
+    await workbenches.edit(projectId, editor, 4, {
+      tabs: [{ id: 'followups', label: '回访' }], tools: [], collections: [],
+    }, new AbortController().signal);
+    expect((await getJson(path)).body.data).not.toHaveProperty('layout_templates');
+    expect((await postJson(path, { ...layout, expected_revision: 5 })).status).toBe(400);
+    expect((await read()).draft.revision).toBe(5);
+  });
+
+  it('rejects unauthorized or invalid custom workbench layouts without changing the draft', async () => {
+    const { path, editor, business, read } = await editableWorkbench();
+    const before = await read();
+    const tab = { id: 'customers', label: '客户' };
+    const action = { action: 'edit_layout', session_id: editor, expected_revision: 1, title: '客户跟进', tabs: [tab] };
+    expect((await postJson(path, { ...action, session_id: business })).status).toBe(404);
+    expect((await postJson(path, { action: 'restore_active', session_id: editor, expected_revision: 1 })).status).toBe(409);
+    for (const invalid of [
+      { title: '   ' }, { tabs: [] }, { tabs: [tab, tab] }, { tabs: [{ ...tab, id: 'industry' }] },
+      { tabs: [{ ...tab, label: ' ' }] }, { tabs: [{ ...tab, web: '<main>改写</main>' }] },
+      { tabs: [{ ...tab, advisor_sources: ['customers'] }] }, { system_prompt: '改写' },
+    ]) {
+      expect((await postJson(path, { ...action, ...invalid })).status).toBe(400);
+    }
+    expect(await read()).toEqual(before);
+  });
+
+  it('serializes competing custom workbench edits and revokes the previous editor when rebound', async () => {
+    const { path, editor, business, read } = await editableWorkbench();
+    const layout = {
+      action: 'edit_layout', session_id: editor, expected_revision: 1, tabs: [{ id: 'customers', label: '客户' }],
+    };
+    const titles = ['客户分析', '客户管理'];
+    const responses = await Promise.all(titles.map(title => postJson(path, { ...layout, title })));
+    expect(responses.map(result => result.status).toSorted()).toEqual([200, 409]);
+    const accepted = titles[responses.findIndex(result => result.status === 200)];
+    expect((await read()).draft).toMatchObject({ revision: 2, definition: { title: accepted } });
+    await postJson(path, { action: 'bind_editor', session_id: business });
+    const next = { ...layout, expected_revision: 2, title: '客户服务' };
+    expect((await postJson(path, next)).status).toBe(404);
+    expect((await postJson(path, { ...next, session_id: business })).body.data).toMatchObject({
+      draft: { revision: 3, definition: { title: '客户服务' } },
+    });
+  });
+
+  it('keeps legacy custom workbench HTML as an editable overview tab', async () => {
+    const { projectId, path, editor, read, accessor } = await editableWorkbench();
+    const document = await read();
+    delete document.draft.definition.tabs;
+    await accessor.get(IAtomicDocumentStore).set('custom-workbenches', `${projectId}.json`, document);
+    const edited = await postJson(path, {
+      action: 'edit_layout', session_id: editor, expected_revision: 1, title: '我的工作台',
+      tabs: [{ id: 'overview', label: '总览' }],
+    });
+    expect(edited.body.data).toMatchObject({
+      draft: { revision: 2, definition: { tabs: [{ id: 'overview', label: '总览', web: document.draft.definition.web }] } },
+    });
   });
 
   it('derives the matching custom workbench from each built-in preset', async () => {
@@ -5612,6 +5854,96 @@ kapTest('exposes advisor tools to the default model only in the advisor project'
   expect(model.requests()[1]?.tools).toContain('SubmitFollowupAnalysis');
   const results = await kap.rest.get<{ type: string; customers: unknown[] }[]>(`/api/v1/workspaces/${project.id}/advisor/followups`);
   expect(results).toEqual([expect.objectContaining({ type: 'analysis', customers: [] })]);
+});
+
+kapTest('runs a custom workbench records page in a separate open business session', async ({ kap, model }) => {
+  const regular = await kap.createSession();
+  const project = await kap.rest.post<{ id: string }>('/api/v1/workspaces', {
+    root: regular.cwd,
+    securities_workbench_role: 'advisor',
+  });
+  const workspace = `/api/v1/workspaces/${project.id}`;
+  await kap.rest.post(workspace + '/trust', {});
+  const path = workspace + '/custom-workbench';
+  const createSession = () => kap.rest.post<SessionWire>('/api/v1/sessions', { workspace_id: project.id });
+  const editor = await createSession();
+  const business = await createSession();
+  await kap.rest.post(path, { action: 'derive' });
+  await kap.rest.post(path, { action: 'bind_editor', session_id: editor.id });
+  await kap.rest.post(path, {
+    action: 'edit_layout', session_id: editor.id, expected_revision: 1, title: '项目清单',
+    tabs: [{ id: 'project-records', label: '清单' }],
+  });
+  const enabled = await kap.rest.post<{ active: { definition: { tabs: { web: string }[]; system_prompt: string } } }>(path, { action: 'enable', expected_revision: 2 });
+  const web = enabled.active.definition.tabs[0]?.web;
+  expect(web).toContain("dashboard.readSlot('list_followups')");
+  expect(web).toContain("dashboard.writeSlot('add_followup'");
+  expect(web).toContain("dashboard.submit('list_followups')");
+  expect(web).toContain("document.addEventListener('workbench-refresh'");
+  await kap.rest.post(path + '/records', {
+    session_id: business.id, revision: 2, tool_id: 'add_followup',
+    write: { request_id: 'fc53783f-73c0-4aec-b16b-f293cac2d8b5', values: { description: '明天回访' } },
+  });
+  model.script(
+    call('RunCustomWorkbench', { action: 'describe' }),
+    call('RunCustomWorkbench', { action: 'run', revision: 2, tool_id: 'list_followups' }),
+    say('已整理。'),
+  );
+  await kap.prompt(business.id, '整理项目清单。', { permissionMode: 'yolo' });
+  await kap.waitIdle(business.id);
+  expect(model.requests()[0]?.tools).toContain('RunCustomWorkbench');
+  expect(model.requests()[0]?.tools).not.toContain('EditCustomWorkbench');
+  expect(model.requests()[0]?.view.system).toContain(enabled.active.definition.system_prompt);
+  expect(model.requests().at(-1)?.rawBody).toContain('明天回访');
+  const resumed = await resumeSessionById(kap.server.core.accessor, business.id);
+  const catalog = resumed!.accessor.get(ISessionSkillCatalog);
+  const skills = await catalog.list();
+  expect(skills.some(skill => skill.name.endsWith(':advisor-followup'))).toBe(true);
+  const followup = skills.find(skill => skill.name.endsWith(':advisor-followup'))!;
+  const skillRoot = catalog.catalog.getSkillRoots().find(root => slashPathOf(root) === slashPathOf(dirname(followup.path)));
+  expect(skillRoot).toBeDefined();
+  model.script(
+    call('Skill', { skill: followup.name, path: dirname(skillRoot!) }),
+    call('Skill', { skill: followup.name, path: skillRoot, args: '核对回访记录' }),
+    say('已核对。'),
+  );
+  await kap.prompt(business.id, '用投顾回访技能核对记录。', { permissionMode: 'yolo' });
+  await kap.waitIdle(business.id);
+  expect(model.requests().at(-2)?.rawBody).toContain('not found in the current skill listing');
+  expect(model.requests().at(-2)?.rawBody).not.toContain('loaded inline');
+  expect(model.requests().at(-1)?.rawBody).toContain('loaded inline');
+  expect(model.requests().at(-1)?.rawBody).toContain('保留实际回访原文和时间');
+  const nextInstructions = '先按回访日期列出下一步，再整理资料。';
+  model.script(
+    call('EditCustomWorkbench', { action: 'read' }),
+    call('EditCustomWorkbench', { action: 'update', expected_revision: 2, patch: { title: '回访跟进', system_prompt: nextInstructions } }),
+    say('草稿已更新。'),
+  );
+  await kap.prompt(editor.id, '把工作台名称改成回访跟进，按回访日期列出下一步。', { permissionMode: 'yolo' });
+  await kap.waitIdle(editor.id);
+  expect(model.requests().at(-1)?.tools).toContain('EditCustomWorkbench');
+  expect(await kap.rest.get(path)).toMatchObject({
+    draft: { revision: 3, definition: { title: '回访跟进', tabs: [{ web }] } },
+    active: { revision: 2, definition: { title: '项目清单' } },
+  });
+  await kap.rest.post(path, { action: 'enable', expected_revision: 3 });
+  model.expectCacheBreak('Enabling the new workbench replaces the business system prompt', { at: 'header' });
+  const nextRequest = model.requests().length;
+  model.script(
+    call('RunCustomWorkbench', { action: 'describe' }),
+    call('RunCustomWorkbench', { action: 'run', revision: 3, tool_id: 'add_followup', values: { description: '准备回访材料' } }),
+    say('已添加。'),
+  );
+  await kap.prompt(business.id, '添加一条准备材料的事项。', { permissionMode: 'yolo' });
+  await kap.waitIdle(business.id);
+  const businessPrompt = model.requests()[nextRequest]?.view.system;
+  expect(businessPrompt).toContain(nextInstructions);
+  expect(businessPrompt).not.toContain(enabled.active.definition.system_prompt);
+  const records = await kap.rest.post(path + '/records', { session_id: editor.id, revision: 3, tool_id: 'list_followups' });
+  expect(records).toMatchObject([
+    { version: 2, values: { description: '明天回访' } },
+    { version: 3, session_id: business.id, values: { description: '准备回访材料' } },
+  ]);
 });
 
 kapTest('loads a persisted subagent only when the Agent tool resumes it after a restart', { timeout: 30_000 }, async ({ kap, model }) => {

@@ -35,7 +35,14 @@ const IEditCustomWorkbench = createDecorator<AgentTool<z.infer<typeof input>>>('
 class EditCustomWorkbench implements AgentTool<z.infer<typeof input>> {
   declare readonly _serviceBrand: undefined;
   readonly name = 'EditCustomWorkbench';
-  readonly description = 'Read the project workbench draft and its UI guidelines before editing tabs, pages, skills, prompts or tool contracts. Use patch.tabs to add, remove, reorder or replace pages. The tabs array is the complete ordered list. An existing native ID with web becomes a custom page. Keeping that ID without web preserves the native view. Update only requested fields and use the returned draft revision. Web uses sandboxed HTML, CSS and JavaScript. Use dashboard.readSlot(toolId) for a declared list_records tool. Tool contracts support list_records and add_record on named collections. Keep existing collection field IDs stable. Updates are staged for user preview and activation.';
+  readonly description = [
+    'Read the project workbench draft and its UI guidelines before editing tabs, pages, skills, prompts or tool contracts. Update only requested fields using the returned draft revision. Updates are staged for user preview and activation.',
+    'To add a form with recent records or a chat handoff, use patch.record_form with a unique id, label, fields and optional chat_label. This creates the page and matching tools in one step without HTML. Do not also send tabs, collections, tools or web.',
+    'For other page changes, send the complete ordered patch.tabs array. Preserve unchanged pages including web and advisor_sources. A native ID with web becomes a custom page. Omit web on a native ID to use its native view.',
+    'Pages use sandboxed HTML, CSS and JavaScript. Keep collection field IDs stable and use declared tool IDs. Await dashboard.readSlot(toolId) for list_records and dashboard.writeSlot(toolId, values) for add_record. Pass a map of field IDs to strings. Writes require user confirmation.',
+    'Use await dashboard.submit(listToolId) to summarize saved records, or await dashboard.submit(addToolId, values) to discuss unsaved form fields. Reuse the collection’s existing tools. This only offers a draft for confirmation, never sends or saves. Preview reads return empty lists and writes and chat actions are unavailable.',
+    "Load records on page open and use document.addEventListener('workbench-refresh', load) to reload them after chat updates without clearing unsaved inputs.",
+  ].join(' ');
   readonly parameters = toInputJsonSchema(editParameters);
 
   constructor(
@@ -48,7 +55,9 @@ class EditCustomWorkbench implements AgentTool<z.infer<typeof input>> {
     if (!parsed.success) return { isError: true, output: parsed.error.message };
     const action = parsed.data;
     return {
-      description: 'Edit the project workbench draft',
+      description: action.action === 'read' ? '读取工作台草稿与页面规范' : action.patch.record_form
+        ? `在工作台草稿中添加「${action.patch.record_form.label}」表单、记录列表和对话入口`
+        : `更新工作台草稿（当前版本 ${action.expected_revision}）`,
       approvalRule: literalRulePattern(this.name, action.action),
       execute: async ({ signal }) => {
         const { workspaceId, sessionId } = this.session;
@@ -99,7 +108,7 @@ class RunCustomWorkbench implements AgentTool<z.infer<typeof runtimeInput>> {
     if (!parsed.success) return { isError: true, output: parsed.error.message };
     const action = parsed.data;
     return {
-      description: 'Use the enabled project workbench',
+      description: action.action === 'describe' ? '查看当前工作台的工具和字段' : `调用工作台工具「${action.tool_id}」`,
       approvalRule: literalRulePattern(this.name, action.action === 'run' ? action.tool_id : 'describe'),
       execute: async ({ signal, turnId, toolCallId }) => {
         const { workspaceId, sessionId } = this.session;

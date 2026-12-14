@@ -1040,6 +1040,29 @@ describe('SessionEventBroadcaster', () => {
     expect(globalView.deliveries).toEqual(['immediate', 'immediate']);
   });
 
+  it('preserves the managed workbench role when workspace events replace the REST project', async () => {
+    const globalView = collectingTarget();
+    bc.addGlobalTarget(globalView.target);
+    const workspace = {
+      id: 'wd_research',
+      root: '/repo/research',
+      name: 'research',
+      kind: 'managed',
+      securitiesWorkbenchRole: 'research',
+      createdAt: 1_000,
+      lastOpenedAt: 2_000,
+    };
+    eventBus.emit({ type: 'event.workspace.created', payload: { workspace } });
+    eventBus.emit({ type: 'event.workspace.updated', payload: { workspace: { ...workspace, name: 'renamed' } } });
+    eventBus.emit({ type: 'event.workspace.created', payload: { workspace: { ...workspace, id: 'wd_other', kind: 'implicit' } } });
+    await vi.waitFor(() => expect(globalView.envelopes).toHaveLength(3));
+    expect(globalView.envelopes).toMatchObject([
+      { change: 'created', workspace: { id: 'wd_research', securities_workbench_role: 'research' } },
+      { change: 'updated', workspace: { id: 'wd_research', name: 'renamed', securities_workbench_role: 'research' } },
+      { change: 'created', workspace: { id: 'wd_other', securities_workbench_role: undefined } },
+    ]);
+  });
+
   it('fans out event.workspace.deleted with the workspace id and root', async () => {
     const globalView = collectingTarget();
     bc.addGlobalTarget(globalView.target);

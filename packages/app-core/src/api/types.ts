@@ -672,6 +672,7 @@ export interface ProjectCustomWorkbench {
   draft: CustomWorkbenchVersion;
   active?: CustomWorkbenchVersion;
   authoring_session_id?: string;
+  layout_templates?: Pick<CustomWorkbenchTab, 'id' | 'label'>[];
 }
 
 export interface CustomWorkbenchSource { project_id: string; revision: number }
@@ -679,6 +680,8 @@ export interface CustomWorkbenchSource { project_id: string; revision: number }
 export type CustomWorkbenchAction =
   | { action: 'derive'; preset?: WorkbenchPreset; source?: CustomWorkbenchSource }
   | { action: 'bind_editor'; session_id: string }
+  | { action: 'edit_layout'; session_id: string; expected_revision: number; title: string; tabs: Pick<CustomWorkbenchTab, 'id' | 'label'>[] }
+  | { action: 'restore_active'; session_id: string; expected_revision: number }
   | { action: 'enable'; expected_revision: number };
 
 export interface AppAdvisorCustomer {

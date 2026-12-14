@@ -1,6 +1,9 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createApp, h, nextTick, type App } from 'vue';
+import { createApp, h, nextTick, ref, type App } from 'vue';
+import { initClientApi, resetClientApi } from '@moonshot-ai/app-client/client';
+import { appSession, createFakeKimiWebApi } from '@moonshot-ai/app-client/testing';
+import type { CustomWorkbenchAction, ProjectCustomWorkbench } from '@moonshot-ai/app-core/api';
 import { useConfirmDialog } from '@moonshot-ai/app-client/composables';
 import { createKimiI18n } from '@moonshot-ai/app-i18n';
 import Workbench from '../../src/renderer/securities/Workbench.vue';
@@ -122,6 +125,112 @@ describe('证券工作台前端演示', () => {
     expect(createWorkbench).not.toHaveBeenCalled();
     await click('确认进入构建者');
     expect(createWorkbench).toHaveBeenCalledWith('advisor', '投资顾问工作台', false, true, undefined);
+  });
+
+  it.each([false, true])('继续编辑并首次启用后，业务会话保留启用版，仅为已聊过的会话另开新对话（有历史 %s）', async used => {
+    const project = createDesk('advisor', '我的回访', {
+      workspaceId: 'my-project', workspaceRoot: '/test/advisor',
+      sessionId: 'general', advisorProjectReady: true,
+    });
+    const editor = newSession(project);
+    editor.kimiSessionId = 'builder';
+    editor.workbenchAuthoring = true;
+    securities.selecting = true;
+    const doc: ProjectCustomWorkbench = {
+      id: 'workbench', preset: 'advisor', authoring_session_id: 'builder',
+      draft: {
+        revision: 2,
+        definition: {
+          title: '客户维护', web: '<p>概览</p>', skills: [], tools: [], collections: [], system_prompt: '',
+          tabs: [{ id: 'artifacts', label: '沟通纪要' }, { id: 'customers', label: '联系人' }],
+        },
+      },
+    };
+    const create = vi.fn(async () => appSession({ id: 'fresh', workspaceId: 'my-project' }));
+    const update = vi.fn(async (_workspaceId: string, action: CustomWorkbenchAction) => {
+      if (action.action !== 'enable') throw new Error('意外操作');
+      doc.active = doc.draft;
+      return structuredClone(doc);
+    });
+    initClientApi(createFakeKimiWebApi({
+      getCustomWorkbench: async () => structuredClone(doc), updateCustomWorkbench: update, createSession: create,
+      getSession: async id => appSession({ id, workspaceId: 'my-project', ...(used ? { lastPrompt: '历史任务' } : {}) }),
+    }));
+    app.unmount();
+    const target = document.createElement('div');
+    target.id = 'workbench-panel-target';
+    document.body.append(target);
+    const reply = ref('');
+    try {
+      app = createApp({
+        render: () => h(Workbench, {
+          nativePanel: true, panelReady: true, panelVisible: true, finishedReplyId: reply.value,
+        }, { conversation: () => '' }),
+      });
+      app.mount(host);
+      await vi.waitFor(() => expect(host.textContent).toContain('客户维护'));
+      await click('继续编辑');
+      const button = (label: string) => [...target.querySelectorAll('button')].find(b => b.textContent?.includes(label));
+      await vi.waitFor(() => expect(button('在项目中启用')?.disabled).toBe(false));
+      expect(activeSession()?.kimiSessionId).toBe('builder');
+      expect(target.querySelector('.tabs .active')?.textContent).toContain('沟通纪要');
+      button('在项目中启用')!.click();
+      await vi.waitFor(() => expect(target.textContent).toContain('已启用版本 2'));
+      expect(update).toHaveBeenCalledWith('my-project', { action: 'enable', expected_revision: 2 });
+      doc.draft = { revision: 3, definition: { ...doc.draft.definition, title: '新草稿', tabs: [{ id: 'customers', label: '新通讯录' }] } };
+      reply.value = 'second-answer';
+      await vi.waitFor(() => expect(target.querySelector('.panel-head h2')?.textContent).toBe('新草稿'));
+      expect(target.querySelector('.tabs .active')?.textContent).toContain('新通讯录');
+      button('打开业务工作台')!.click();
+      await vi.waitFor(() => expect(target.querySelector('.panel-head h2')?.textContent).toBe('客户维护'));
+      expect(activeSession()?.kimiSessionId).toBe(used ? 'fresh' : 'general');
+      expect(target.querySelector('.tabs .active')?.textContent).toContain('沟通纪要');
+      expect(target.textContent).not.toContain('新通讯录');
+      expect(create).toHaveBeenCalledTimes(used ? 1 : 0);
+      expect(project.sessions).toHaveLength(used ? 3 : 2);
+      expect(findWorkbenchSession('general')?.archived).toBe(false);
+    } finally {
+      target.remove();
+      resetClientApi();
+    }
+  });
+
+  it.each([false, true])('冷启动从卡片进入业务会话时排除服务端的编辑会话，已关联工具的历史会话可复用（已关联 %s）', async verified => {
+    const desk = createDesk('advisor', '客户服务', {
+      workspaceId: 'project', workspaceRoot: '/test/project', sessionId: 'history', advisorProjectReady: true,
+    });
+    if (verified) desk.sessions[0]!.runtimeWorkbenchId = 'enabled';
+    const editor = newSession(desk);
+    editor.kimiSessionId = 'builder';
+    securities.selecting = true;
+    const version = {
+      revision: 2, definition: { title: '客户回访', web: '', tools: [], skills: [], collections: [], system_prompt: '', tabs: [{ id: 'artifacts', label: '回访成果' }] },
+    };
+    const createSession = vi.fn(async () => appSession({ id: 'fresh', workspaceId: 'project' }));
+    const getSession = vi.fn(async (id: string) => appSession({ id, workspaceId: 'project', lastTurnReason: 'completed' }));
+    initClientApi(createFakeKimiWebApi({
+      getCustomWorkbench: async () => ({ id: 'enabled', preset: 'advisor', authoring_session_id: 'builder', draft: version, active: version }),
+      createSession, getSession,
+    }));
+    app.unmount();
+    const target = document.createElement('div');
+    target.id = 'workbench-panel-target';
+    document.body.append(target);
+    try {
+      app = createApp(Workbench, { nativePanel: true, panelReady: true, panelVisible: true });
+      app.mount(host);
+      await vi.waitFor(() => expect(host.textContent).toContain('打开工作台 ↗'));
+      await click('打开工作台 ↗');
+      await vi.waitFor(() => expect(target.querySelector('.tabs .active')?.textContent).toContain('回访成果'));
+      expect(securities.builder).toBe(false);
+      expect(activeSession()).toMatchObject({ kimiSessionId: verified ? 'history' : 'fresh', runtimeWorkbenchId: 'enabled' });
+      expect(getSession).not.toHaveBeenCalledWith('builder');
+      expect(createSession).toHaveBeenCalledTimes(verified ? 0 : 1);
+      expect(findWorkbenchSession('history')?.archived).toBe(false);
+    } finally {
+      target.remove();
+      resetClientApi();
+    }
   });
 
   it('新对话优先选中可用的默认工作台，归档后回退到其他已有工作台', () => {

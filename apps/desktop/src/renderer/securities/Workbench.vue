@@ -6,6 +6,7 @@ import { Markdown } from '@moonshot-ai/app-markdown';
 import DealMaterials from './DealMaterials.vue';
 import { salesSamples } from './dealMaterials';
 import CustomWorkbench from './CustomWorkbench.vue';
+import CustomWorkbenchPage from './CustomWorkbenchPage.vue';
 import { useCustomWorkbench, useSavedWorkbenches } from './useCustomWorkbench';
 import AdvisorVisits from './AdvisorVisits.vue';
 import AdvisorFollowups from './AdvisorFollowups.vue';
@@ -27,6 +28,8 @@ import {
   nextWorkbenchName,
   makeId,
   openSession,
+  openWorkbenchBuilder,
+  newSession,
   roleNames,
   securities,
   storageError,
@@ -56,7 +59,7 @@ function isProjectWorkbench(item: Desk): boolean {
   return item.advisorProjectReady === true ||
     workspaces.workspaces.some(workspace => workspace.id === item.workspaceId && workspace.securitiesWorkbenchRole === item.role);
 }
-const savedWorkbenches = useSavedWorkbenches(() => securities.desks.flatMap(item => isProjectWorkbench(item) && item.workspaceId ? [item.workspaceId] : []), () => securities.selecting && props.nativePanel === true);
+const { cards: savedWorkbenches, failed: failedWorkbenches, reload: reloadWorkbenches } = useSavedWorkbenches(() => securities.desks.flatMap(item => isProjectWorkbench(item) && item.workspaceId ? [item.workspaceId] : []), () => securities.selecting && props.nativePanel === true);
 const currentPreset = computed<WorkbenchPreset>(() => desk.value?.blank ? 'default' : desk.value?.role ?? 'default');
 watch(() => securities.selecting, (selecting) => { if (!selecting) modal.value = null; });
 const deskName = ref('');
@@ -402,29 +405,20 @@ function tabCountDescription(tab: Tab): string | undefined {
 }
 const customer = computed(() => customers.find((item) => item.name === session.value?.customer));
 const previewCustomer = computed(() => customer.value ?? customers[0]);
+const building = computed(() => securities.builder === true && !securities.selecting && props.nativePanel === true);
 const customization = useCustomWorkbench({
   get workspaceId() { return desk.value && isProjectWorkbench(desk.value) ? desk.value.workspaceId ?? '' : ''; },
   get ready() { return props.panelReady === true && !securities.selecting; },
+  get building() { return building.value; },
   get preset() { return currentPreset.value; },
   get sessionId() { return session.value?.kimiSessionId; },
   get refreshKey() { return props.finishedReplyId; },
   get source() { return desk.value?.customWorkbenchSource; },
 });
-const building = computed(() => securities.builder === true && !securities.selecting && props.nativePanel === true);
 const layout = computed(() => {
-  const active = (building.value ? customization.revision.value : customization.workbench.value?.active)?.definition;
-  if (!active) return undefined;
-  return active.tabs ?? [{ id: 'overview', label: active.title, web: active.web }];
-});
-watch(building, shown => { if (!shown) customization.editing.value = false; });
-watch([building, customization.available], async ([shown, ready]) => {
-  if (!shown || !ready) return;
-  const workspaceId = desk.value?.workspaceId;
-  customization.editing.value = true;
-  if (!customization.workbench.value) await customization.derive();
-  if (building.value && desk.value?.workspaceId === workspaceId && customization.workbench.value && !session.value?.workbenchAuthoring) {
-    await customization.openEditor();
-  }
+  const definition = customization.revision.value?.definition;
+  if (!definition) return undefined;
+  return definition.tabs ?? [{ id: 'overview', label: definition.title, web: definition.web }];
 });
 const selectedPage = computed(() => layout.value?.find(page => `custom:${page.id}` === session.value?.tab && page.web !== undefined));
 const generatedPage = computed(() => selectedPage.value?.web === undefined ? undefined : { ...selectedPage.value, web: selectedPage.value.web });
@@ -447,8 +441,14 @@ const tabs = computed<{ id: Tab; label: string }[]>(() => {
     label: page.label,
   }));
 });
-watch([tabs, session, () => session.value?.tab], ([visible, current]) => {
-  if (!current || !desk.value || !isProjectWorkbench(desk.value) || !props.panelReady) return;
+watch([tabs, session, () => session.value?.tab, () => props.panelReady, customization.available], ([visible, current]) => {
+  if (!current || !desk.value || !isProjectWorkbench(desk.value) || !props.panelReady || !customization.available.value || securities.selecting) return;
+  const version = customization.revision.value?.revision;
+  if (version && current.layoutRevision !== version && visible[0]) {
+    current.layoutRevision = version;
+    current.tab = visible[0].id;
+    return;
+  }
   if (visible.some(tab => tab.id === current.tab)) return;
   const replaced = visible.find(tab => tab.id.replace(/^custom:/, '') === current.tab.replace(/^custom:/, ''));
   current.tab = replaced?.id ?? visible[0]?.id ?? 'shared';
@@ -697,10 +697,24 @@ watch([() => props.panelReady, building, pendingBusinessPanel], ([ready, builder
   emit('showPanel', true);
 }, { flush: 'post' });
 
-function openSavedWorkbench(projectId: string): void {
-  const project = securities.desks.find(item => item.workspaceId === projectId);
-  const target = project?.sessions.find(item => item.kimiSessionId && !item.archived && !item.workbenchAuthoring);
-  if (!project || !target) return;
+async function openSavedWorkbench(projectId: string, edit = false): Promise<void> {
+  const project = securities.desks.find(item => !item.archived && item.workspaceId === projectId);
+  const current = securities.selecting
+    ? savedWorkbenches.value.find(item => item.projectId === projectId)?.workbench
+    : customization.workbench.value;
+  if (!project || !current) return;
+  modal.value = null;
+  const sessions = project.sessions.filter(item => !item.archived && item.kimiSessionId);
+  const editor = sessions.find(item => item.kimiSessionId === current.authoring_session_id);
+  if (editor) editor.workbenchAuthoring = true;
+  const candidates = sessions.filter(item => !item.workbenchAuthoring && !item.customer);
+  const business = candidates.find(item => item.runtimeWorkbenchId === current.id) ?? candidates[0];
+  if (edit) {
+    openWorkbenchBuilder(project, editor ?? business ?? newSession(project));
+    return;
+  }
+  const target = await customization.businessSession(project, business, current);
+  if (!target || project.archived || target.archived) return;
   pendingBusinessPanel.value = true;
   openSession(project, target);
 }
@@ -1582,6 +1596,11 @@ function visibleShared(item: Material): boolean {
             </div>
           </article>
         </div>
+        <div v-if="failedWorkbenches" class="custom-error" role="alert">
+          有 {{ failedWorkbenches }} 个项目的自定义工作台未能加载。
+          <button class="link" type="button" @click="reloadWorkbenches">重新加载</button>
+        </div>
+        <div v-if="customization.error.value" class="custom-error" role="alert">{{ customization.error.value }}</div>
         <template v-if="savedWorkbenches.length">
           <h2 class="saved-workbench-heading">已保存的自定义工作台</h2>
           <div class="preset-grid">
@@ -1592,11 +1611,18 @@ function visibleShared(item: Material): boolean {
               </div>
               <div class="preset-copy">
                 <h2>{{ (workbench.active ?? workbench.draft).definition.title }}</h2>
+                <small>
+                  <template v-if="workbench.active">已启用版本 {{ workbench.active.revision }}</template>
+                  <template v-if="workbench.draft.revision !== workbench.active?.revision">
+                    {{ workbench.active ? ' · ' : '' }}草稿版本 {{ workbench.draft.revision }}
+                    {{ workbench.active && workbench.active.definition.title !== workbench.draft.definition.title ? ' · ' + workbench.draft.definition.title : '' }}
+                  </template>
+                </small>
                 <div class="preset-footer">
-                  <span>{{ workbench.active ? '已启用版本 ' + workbench.active.revision : '草稿 · 版本 ' + workbench.draft.revision }}</span>
                   <div class="preset-actions">
                     <button v-if="workbench.active" type="button" @click="chooseRole(workbench.preset === 'default' ? 'research' : workbench.preset, workbench.preset === 'default', { title: workbench.active.definition.title, source: { project_id: projectId, revision: workbench.active.revision } })">从此版本派生</button>
-                    <button type="button" @click="openSavedWorkbench(projectId)">打开工作台 ↗</button>
+                    <button type="button" @click="openSavedWorkbench(projectId, true)">继续编辑</button>
+                    <button v-if="workbench.active" type="button" :disabled="customization.busy.value" @click="openSavedWorkbench(projectId)">打开工作台 ↗</button>
                   </div>
                 </div>
               </div>
@@ -1928,15 +1954,16 @@ function visibleShared(item: Material): boolean {
         </template>
       </section>
 
-      <Teleport v-if="!desk.blank || building" defer to="#workbench-panel-target" :disabled="!nativePanel">
+      <Teleport v-if="!desk.blank || building || customization.workbench.value?.active || customization.error.value" defer to="#workbench-panel-target" :disabled="!nativePanel">
       <aside v-if="nativePanel || !panelHidden" class="work-panel" :class="{ 'workbench yanxu-theme embedded-panel': nativePanel, 'advisor-work-panel': props.advisorProjectReady }" :aria-label="building ? '工作台预览' : '工作台右栏'">
         <header class="panel-head">
           <div>
-            <h2>{{ customization.revision.value?.definition.title ?? (desk.role === 'research' ? '行业研究工作台' : desk.role === 'advisor' ? '客户服务工作台' : desk.role === 'banking' ? '项目资料工作台' : '路演工作台') }}</h2>
-            <small :title="desk.name">{{ desk.name }}{{ desk.name === roleNames[desk.role] + '工作台' ? '' : ' · ' + roleNames[desk.role] + '工作台' }}{{ session.customer ? ' · ' + session.customer : '' }}</small>
+            <h2 :title="customization.revision.value?.definition.title">{{ customization.revision.value?.definition.title ?? (desk.blank ? '通用办公工作台' : desk.role === 'research' ? '行业研究工作台' : desk.role === 'advisor' ? '客户服务工作台' : desk.role === 'banking' ? '项目资料工作台' : '路演工作台') }}</h2>
+            <small :title="desk.name">{{ desk.name }}{{ desk.blank ? ' · 通用办公' : desk.name === roleNames[desk.role] + '工作台' ? '' : ' · ' + roleNames[desk.role] + '工作台' }}{{ session.customer ? ' · ' + session.customer : '' }}</small>
           </div>
-          <button v-if="building" class="outline builder-open-project" type="button" @click="openSavedWorkbench(desk.workspaceId ?? '')">打开业务工作台 ↗</button>
+          <button v-if="building" :disabled="customization.busy.value || !customization.workbench.value?.active" :title="!customization.workbench.value?.active ? '启用后可打开业务工作台' : undefined" class="outline builder-open-project" type="button" @click="openSavedWorkbench(desk.workspaceId ?? '')">打开业务工作台 ↗</button>
           <div v-else class="panel-tools">
+            <button v-if="customization.workbench.value" class="builder-open-project link" type="button" @click="openSavedWorkbench(desk.workspaceId ?? '', true)">继续编辑</button>
             <button type="button" aria-label="布置当前工作台" @click="showSettings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10.325 4.317c.426 -1.756 2.924 -1.756 3.35 0a1.724 1.724 0 0 0 2.573 1.066c1.543 -.94 3.31 .826 2.37 2.37a1.724 1.724 0 0 0 1.065 2.572c1.756 .426 1.756 2.924 0 3.35a1.724 1.724 0 0 0 -1.066 2.573c.94 1.543 -.826 3.31 -2.37 2.37a1.724 1.724 0 0 0 -2.572 1.065c-.426 1.756 -2.924 1.756 -3.35 0a1.724 1.724 0 0 0 -2.573 -1.066c-1.543 .94 -3.31 -.826 -2.37 -2.37a1.724 1.724 0 0 0 -1.065 -2.572c-1.756 -.426 -1.756 -2.924 0 -3.35a1.724 1.724 0 0 0 1.066 -2.573c-.94 -1.543 .826 -3.31 2.37 -2.37c1 .608 2.296 .07 2.572 -1.065" /> <path d="M9 12a3 3 0 1 0 6 0a3 3 0 0 0 -6 0" /></svg></button
             ><button v-if="!nativePanel" class="panel-close" type="button" aria-label="关闭工作台右栏" @click="panelHidden = true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6l-12 12" /><path d="M6 6l12 12" /></svg></button>
           </div>
@@ -1955,15 +1982,25 @@ function visibleShared(item: Material): boolean {
             {{ tab.label }}<span v-if="tabCount(tab.id)" class="tab-count" aria-hidden="true">{{ tabCount(tab.id) }}</span>
           </button>
         </nav>
-        <CustomWorkbench v-if="building" :controller="customization" :session-id="session.kimiSessionId" />
+        <CustomWorkbench v-if="building" :key="session.id" :controller="customization" :native-tabs="nativeTabs" />
+        <div v-else-if="customization.error.value" class="custom-error" role="alert">
+          {{ customization.error.value }}
+          <button class="link" type="button" @click="customization.load">重新加载</button>
+        </div>
         <div ref="panelBody" class="panel-body" :inert="building && !generatedPage" :class="{ 'market-panel': session.tab === 'market', 'customer-panel': session.tab === 'customers', 'shared-panel': session.tab === 'shared', 'evidence-panel': session.tab === 'evidence', 'artifact-panel': session.tab === 'artifacts', 'project-panel': session.tab === 'project', 'reports-panel': session.tab === 'reports' }">
-          <CustomWorkbench
-            v-if="generatedPage"
+          <div v-if="generatedPage && !building && !session.kimiSessionId" class="custom-error">
+            使用项目数据需要关联当前对话。
+            <button type="button" class="link" :disabled="customization.busy.value" @click="customization.businessSession(desk, session)">开启工作台会话</button>
+          </div>
+          <CustomWorkbenchPage
+            v-else-if="generatedPage"
             :key="session.id + ':' + session.tab"
             :controller="customization"
             :session-id="session.kimiSessionId"
             :page="generatedPage"
             :preview="building"
+            :refresh-key="props.finishedReplyId"
+            @task-prompt="fillPrompt"
           />
           <p v-else-if="layout?.length === 0" class="subtle">此工作台没有业务页签。</p>
           <template v-else-if="session.tab === 'project'">

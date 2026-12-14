@@ -114,6 +114,8 @@ export interface Session {
   evidencePage?: number;
   artifactPage?: number;
   workbenchAuthoring?: boolean;
+  layoutRevision?: number;
+  runtimeWorkbenchId?: string;
   tab: Tab;
   archived: boolean;
   updated: number;
@@ -232,9 +234,9 @@ function load(): WorkbenchState {
       const defaultDesk = restored.desks.find((desk) => desk.id === restored.defaultDeskId && !desk.archived);
       const defaultSession = defaultDesk?.sessions.filter((session) => !session.archived && !session.workbenchAuthoring).toSorted((a, b) => b.updated - a.updated)[0];
       if (!hasTabState && pathname === '/' && defaultDesk && defaultSession) {
-        return { ...restored, active: true, selecting: false, deskId: defaultDesk.id, sessionId: defaultSession.id };
+        return { ...restored, active: true, selecting: false, builder: false, deskId: defaultDesk.id, sessionId: defaultSession.id };
       }
-      return { ...restored, active: false, selecting: false };
+      return { ...restored, active: false, selecting: false, builder: false };
     }
   } catch {
     safeRemove(storageKey);

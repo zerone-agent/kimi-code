@@ -10,6 +10,7 @@ const sessionOptions = z.object({
   archived: z.boolean(),
   isGeneralHome: z.boolean().optional(),
   workbenchAuthoring: z.boolean().optional(),
+  runtimeWorkbenchId: z.string().optional(),
 });
 const profileSchema = z.object({
   version: z.literal(1),
@@ -170,6 +171,7 @@ function restoreProject({ workspace, binding, sessions, profile }: RestoredProje
       local.archived = settings.archived;
       local.isGeneralHome = settings.isGeneralHome;
       local.workbenchAuthoring = settings.workbenchAuthoring ?? local.workbenchAuthoring;
+      local.runtimeWorkbenchId = settings.runtimeWorkbenchId ?? local.runtimeWorkbenchId;
     }
     if (remote.archived) local.archived = true;
   }
@@ -181,7 +183,8 @@ function sessionSettings(desk: Desk): NonNullable<Profile['sessions']> {
   for (const item of desk.sessions) {
     if (item.kimiSessionId) {
       settings[item.kimiSessionId] = {
-        customer: item.customer, name: item.name, archived: item.archived, isGeneralHome: item.isGeneralHome, workbenchAuthoring: item.workbenchAuthoring,
+        customer: item.customer, name: item.name, archived: item.archived, isGeneralHome: item.isGeneralHome,
+        workbenchAuthoring: item.workbenchAuthoring, runtimeWorkbenchId: item.runtimeWorkbenchId,
       };
     }
   }
@@ -217,7 +220,7 @@ export async function restoreWorkbenches(api: CatalogApi, current: () => boolean
   if (preferred) {
     securities.defaultDeskId = preferred.id;
     if (!securities.active && !securities.sessionId && window.location.pathname === '/') {
-      const session = preferred.sessions.filter(item => !item.archived).toSorted((a, b) => b.updated - a.updated)[0];
+      const session = preferred.sessions.filter(item => !item.archived && !item.workbenchAuthoring).toSorted((a, b) => b.updated - a.updated)[0];
       if (session) openSession(preferred, session);
     }
   }

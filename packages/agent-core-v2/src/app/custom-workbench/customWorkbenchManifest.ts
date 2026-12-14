@@ -5,11 +5,12 @@ import { validateDashboardHtml } from '#/app/dashboard/dashboardHtml';
 const id = z.string().regex(/^[a-z][a-z0-9_]{0,49}$/);
 const title = z.string().trim().min(1).max(120);
 const instructions = z.string().max(8192);
-const fields = z.array(z.strictObject({
+const field = z.strictObject({
   id,
   label: title,
   required: z.boolean(),
-})).min(1).max(12);
+});
+const fields = z.array(field).min(1).max(12);
 const collection = z.strictObject({ id, title, fields });
 const tool = z.strictObject({
   id,
@@ -27,6 +28,11 @@ const tab = z.strictObject({
     .describe('Advisor preset only. Opt in to read these existing project datasets via dashboard.readAdvisorSource.'),
 });
 
+export const customWorkbenchLayout = z.strictObject({
+  title,
+  tabs: z.array(tab.pick({ id: true, label: true })).min(1).max(12),
+});
+
 export const customWorkbenchDefinition = z.strictObject({
   title,
   web: z.string().max(64_000),
@@ -40,8 +46,48 @@ export const customWorkbenchDefinition = z.strictObject({
 export const customWorkbenchPresetSchema = z.enum(['default', ...SECURITIES_WORKBENCH_ROLES]);
 export type CustomWorkbenchPreset = z.infer<typeof customWorkbenchPresetSchema>;
 
-export const updateCustomWorkbench = customWorkbenchDefinition.partial().strict();
+const recordForm = z.strictObject({
+  id: id.max(45),
+  label: tab.shape.label,
+  fields: z.array(field.extend({ kind: z.enum(['text', 'textarea', 'date']).optional() })).min(1).max(12),
+  chat_label: tab.shape.label.optional(),
+  position: z.number().int().min(0).max(11).optional().describe('Zero-based insertion index. Defaults to the first tab.'),
+});
+
+export const updateCustomWorkbench = customWorkbenchDefinition.partial().extend({
+  record_form: recordForm.optional().describe('Preferred shortcut to add one record form tab with a recent list, save and chat buttons. Choose a new ID. The host inserts the tab, collection and list_<id>/add_<id> tools. Omit tabs, collections, tools and web.'),
+});
 export type CustomWorkbenchDefinition = z.infer<typeof customWorkbenchDefinition>;
+
+export function applyWorkbenchPatch(current: CustomWorkbenchDefinition, patch: z.infer<typeof updateCustomWorkbench>): CustomWorkbenchDefinition {
+  const { record_form: form, ...changes } = updateCustomWorkbench.parse(patch);
+  const next = { ...current, ...changes };
+  if (!form) return next;
+  if (changes.tabs || changes.collections || changes.tools || changes.web !== undefined) {
+    throw new Error('record_form preserves existing pages and tools. Do not include tabs, collections, tools or web in the same update.');
+  }
+  const tabs = current.tabs?.slice() ?? [{ id: 'overview', label: current.title.slice(0, 24), web: current.web }];
+  const position = form.position ?? 0;
+  if (position > tabs.length) throw new Error('The form position exceeds the current tab count.');
+  const listId = 'list_' + form.id;
+  const addId = 'add_' + form.id;
+  if (tabs.some(item => item.id === form.id) || current.collections.some(item => item.id === form.id) ||
+      current.tools.some(item => item.id === listId || item.id === addId)) {
+    throw new Error('Use a new record_form ID. An existing tab, collection or tool already uses this identifier.');
+  }
+  tabs.splice(position, 0, { id: form.id, label: form.label, web: recordsPage(listId, addId, form) });
+  return {
+    ...next, tabs,
+    collections: [...current.collections, {
+      id: form.id, title: form.label, fields: form.fields.map(({ id, label, required }) => ({ id, label, required })),
+    }],
+    tools: [
+      ...current.tools,
+      { id: listId, description: `读取「${form.label}」最近保存的记录。`, collection: form.id, operation: 'list_records' },
+      { id: addId, description: `新增一条「${form.label}」记录，右侧列表会自动更新。`, collection: form.id, operation: 'add_record' },
+    ],
+  };
+}
 
 export function validateCustomWorkbench(definition: CustomWorkbenchDefinition, preset: CustomWorkbenchPreset): void {
   validateDashboardHtml(definition.web);
@@ -130,4 +176,144 @@ export function workbenchPreset(preset: CustomWorkbenchPreset): CustomWorkbenchD
       { id: addId, description: 'Add a workbench record to this project.', collection: collectionId, operation: 'add_record' },
     ],
   };
+}
+
+export function workbenchRecordsTab(definition: CustomWorkbenchDefinition) {
+  for (const collection of definition.collections) {
+    if (!collection.fields.some(field => field.id === 'description') ||
+        collection.fields.some(field => field.required && field.id !== 'description')) continue;
+    const tools = definition.tools.filter(tool => tool.collection === collection.id);
+    const list = tools.find(tool => tool.operation === 'list_records');
+    const add = tools.find(tool => tool.operation === 'add_record');
+    if (!list || !add) continue;
+    return { id: 'project-records', label: '项目清单', web: recordsPage(list.id, add.id) };
+  }
+  return undefined;
+}
+
+function escapeText(text: string): string {
+  return text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
+}
+
+function recordsPage(listId: string, addId: string, form?: z.infer<typeof recordForm>): string {
+  const controls = form ? form.fields.map(field => {
+    const attributes = `id="field-${field.id}" name="${field.id}" maxlength="4000"${field.required ? ' required' : ''}`;
+    const input = field.kind === 'textarea'
+      ? `<textarea ${attributes} rows="3"></textarea>`
+      : `<input type="${field.kind ?? 'text'}" ${attributes}>`;
+    return `<label for="field-${field.id}"><span>${escapeText(field.label)}</span>${field.required ? '' : '（选填）'}${input}</label>`;
+  }).join('') : '<input aria-label="跟进事项" placeholder="输入要跟进的事项" id="item" name="description" required maxlength="4000">';
+  return `<main class="wb-page">
+    <style>
+      #entry label{display:block;min-width:0}
+      #entry input,#entry textarea{display:block;flex:1;min-width:0;width:100%;padding:8px 10px;border:1px solid var(--wb-border);border-radius:6px;background:var(--wb-background)}
+      #entry label input,#entry textarea{margin-top:5px}
+      #pager[hidden]{display:none}
+      #items{display:grid;gap:8px;white-space:pre-wrap;overflow-wrap:anywhere}
+    </style>
+    <header class="wb-header"><h2>${form ? escapeText(form.label) : '项目清单'}</h2><button id="refresh">刷新</button></header>
+    ${form ? '' : '<p class="wb-muted">同一工作台的会话共用这份清单，最近添加的事项排在前面。</p>'}
+    <form class="${form ? 'wb-card' : 'wb-toolbar'}" id="entry">
+      ${controls}
+      <div class="wb-toolbar">
+        <button type="submit" class="wb-primary" id="add">${form ? '保存记录' : '添加事项'}</button>
+        ${form ? `<button type="button" id="discuss">${escapeText(form.chat_label ?? '让 AI 整理')}</button>` : ''}
+      </div>
+    </form>
+    <p role="status" id="status" class="wb-muted"></p>
+    <div id="pager" class="wb-toolbar" hidden>
+      <button id="previous">上一页</button>
+      <span id="page-count"></span>
+      <button id="next">下一页</button>
+    </div>
+    <div id="items"></div>
+    <button id="review">${form ? '在对话中整理已保存记录' : '在对话中整理清单'}</button>
+  </main>
+  <script>
+    const entry = document.getElementById('entry');
+    const status = document.getElementById('status');
+    const items = document.getElementById('items');
+    const add = document.getElementById('add');
+    const fields = entry.querySelectorAll('label');
+    const values = () => Object.fromEntries(new FormData(entry));
+    const pager = document.getElementById('pager');
+    const previous = document.getElementById('previous');
+    const next = document.getElementById('next');
+    const pageCount = document.getElementById('page-count');
+    let pages = [];
+    let page = 0;
+    function showPage(index) {
+      page = index;
+      pager.hidden = pages.length < 2;
+      previous.disabled = page === 0;
+      next.disabled = page + 1 >= pages.length;
+      pageCount.textContent = (page + 1) + ' / ' + pages.length;
+      items.replaceChildren();
+      for (const record of pages[page] ?? []) {
+        const row = document.createElement('div');
+        row.className = 'wb-card';
+        if (!fields.length) row.textContent = record.values.description;
+        for (const field of fields) {
+          const value = record.values[field.querySelector('input,textarea').name];
+          if (!value) continue;
+          const line = document.createElement('div');
+          line.textContent = field.querySelector('span').textContent + ' · ' + value;
+          row.appendChild(line);
+        }
+        items.appendChild(row);
+      }
+    }
+    previous.addEventListener('click', () => { if (page > 0) showPage(page - 1); });
+    next.addEventListener('click', () => { if (page + 1 < pages.length) showPage(page + 1); });
+    let request = 0;
+    async function load() {
+      const current = ++request;
+      status.textContent = '正在读取…';
+      try {
+        const records = await dashboard.readSlot('${listId}');
+        if (request !== current) return;
+        pages = [];
+        let pageChars = 0;
+        for (const record of records.toReversed()) {
+          const chars = Object.values(record.values).reduce((sum, value) => sum + value.length, 0);
+          if (!pages.length || pages.at(-1).length >= 10 || pageChars + chars > 64_000) {
+            pages.push([]);
+            pageChars = 0;
+          }
+          pages.at(-1).push(record);
+          pageChars += chars;
+        }
+        showPage(0);
+        status.textContent = records.length ? '最近 ' + records.length + ' 条${form ? '记录' : '事项'}' : '暂无${form ? '记录' : '事项'}';
+      } catch (error) {
+        if (request === current) status.textContent = error.message;
+      }
+    }
+    document.getElementById('refresh').addEventListener('click', load);
+    document.addEventListener('workbench-refresh', load);
+    entry.addEventListener('submit', async event => {
+      event.preventDefault();
+      if (add.disabled || !entry.reportValidity()) return;
+      const data = values();
+      if (!fields.length) data.description = data.description.trim();
+      if (!Object.values(data).some(value => value.trim())) { status.textContent = '请先填写内容'; return; }
+      const before = JSON.stringify(values());
+      add.disabled = true;
+      try {
+        await dashboard.writeSlot('${addId}', data);
+        if (before === JSON.stringify(values())) entry.reset();
+        await load();
+      } catch (error) { status.textContent = error.message; }
+      finally { add.disabled = false; }
+    });
+    document.getElementById('review').addEventListener('click', async () => {
+      try { await dashboard.submit('${listId}'); }
+      catch (error) { status.textContent = error.message; }
+    });
+    document.getElementById('discuss')?.addEventListener('click', async () => {
+      try { await dashboard.submit('${addId}', values()); }
+      catch (error) { status.textContent = error.message; }
+    });
+    load();
+  </script>`;
 }

@@ -28,6 +28,7 @@ import { IAgentToolActivationService } from '#/agent/toolActivation/toolActivati
 
 import { ISessionRequestAttributionService } from '#/session/requestAttribution/requestAttribution';
 import { IBootstrapService } from '#/app/bootstrap/bootstrap';
+import { ICustomWorkbench } from '#/app/custom-workbench/customWorkbenchService';
 import { visibilityClientKind } from '#/app/clientKind/clientKind';
 import {
   IManagedPolicyService,
@@ -379,6 +380,16 @@ export class AgentLoopService extends Disposable implements IAgentLoopService {
     this._register(this.catalog.onDidChange(() => {
       void this.profileAdapter.refreshBoundSubagentAllowlist().catch(() => {});
     }));
+    if (sessionContext.securitiesWorkbenchRole !== undefined) {
+      const workbenches = instantiation.invokeFunction(accessor => accessor.get(ICustomWorkbench));
+      this._register(workbenches.onDidChange(projectId => {
+        if (projectId !== sessionContext.workspaceId || !this.released || this.disposing) return;
+        const systemPrompt = this.getSystemPrompt();
+        if (loop.state.profile.systemPrompt === systemPrompt) return;
+        loop.setSystemPrompt(systemPrompt);
+        this.syncRequester();
+      }));
+    }
     this._register(this.discovery.onDidRetireModel(({ from, to }) => {
       if (this.profileAdapter.snapshot().modelAlias === from) void this.profileAdapter.setModel(to).catch(() => {});
     }));

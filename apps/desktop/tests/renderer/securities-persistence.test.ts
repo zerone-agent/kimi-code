@@ -91,6 +91,18 @@ describe('按真实项目恢复证券工作台', () => {
     }]);
   });
 
+  it('默认工作台冷恢复时跳过最近编辑的构建者会话', async () => {
+    const { sessions, anchor, restore } = setup();
+    anchor.metadata = { securities_workbench: {
+      version: 1, role: 'research', defaultAt: 1,
+      sessions: { editor: { customer: '', name: '构建者', archived: false, workbenchAuthoring: true } },
+    } };
+    sessions.push({ ...anchor, id: 'editor', workbenchCreationId: undefined, updatedAt: '2026-12-14T00:00:00Z' });
+    await restore();
+    expect(securities.desks[0]?.sessions.find(item => item.id === securities.sessionId)?.kimiSessionId).toBe('anchor');
+    expect(securities.builder).toBe(false);
+  });
+
   it('跳过普通项目、创建标记不符、归属不符以及未知岗位', async () => {
     const { api, workspace, anchor, restore } = setup();
     const root = workspace.root;
@@ -140,12 +152,13 @@ describe('按真实项目恢复证券工作台', () => {
       securities.defaultDeskId = desk.id;
       const draft = newSession(desk, '王女士');
       draft.draft = '私人草稿';
+      draft.runtimeWorkbenchId = 'enabled';
       sessions.push({ ...anchor, id: 'second', metadata: undefined, workbenchCreationId: undefined });
       expect(bindKimiSession(draft, 'second')).toBe(true);
       await nextTick();
       await vi.waitFor(() => expect(anchor.metadata?.securities_workbench).toMatchObject({
         name: '客户服务', defaultAt: expect.any(Number), heatmap: false,
-        sessions: { second: { customer: '王女士' } },
+        sessions: { second: { customer: '王女士', runtimeWorkbenchId: 'enabled' } },
       }));
       expect(JSON.stringify(anchor.metadata)).not.toContain('私人草稿');
       expect(warn).not.toHaveBeenCalled();
@@ -157,7 +170,7 @@ describe('按真实项目恢复证券工作台', () => {
     const restored = securities.desks[0]!;
     expect(restored).toMatchObject({ role: 'advisor', name: '客户服务', heatmap: false });
     expect(restored.id).toBe(securities.defaultDeskId);
-    expect(restored.sessions.find(item => item.customer === '王女士')?.kimiSessionId).toBe('second');
+    expect(restored.sessions.find(item => item.customer === '王女士')).toMatchObject({ kimiSessionId: 'second', runtimeWorkbenchId: 'enabled' });
   });
 
   it('保存中断保留本地修改，重连后重新读取元数据并补写', async () => {

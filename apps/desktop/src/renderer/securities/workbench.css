@@ -417,6 +417,7 @@ button.preset:hover { border-color: var(--color-accent-bd); }
   height: 24px;
   padding: 2px;
 }
+.panel-head .builder-open-project:disabled { opacity: .55; cursor: not-allowed; }
 .panel-head .builder-open-project { flex: none; width: auto; height: auto; white-space: nowrap; padding: 6px 10px; }
 .panel-head button svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
 .panel-tools {
@@ -1386,3 +1387,7 @@ th {
 .advisor-work-panel > .panel-body { background: var(--soft); }
 
 .saved-workbench-heading { margin: 28px 0 0; font-size: 18px; font-weight: 600; color: var(--ink); }
+
+.custom-error { color: var(--ink); padding: 10px 16px; overflow-wrap: anywhere; }
+.panel-head h2, .preset-domain { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.preset-copy { min-width: 0; overflow-wrap: anywhere; }

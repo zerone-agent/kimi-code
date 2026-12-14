@@ -660,7 +660,8 @@ export class AgentProfileService extends Disposable implements IAgentProfileServ
 
   getSystemPrompt(snapshot: ProfileBindingSnapshot = this.profileState): string {
     if (this.sessionContext.securitiesWorkbenchRole === undefined) return snapshot.systemPrompt;
-    const additions = this.instantiation.invokeFunction(accessor => accessor.get(ICustomWorkbench)).prompt(this.sessionContext.workspaceId);
+    const { workspaceId, sessionId } = this.sessionContext;
+    const additions = this.instantiation.invokeFunction(accessor => accessor.get(ICustomWorkbench)).prompt(workspaceId, sessionId);
     return additions ? `${snapshot.systemPrompt}\n\n${additions}` : snapshot.systemPrompt;
   }
 
