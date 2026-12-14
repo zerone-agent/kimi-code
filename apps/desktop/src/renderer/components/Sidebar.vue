@@ -500,6 +500,7 @@ async function chooseBackend(name: BackendName): Promise<void> {
   container-name: sidebar-header;
 }
 .side.macos-desktop .ch {
+  min-height: var(--panel-head-h, 48px);
   padding-top: 12px;
   padding-bottom: 12px;
   padding-left: 80px;
