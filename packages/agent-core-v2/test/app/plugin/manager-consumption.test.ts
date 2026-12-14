@@ -451,6 +451,34 @@ describe('PluginManager consumption plane', () => {
     expect(manager.enabledSystemPrompts()).toEqual([]);
   });
 
+  it('keeps workbench plugin contributions out of the global runtime', async () => {
+    const home = await makeKimiHome();
+    const root = await makePlugin('advisor', { skills: true });
+    try {
+      const manifest = {
+        name: 'advisor',
+        skills: './skills/',
+        systemPrompt: 'Use the selected project workbench.',
+        mcpServers: { example: { command: 'example-mcp' } },
+        workbench: { web: './index.html', tools: './tools.json' },
+      };
+      await Promise.all([
+        writeFile(path.join(root, 'kimi.plugin.json'), JSON.stringify(manifest)),
+        writeFile(path.join(root, 'index.html'), '<main>Advisor</main>'),
+        writeFile(path.join(root, 'tools.json'), '[]'),
+      ]);
+      const manager = new PluginManager({ kimiHomeDir: home });
+      await manager.load();
+      await manager.install(root);
+      expect(manager.get('advisor')?.manifest?.workbench).toBeDefined();
+      expect(manager.enabledSystemPrompts()).toEqual([]);
+      expect(manager.pluginSkillRoots()).toEqual([]);
+      expect(manager.enabledMcpServers()).toEqual({});
+    } finally {
+      await Promise.all([rm(home, { recursive: true, force: true }), rm(root, { recursive: true, force: true })]);
+    }
+  });
+
   it('setMcpServerEnabled() persists explicit MCP server state with cwd + env + runtime name', async () => {
     const home = await makeKimiHome();
     const root = await makePlugin('demo', {

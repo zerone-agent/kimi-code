@@ -23,7 +23,7 @@ import SecuritiesIcon from '../securities/SecuritiesIcon.vue';
 import SecuritiesHome from '../securities/SecuritiesHome.vue';
 import { listZeroneSkills, type ZeroneSkill } from '../securities/zeroneSkills';
 import { workbenchComposerMethods, workbenchSkillCatalog } from '../../securities/skillCatalog';
-import { workbenchRecommendations } from '../../securities/recommendations';
+import { workbenchBuilderRecommendations, workbenchRecommendations } from '../../securities/recommendations';
 import { roleNames, type Role as WorkbenchRole } from '../../securities/state';
 import { useSecurities } from '../securities/useSecurities';
 import { securitiesRoles } from '../securities/catalog';
@@ -70,6 +70,7 @@ const props = defineProps<{
   draftScopeKey?: string;
   workbenchSkillPicker?: boolean;
   workbenchRole?: WorkbenchRole;
+  workbenchBuilder?: boolean;
   standardWorkbenchLayout?: boolean;
   advisorExpandedWorkbench?: boolean;
   workbenchPicker?: boolean;
@@ -156,6 +157,10 @@ const skillCatalog = computed(() => props.workbenchRole && customWorkbenchLayout
   : undefined);
 const workbenchHome = computed(() => customWorkbenchLayout.value && !starting.value && !previewChatActive.value);
 const securitiesHome = computed(() => !customWorkbenchLayout.value && !starting.value && !previewChatActive.value);
+const recommendations = computed(() => {
+  if (props.workbenchBuilder) return securitiesHome.value ? workbenchBuilderRecommendations : undefined;
+  return workbenchHome.value && props.workbenchRole ? workbenchRecommendations[props.workbenchRole] : undefined;
+});
 const brandedHome = computed(() => workbenchHome.value || securitiesHome.value);
 const securitiesRoleLabel = computed(() => securitiesRoles.find(item => item.id === securities.role.value)?.title);
 const securitiesSelection = computed(() => securities.selectedByWorkspace.value[client.activeWorkspaceId.value ?? '']);
@@ -1116,7 +1121,7 @@ defineExpose({ revealWorkbenchTurn, loadComposerForEdit, prependComposerTaskProm
               :defer-submit-reset="true"
               :extra-builtin-commands="feedbackCommands"
               :extra-add-items="composerExtraAddItems"
-              :placeholder-text="customWorkbenchLayout && workbenchRole ? workbenchRecommendations[workbenchRole].placeholder : securitiesHome ? securitiesPlaceholder : undefined"
+              :placeholder-text="recommendations?.placeholder ?? (securitiesHome ? securitiesPlaceholder : undefined)"
               v-bind="screenshotProps"
               @snapshot-change="workbenchRole && emit('workbenchSnapshotChange', $event)"
               @submit="handleComposerSubmit"
@@ -1144,18 +1149,6 @@ defineExpose({ revealWorkbenchTurn, loadComposerForEdit, prependComposerTaskProm
                 </div>
               </template>
             </Composer>
-            <template v-if="workbenchHome && workbenchRole">
-              <section class="workbench-home-recommendations" aria-label="证券工作推荐">
-                <div class="workbench-home-heading"><strong>证券工作推荐</strong><span>{{ workbenchRecommendations[workbenchRole].group }}</span></div>
-                <div class="workbench-home-grid">
-                  <button v-for="(item, index) in workbenchRecommendations[workbenchRole].items" :key="item.title" type="button" class="workbench-home-card" :title="workbenchRole === 'sales' ? item.detail : item.prompt" @click="prependComposerTaskPrompt(item.prompt)">
-                    <span class="workbench-home-icon"><svg v-if="index === 0" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3v4a1 1 0 0 0 1 1h4" /><path d="M17 21h-10a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2h7l5 5v11a2 2 0 0 1 -2 2" /><path d="M9 9l1 0" /><path d="M9 13l6 0" /><path d="M9 17l6 0" /></svg><svg v-else-if="index === 1" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10a7 7 0 1 0 14 0a7 7 0 1 0 -14 0" /><path d="M21 21l-6 -6" /></svg><svg v-else viewBox="0 0 24 24" aria-hidden="true"><path d="M9.615 20h-2.615a2 2 0 0 1 -2 -2v-12a2 2 0 0 1 2 -2h8a2 2 0 0 1 2 2v8" /><path d="M14 19l2 2l4 -4" /><path d="M9 8h4" /><path d="M9 12h2" /></svg></span>
-                    <span class="workbench-home-copy"><strong>{{ item.title }}</strong><small>{{ workbenchRole === 'sales' ? item.detail : item.prompt }}</small></span>
-                    <svg class="workbench-home-arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12l14 0" /><path d="M13 18l6 -6" /><path d="M13 6l6 6" /></svg>
-                  </button>
-                </div>
-              </section>
-            </template>
             <template v-if="securitiesHome">
               <div v-if="!simpleChat" class="workspace-picker">
                 <label for="conversation-workspace">工作台</label>
@@ -1233,8 +1226,8 @@ defineExpose({ revealWorkbenchTurn, loadComposerForEdit, prependComposerTaskProm
                   {{ securitiesRoleLabel }} · {{ securitiesSelection?.title || '使用本台资料' }}
                 </button>
               </div>
-              <SecuritiesHome v-if="!simpleChat" @prompt="loadSecuritiesTask" />
-              <template v-else>
+              <SecuritiesHome v-if="!simpleChat && !workbenchBuilder" @prompt="loadSecuritiesTask" />
+              <template v-else-if="!workbenchBuilder">
                 <button class="securities-context chat-context" aria-label="查看工作上下文" type="button" aria-haspopup="dialog" @click="securitiesContextOpen = true">
                   <SecuritiesIcon name="message-circle" />
                   证券问答 · 灵感整理 · 日常交流
@@ -1276,6 +1269,18 @@ defineExpose({ revealWorkbenchTurn, loadComposerForEdit, prependComposerTaskProm
                 </div>
                 <template #foot><button class="securities-context-confirm" type="button" @click="securitiesContextOpen = false">完成</button></template>
               </Dialog>
+            </template>
+            <template v-if="recommendations">
+              <section class="workbench-home-recommendations" :aria-label="workbenchBuilder ? '构建推荐' : '证券工作推荐'">
+                <div class="workbench-home-heading"><strong>{{ workbenchBuilder ? '构建推荐' : '证券工作推荐' }}</strong><span>{{ recommendations.group }}</span></div>
+                <div class="workbench-home-grid">
+                  <button v-for="(item, index) in recommendations.items" :key="item.title" type="button" class="workbench-home-card" :title="(workbenchBuilder || workbenchRole === 'sales') ? item.detail : item.prompt" @click="workbenchBuilder ? emptyComposerRef?.insertPrompt?.(item.prompt, 'replace') : prependComposerTaskPrompt(item.prompt)">
+                    <span class="workbench-home-icon"><svg v-if="index === 0" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3v4a1 1 0 0 0 1 1h4" /><path d="M17 21h-10a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2h7l5 5v11a2 2 0 0 1 -2 2" /><path d="M9 9l1 0" /><path d="M9 13l6 0" /><path d="M9 17l6 0" /></svg><svg v-else-if="index === 1" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10a7 7 0 1 0 14 0a7 7 0 1 0 -14 0" /><path d="M21 21l-6 -6" /></svg><svg v-else viewBox="0 0 24 24" aria-hidden="true"><path d="M9.615 20h-2.615a2 2 0 0 1 -2 -2v-12a2 2 0 0 1 2 -2h8a2 2 0 0 1 2 2v8" /><path d="M14 19l2 2l4 -4" /><path d="M9 8h4" /><path d="M9 12h2" /></svg></span>
+                    <span class="workbench-home-copy"><strong>{{ item.title }}</strong><small>{{ (workbenchBuilder || workbenchRole === 'sales') ? item.detail : item.prompt }}</small></span>
+                    <svg class="workbench-home-arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12l14 0" /><path d="M13 18l6 -6" /><path d="M13 6l6 6" /></svg>
+                  </button>
+                </div>
+              </section>
             </template>
             <!-- Backdrop must live outside the composer card (container-type
                  captures position:fixed). -->

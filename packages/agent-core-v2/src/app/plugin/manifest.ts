@@ -22,6 +22,12 @@ export const PLUGIN_SYSTEM_PROMPT_MAX_BYTES = 32 * 1024;
 
 const relativePathListSchema = z.union([z.string(), z.array(z.string())]);
 
+const workbenchContributionSchema = z.strictObject({
+  web: z.string().trim().min(1),
+  tools: z.string().trim().min(1),
+  pages: z.string().trim().min(1).optional(),
+});
+
 export const PluginManifestFileSchema = z.object({
   name: z.string().trim().min(1).regex(PLUGIN_NAME_REGEX),
   version: z.string().optional(),
@@ -43,6 +49,7 @@ export const PluginManifestFileSchema = z.object({
   skillInstructions: z.string().optional(),
   systemPrompt: z.string().optional(),
   systemPromptPath: z.string().optional(),
+  workbench: workbenchContributionSchema.optional(),
 });
 
 export type PluginManifestFile = z.infer<typeof PluginManifestFileSchema>;
@@ -151,6 +158,10 @@ export async function parseManifest(pluginRoot: string): Promise<ParsedManifestR
   const systemPrompt = await readSystemPrompt(pluginRoot, raw, diagnostics);
 
   recordUnsupportedRuntimeFields(raw, diagnostics);
+  const workbench = await readWorkbench(pluginRoot, raw['workbench'], diagnostics);
+  if (raw['workbench'] !== undefined && !workbench) {
+    return { manifestKind, manifestPath, shadowedManifestPath, diagnostics };
+  }
 
   const manifest: PluginManifest = {
     name,
@@ -170,6 +181,7 @@ export async function parseManifest(pluginRoot: string): Promise<ParsedManifestR
     interface: readInterface(raw['interface']),
     skillInstructions,
     systemPrompt,
+    ...(workbench ? { workbench } : {}),
   };
 
   const interfaceLocales = await readInterfaceLocales(pluginRoot, manifest, diagnostics);
@@ -271,6 +283,30 @@ async function resolvePluginPathField(input: {
     return undefined;
   }
   return real;
+}
+
+async function readWorkbench(
+  pluginRoot: string,
+  raw: unknown,
+  diagnostics: PluginDiagnostic[],
+): Promise<PluginManifest['workbench']> {
+  if (raw === undefined) return undefined;
+  const parsed = workbenchContributionSchema.safeParse(raw);
+  if (!parsed.success) {
+    diagnostics.push({ severity: 'error', message: '"workbench" requires web and tools asset paths' });
+    return undefined;
+  }
+  const assets = await Promise.all((['web', 'tools', 'pages'] as const).map(async field => {
+    const value = parsed.data[field];
+    if (value === undefined) return undefined;
+    const name = `workbench.${field}`;
+    const asset = await resolvePluginPathField({ pluginRoot, field: name, value, diagnostics });
+    if (asset && (await stat(asset).catch(() => undefined))?.isFile()) return asset;
+    diagnostics.push({ severity: 'error', message: `"${name}" must reference a file inside the plugin` });
+    return undefined;
+  }));
+  const [web, tools, pages] = assets;
+  return web && tools && (!parsed.data.pages || pages) ? { web, tools, ...(pages ? { pages } : {}) } : undefined;
 }
 
 function readSessionStart(

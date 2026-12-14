@@ -1,5 +1,5 @@
 import { JSDOM } from 'jsdom';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { dashboardSandboxDocument, isDashboardBridgeMessage, sanitizeDashboardMarkup } from '../src/lib/dashboardSandbox';
 import { widgetConfigSchema } from '../src/api/dashboard';
 
@@ -21,6 +21,82 @@ describe('dashboard sandbox document', () => {
     expect(isDashboardBridgeMessage({ version: 1, channel: 'one', action: 'save-state', id: 1 }, 'one')).toBe(true);
     for (const input of [null, { version: 2, channel: 'one', action: 'save-state' }, { version: 1, channel: 'other', action: 'read-state' }, { version: 1, channel: 'one', action: 'read-state', id: -1 }]) {
       expect(isDashboardBridgeMessage(input, 'one')).toBe(false);
+    }
+  });
+
+  function testFrame(html: string) {
+    const postMessage = vi.fn();
+    let render!: (focus?: string) => void;
+    const source = dashboardSandboxDocument(html, 'instance', widgetConfigSchema.parse({}));
+    const { window } = new JSDOM(source, {
+      runScripts: 'dangerously',
+      beforeParse(view) {
+        view.URL.createObjectURL = () => 'blob:test';
+        view.URL.revokeObjectURL = () => {};
+        Object.defineProperty(view, 'Worker', { value: class extends view.EventTarget {
+          constructor() {
+            super();
+            render = focus => { this.dispatchEvent(new view.MessageEvent('message', { data: { kind: 'render', html, focus } })); };
+          }
+          postMessage = postMessage;
+        } });
+      },
+    });
+    return { window, postMessage, render };
+  }
+
+  it('preserves workbench form constraints and follows focus requests in the rendered frame', () => {
+    const { window, postMessage, render } = testFrame('<form data-dashboard-node="1"><input required maxlength="24" data-dashboard-node="2"><button data-dashboard-node="3">保存</button><p hidden>已保存</p></form>');
+    try {
+      const button = window.document.querySelector('button')!;
+      button.focus();
+      button.click();
+      expect(postMessage).toHaveBeenLastCalledWith(expect.objectContaining({ type: 'click', submitForm: false }));
+      render('2');
+      const input = window.document.querySelector('input')!;
+      expect(input.maxLength).toBe(24);
+      expect(window.document.querySelector('p')?.hidden).toBe(true);
+      expect(window.document.activeElement).toBe(input);
+      input.value = '样例';
+      window.document.querySelector('button')!.click();
+      expect(postMessage).toHaveBeenLastCalledWith(expect.objectContaining({ type: 'click', submitForm: true }));
+    } finally {
+      window.close();
+    }
+  });
+
+  it('forwards submit controls to the isolated worker without relying on native form navigation', () => {
+    const { window, postMessage } = testFrame('<form data-dashboard-node="1"><input data-dashboard-node="2"><button data-dashboard-node="3"><span data-dashboard-node="4">Save</span></button><button type="button" data-dashboard-node="5">Other</button></form>');
+    try {
+      const input = window.document.querySelector('input')!;
+      const send = window.document.querySelector('span')!;
+      const click = new window.MouseEvent('click', { bubbles: true, cancelable: true });
+      send.dispatchEvent(click);
+      expect(click.defaultPrevented).toBe(true);
+      expect(postMessage).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ node: '4', type: 'click', submitForm: true }));
+      input.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+      expect(postMessage).toHaveBeenLastCalledWith(expect.objectContaining({ node: '2', type: 'keydown', submitForm: true }));
+      input.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', isComposing: true, bubbles: true }));
+      window.document.querySelector('button[type=button]')!.click();
+      expect(postMessage.mock.calls.slice(2).some(([event]) => event.submitForm)).toBe(false);
+    } finally {
+      window.close();
+    }
+  });
+
+  it('only forwards a payload-free workbench refresh from the current parent channel', () => {
+    const { window, postMessage } = testFrame('<input>');
+    try {
+      const data = { version: 1, action: 'workbench-refresh', channel: 'instance' };
+      window.dispatchEvent(new window.MessageEvent('message', { data }));
+      for (const change of [{ version: 2 }, { channel: 'previous' }, { id: 2 }, { action: 'other' }]) {
+        window.dispatchEvent(new window.MessageEvent('message', { source: window.parent, data: { ...data, ...change } }));
+      }
+      expect(postMessage).not.toHaveBeenCalled();
+      window.dispatchEvent(new window.MessageEvent('message', { source: window.parent, data: { ...data, extra: 'private' } }));
+      expect(postMessage).toHaveBeenCalledExactlyOnceWith({ kind: 'workbench-refresh' });
+    } finally {
+      window.close();
     }
   });
 

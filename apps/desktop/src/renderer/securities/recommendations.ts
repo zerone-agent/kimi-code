@@ -9,6 +9,27 @@ export interface WorkbenchRecommendation {
   prompt: string;
 }
 
+export const workbenchBuilderRecommendations = {
+  group: '页面 · 页签 · 工具',
+  placeholder: '描述你想怎么改这个工作台…',
+  items: [
+    {
+      title: '调整页面布局',
+      detail: '重新安排卡片、列表和常用操作',
+      prompt: '请先读取当前工作台草稿，把首页最常用的操作放在顶部，调整卡片和列表的层级与间距。保留现有数据来源和功能，把新版保存为草稿供我预览。',
+    },
+    {
+      title: '增删和整理页签',
+      detail: '新增、合并或重排页签，理顺工作流程',
+      prompt: '请先读取当前工作台草稿和页签清单，按实际使用顺序提出增删、合并或重排页签的方案。说明每个变动影响哪些功能，等我确认后再修改草稿。',
+    },
+    {
+      title: '配置专用工具',
+      detail: '梳理工具输入、输出及关联的 Skills 和 Prompts',
+      prompt: '请先读取当前工作台草稿，找出一个适合交给专用工具的重复任务。提出工具的输入、结构化输出、读取和写入范围，以及需要配套修改的 Skills 或 Prompts，等我确认后再修改草稿。',
+    },
+  ],
+};
 export const workbenchRecommendations: Record<Role, { group: string; placeholder: string; items: WorkbenchRecommendation[] }> = {
   research: {
     group: '晨会 · 行业 · 公司',

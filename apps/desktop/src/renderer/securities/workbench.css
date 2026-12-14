@@ -55,6 +55,16 @@ button.preset:hover { border-color: var(--color-accent-bd); }
 .preset-copy small { display: block; padding: 8px 0; color: var(--muted); font-size: 12px; }
 .preset-footer { display: flex; align-items: center; justify-content: space-between; gap: 12px; border-top: 1px solid var(--line); margin-top: auto; padding: 8px 0 12px; font-size: 12px; color: var(--muted); }
 .preset-footer strong { color: var(--accent); font-weight: 500; white-space: nowrap; }
+.preset-intro { display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 12px; }
+.preset-intro .subtle { margin: 9px 0 0; font-size: 14px; line-height: 1.8; }
+.preset-footer { flex-wrap: wrap; }
+.preset-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 4px 12px; margin-left: auto; }
+.preset-actions button { appearance: none; border: 0; background: transparent; box-shadow: none; color: var(--accent); font: inherit; font-weight: 500; padding: 3px 0; cursor: pointer; }
+.preset-actions button:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 2px; }
+.preset-actions button:hover { text-decoration: underline; }
+.preset-hub { border: 1px solid var(--line); border-radius: 6px; padding: 6px 10px; background: var(--paper); color: var(--accent); }
+.preset-hub:hover { border-color: var(--color-accent-bd); background: var(--soft); }
+
 .presets > .note { margin-top: 24px; font-size: 12px; }
 .conversation {
   flex: 1;
@@ -407,6 +417,8 @@ button.preset:hover { border-color: var(--color-accent-bd); }
   height: 24px;
   padding: 2px;
 }
+.panel-head .builder-open-project:disabled { opacity: .55; cursor: not-allowed; }
+.panel-head .builder-open-project { flex: none; width: auto; height: auto; white-space: nowrap; padding: 6px 10px; }
 .panel-head button svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
 .panel-tools {
   flex: none;
@@ -1373,3 +1385,9 @@ th {
 .advisor-work-panel { background: var(--paper); }
 .advisor-work-panel > :is(.panel-head, .tabs) { background: var(--paper); }
 .advisor-work-panel > .panel-body { background: var(--soft); }
+
+.saved-workbench-heading { margin: 28px 0 0; font-size: 18px; font-weight: 600; color: var(--ink); }
+
+.custom-error { color: var(--ink); padding: 10px 16px; overflow-wrap: anywhere; }
+.panel-head h2, .preset-domain { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.preset-copy { min-width: 0; overflow-wrap: anywhere; }

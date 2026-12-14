@@ -1,3 +1,4 @@
+import { ICustomWorkbench } from '#/app/custom-workbench/customWorkbenchService';
 import { randomUUID } from 'node:crypto';
 
 import { join } from 'pathe';
@@ -805,6 +806,9 @@ export class SessionLifecycleService extends Disposable implements ISessionLifec
       await dirs.ready;
       await dirs.mergeAdditionalDirs(environment?.cwd ?? opts.workDir, opts.additionalDirs ?? []);
       const role = project?.securitiesWorkbenchRole;
+      if (role) {
+        await this.instantiation.invokeFunction(accessor => accessor.get(ICustomWorkbench)).loadBinding(workspaceId);
+      }
       ctx = makeSessionContext({
         ...(role ? { securitiesWorkbenchRole: role } : {}),
         sessionId: opts.sessionId,

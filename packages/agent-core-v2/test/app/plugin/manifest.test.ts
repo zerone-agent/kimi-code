@@ -17,6 +17,42 @@ describe('plugin manifest parser', () => {
     await rm(dir, { recursive: true, force: true });
   });
 
+  it('reads workbench assets alongside existing skills and prompts', async () => {
+    await mkdir(join(dir, 'skills'));
+    await writeFile(join(dir, 'page.html'), '<main>Follow-up</main>');
+    await writeFile(join(dir, 'tools.json'), '{}');
+    await writeFile(join(dir, 'kimi.plugin.json'), JSON.stringify({
+      name: 'sample-workbench',
+      skills: ['./skills'],
+      systemPrompt: 'Review the project record.',
+      workbench: { web: './page.html', tools: './tools.json' },
+    }));
+
+    const result = await parseManifest(dir);
+    const root = await realpath(dir);
+    expect(result.manifest).toMatchObject({
+      skills: [join(root, 'skills')],
+      systemPrompt: 'Review the project record.',
+      workbench: { web: join(root, 'page.html'), tools: join(root, 'tools.json') },
+    });
+    expect(result.diagnostics).toEqual([]);
+  });
+
+  it.each([
+    { web: './../outside.html', tools: './tools.json' },
+    { web: './page.html', tools: './missing.json' },
+    { web: './page.html' },
+  ])('rejects an invalid workbench contribution %j', async workbench => {
+    await writeFile(join(dir, 'page.html'), '<main>Follow-up</main>');
+    await writeFile(join(dir, 'tools.json'), '{}');
+    await writeFile(join(dir, 'kimi.plugin.json'), JSON.stringify({ name: 'sample-workbench', workbench }));
+    const result = await parseManifest(dir);
+    expect(result.manifest).toBeUndefined();
+    expect(result.diagnostics).toEqual(expect.arrayContaining([
+      expect.objectContaining({ severity: 'error', message: expect.stringContaining('workbench') }),
+    ]));
+  });
+
   it('reads recursive command entries and valid hooks', async () => {
     await mkdir(join(dir, 'commands', 'frontend'), { recursive: true });
     await writeFile(join(dir, 'commands', 'frontend', 'component.md'), '# Component', 'utf8');

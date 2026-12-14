@@ -1,6 +1,6 @@
 import type { DashboardWidgetConfig } from '../api/dashboard';
 
-export function installDashboardWorker(parseHtml: (html: string) => Window & typeof globalThis, html: string, config: DashboardWidgetConfig) {
+export function installDashboardWorker(parseHtml: (html: string) => Window & typeof globalThis, html: string, config: DashboardWidgetConfig, formTools: readonly string[] = []) {
   const host = globalThis as unknown as {
     postMessage(value: unknown): void;
     addEventListener(type: 'message', listener: (event: MessageEvent<Record<string, unknown>>) => void): void;
@@ -15,6 +15,7 @@ export function installDashboardWorker(parseHtml: (html: string) => Window & typ
   let ready = false;
   let readyState: DocumentReadyState = 'loading';
   let eventSequence = 0;
+  let triggeringForm: HTMLFormElement | null = null;
   const elements = new Map<string, Element>();
   const identities = new WeakMap<Element, string>();
   const initializedSelects = new WeakSet<HTMLSelectElement>();
@@ -33,7 +34,13 @@ export function installDashboardWorker(parseHtml: (html: string) => Window & typ
     saveDraft: (state: unknown) => request('save-draft', state),
     quotes: () => request('quotes'),
     readSlot: (id: string) => request('read-slot', { id }),
-    submit: (id: string) => request('submit', { id }),
+    writeSlot: (id: string, values: unknown) => request('write-slot', { id, values }),
+    readAdvisorSource: (id: string) => request('read-advisor-source', { id }),
+    submit: (id: string, values?: Record<string, string>) => {
+      if (!formTools.includes(id)) return request('submit', { id });
+      const fields = values ?? (triggeringForm ? Object.fromEntries(new view.FormData(triggeringForm)) : undefined);
+      return request('submit', fields && Object.keys(fields).length ? { id, values: fields } : { id });
+    },
   });
   Object.defineProperty(view, 'dashboard', { value: dashboard, configurable: true });
   Object.defineProperty(document, 'readyState', { get: () => readyState });
@@ -53,6 +60,19 @@ export function installDashboardWorker(parseHtml: (html: string) => Window & typ
     configurable: true,
     get(this: HTMLInputElement) { return this.getAttribute('value') ?? (['checkbox', 'radio'].includes(this.type) ? 'on' : ''); },
     set(this: HTMLInputElement, value: unknown) { this.setAttribute('value', String(value)); },
+  });
+  for (const field of document.querySelectorAll('textarea')) {
+    const decoded = document.createElement('span');
+    decoded.innerHTML = field.innerHTML.replaceAll('<', '&lt;');
+    field.value = (decoded.textContent ?? '').replace(/^\r?\n/, '');
+  }
+  Object.defineProperty(view.HTMLTextAreaElement.prototype, 'toString', {
+    configurable: true,
+    value(this: HTMLTextAreaElement) {
+      const copy = this.cloneNode(false) as HTMLTextAreaElement;
+      copy.textContent = '\n' + this.value;
+      return view.HTMLElement.prototype.toString.call(copy);
+    },
   });
   Object.defineProperty(view.HTMLOptionElement.prototype, 'value', {
     configurable: true,
@@ -106,6 +126,79 @@ export function installDashboardWorker(parseHtml: (html: string) => Window & typ
   const scheduleRender = () => {
     if (renderTimer === undefined) renderTimer = setTimeout(render, 16);
   };
+  type Field = HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement;
+  const disabled = (field: HTMLElement) => !!field.closest('[disabled]:is(input, textarea, select, button, fieldset), datalist');
+  Object.defineProperty(view, 'FormData', {
+    configurable: true,
+    writable: true,
+    value: class extends view.FormData {
+      constructor(form?: HTMLFormElement, submitter?: HTMLElement) {
+        super();
+        if (form === undefined) return;
+        if (form.localName !== 'form') throw new TypeError('Expected a form element');
+        for (const field of form.querySelectorAll<Field | HTMLButtonElement>('input, textarea, select, button')) {
+          if (!field.name || disabled(field)) continue;
+          if (field.localName === 'button' || ['button', 'submit', 'reset', 'image', 'file'].includes(field.type)) {
+            if (field === submitter) this.append(field.name, field.getAttribute('value') ?? '');
+          } else if (field instanceof view.HTMLSelectElement) {
+            for (const option of field.selectedOptions) {
+              if (!option.closest('option[disabled], optgroup[disabled]')) this.append(field.name, option.value);
+            }
+          } else if (!(field instanceof view.HTMLInputElement && ['checkbox', 'radio'].includes(field.type) && !field.checked)) {
+            this.append(field.name, field.value);
+          }
+        }
+      }
+    },
+  });
+  const defaults = new WeakMap<Element, () => void>();
+  let focusTarget: Element | undefined;
+  function requestFocus(event: Event) {
+    if (!(event.target instanceof view.HTMLElement) || disabled(event.target)) return;
+    focusTarget = event.target;
+    scheduleRender();
+  }
+  function prepareForm(form: HTMLFormElement) {
+    form.reset = () => {
+      if (!form.dispatchEvent(new view.Event('reset', { bubbles: true, cancelable: true }))) return;
+      for (const field of form.querySelectorAll('input, textarea, option')) defaults.get(field)?.();
+    };
+    function invalidField() {
+      const controls = Array.from(form.querySelectorAll<Field>('input, textarea, select'));
+      return controls.find(field => {
+        if (disabled(field) || field.hasAttribute('readonly') || field.type === 'hidden') return false;
+        const limit = field.getAttribute('maxlength');
+        if (limit !== null && field.value.length > Number(limit)) return true;
+        if (!field.hasAttribute('required')) return false;
+        if (field instanceof view.HTMLInputElement) {
+          if (field.type === 'checkbox') return !field.checked;
+          if (field.type === 'radio') return !controls.some(peer =>
+            peer instanceof view.HTMLInputElement && peer.type === 'radio' && peer.name === field.name && peer.checked);
+        }
+        return !field.value;
+      });
+    }
+    form.checkValidity = () => !invalidField();
+    form.reportValidity = () => {
+      const invalid = invalidField();
+      invalid?.focus();
+      return !invalid;
+    };
+  }
+  function prepareElement(element: Element) {
+    if (element.localName === 'form') prepareForm(element as HTMLFormElement);
+    if (element instanceof view.HTMLElement) element.addEventListener('focus', requestFocus);
+    if (element instanceof view.HTMLInputElement) {
+      const { value, checked } = element;
+      defaults.set(element, () => { element.value = value; element.checked = checked; });
+    } else if (element instanceof view.HTMLTextAreaElement) {
+      const value = element.value;
+      defaults.set(element, () => { element.value = value; });
+    } else if (element instanceof view.HTMLOptionElement) {
+      const selected = element.selected;
+      defaults.set(element, () => { element.selected = selected; });
+    }
+  }
   const observer = new view.MutationObserver(scheduleRender);
   function render() {
     if (renderTimer !== undefined) clearTimeout(renderTimer);
@@ -119,11 +212,17 @@ export function installDashboardWorker(parseHtml: (html: string) => Window & typ
     }
     for (const element of document.querySelectorAll('*')) {
       let id = identities.get(element);
-      if (!id) { id = String(++elementSequence); identities.set(element, id); }
+      if (!id) {
+        id = String(++elementSequence);
+        identities.set(element, id);
+        prepareElement(element);
+      }
       element.setAttribute('data-dashboard-node', id);
       elements.set(id, element);
     }
-    post({ kind: 'render', eventSequence, html: document.head.innerHTML + document.body.innerHTML });
+    const focus = focusTarget && identities.get(focusTarget);
+    focusTarget = undefined;
+    post({ kind: 'render', eventSequence, focus, html: document.head.innerHTML + document.body.innerHTML });
     observer.observe(document.documentElement, { subtree: true, childList: true, attributes: true, characterData: true });
   }
   host.addEventListener('unhandledrejection', event => {
@@ -133,6 +232,10 @@ export function installDashboardWorker(parseHtml: (html: string) => Window & typ
   host.addEventListener('message', event => {
     const message = event.data;
     if (message['kind'] === 'ping') { post({ kind: 'pong' }); return; }
+    if (message['kind'] === 'workbench-refresh') {
+      document.dispatchEvent(new view.Event('workbench-refresh'));
+      return;
+    }
     if (message['kind'] === 'response' && typeof message['id'] === 'number') {
       const item = pending.get(message['id']);
       if (!item) return;
@@ -154,7 +257,20 @@ export function installDashboardWorker(parseHtml: (html: string) => Window & typ
     const forwarded = new view.Event(message['type'], { bubbles: true, cancelable: true });
     if (typeof message['key'] === 'string') Object.defineProperty(forwarded, 'key', { value: message['key'] });
     if (typeof message['isComposing'] === 'boolean') Object.defineProperty(forwarded, 'isComposing', { value: message['isComposing'] });
-    element.dispatchEvent(forwarded);
+    triggeringForm = forwarded.type === 'click' || forwarded.type === 'submit' || message['submitForm'] === true
+      ? element.closest('form') : null;
+    try {
+      element.dispatchEvent(forwarded);
+      if (message['submitForm'] === true && !forwarded.defaultPrevented && triggeringForm?.isConnected) {
+        const submit = new view.Event('submit', { bubbles: true, cancelable: true });
+        const submitter = forwarded.type === 'click' ? element.closest('button, input')
+          : triggeringForm.querySelector('button:not([type]), button[type=submit], input[type=submit]');
+        Object.defineProperty(submit, 'submitter', { value: submitter });
+        triggeringForm.dispatchEvent(submit);
+      }
+    } finally {
+      triggeringForm = null;
+    }
     scheduleRender();
   });
   render();

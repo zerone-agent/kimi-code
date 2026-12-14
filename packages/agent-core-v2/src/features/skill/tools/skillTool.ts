@@ -66,12 +66,16 @@ export async function executeModelSkill(
   parentWorkspaceDir?: string,
 ): Promise<ExecutableToolResult> {
   await catalog.ready;
-  const skill = args.path === undefined && parentWorkspaceDir !== undefined
+  let skill = args.path === undefined && parentWorkspaceDir !== undefined
     ? catalog.catalog.listSkills().find((candidate) =>
         candidate.workspaceDir === parentWorkspaceDir &&
         normalizeSkillName(candidate.name) === normalizeSkillName(args.skill)
       ) ?? catalog.catalog.getSkill(args.skill)
     : catalog.catalog.getSkill(args.skill, args.path);
+  if (!skill && args.path !== undefined) {
+    const named = catalog.catalog.getSkill(args.skill);
+    if (named?.plugin?.invocationRoot === args.path) skill = named;
+  }
   if (skill === undefined) {
     if (catalog.catalog.isDisabled(args.skill, args.path)) {
       return errorResult(`Skill "${args.skill}" is disabled.`);

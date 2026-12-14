@@ -43,6 +43,7 @@ import { IConfigService } from '#/app/config/config';
 import type { LoopControl } from '#/agent/loop/loopControlConfig';
 import { IAgentEnvironmentService } from '#/agent/environmentBinding/agentEnvironment';
 import { EnvironmentWorkspaceView } from '#/environment/environmentWorkspaceView';
+import { ICustomWorkbench } from '#/app/custom-workbench/customWorkbenchService';
 import { ISessionContext } from '#/session/sessionContext/sessionContext';
 import type { ToolSource } from '#/tool/toolContract';
 import { ISessionWorkspaceContext } from '#/session/workspaceContext/workspaceContext';
@@ -658,7 +659,10 @@ export class AgentProfileService extends Disposable implements IAgentProfileServ
   }
 
   getSystemPrompt(snapshot: ProfileBindingSnapshot = this.profileState): string {
-    return snapshot.systemPrompt;
+    if (this.sessionContext.securitiesWorkbenchRole === undefined) return snapshot.systemPrompt;
+    const { workspaceId, sessionId } = this.sessionContext;
+    const additions = this.instantiation.invokeFunction(accessor => accessor.get(ICustomWorkbench)).prompt(workspaceId, sessionId);
+    return additions ? `${snapshot.systemPrompt}\n\n${additions}` : snapshot.systemPrompt;
   }
 
   getActiveToolNames(snapshot: ProfileBindingSnapshot = this.profileState): readonly string[] | undefined {

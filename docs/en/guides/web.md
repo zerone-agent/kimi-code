@@ -155,6 +155,8 @@ For an open-source finance skill, preview the instructions and choose **安装�
 
 **上传技能** (Upload skill) accepts Markdown files and ZIP archives containing one `SKILL.md`. Uploads are limited to 5 MB and skill instructions to 1 MB. Review the name, purpose and instructions, then choose **安装到我的技能** (Install to my skills). Instructions are added to the conversation as a prompt. Role selections, workspace associations and manually uploaded skills are stored in the current browser. Native skills are installed on the server and managed under **Plugins** in Settings.
 
+In **Work → Workbench**, select **Customize workbench** on a preset card or **Derive from this version** on a saved card. Confirm to open a new builder session based on that card. Describe changes to pages, tabs, skills, prompts, or dedicated tools in the conversation, or select a recommendation to fill in an editable prompt. Review the draft in the right pane, then select **Enable in project** when it is ready. Sessions in that project share the enabled workbench version. Publishing through Workbench Hub is planned.
+
 ## Dashboard {#workspace-dashboard}
 
 Select **Work → Dashboard** in the sidebar. Your first visit opens the securities preset with global indices, a watchlist, daily candles and volume, an A-share sample heatmap, and market clocks. The dashboard interface is in Chinese. Saved market cards remain accessible from the dashboard list.

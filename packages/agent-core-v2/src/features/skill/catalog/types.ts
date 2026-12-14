@@ -54,6 +54,7 @@ export interface SkillRoot {
 export interface SkillPluginContext {
   readonly id: string;
   readonly instructions?: string;
+  readonly invocationRoot?: string;
 }
 
 export interface SkippedSkill {

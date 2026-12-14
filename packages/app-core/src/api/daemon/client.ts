@@ -1985,6 +1985,18 @@ export class DaemonKimiWebApi implements KimiWebApi {
     return this.http.getBlob(`/workspaces/${encodeURIComponent(workspaceId)}/advisor/visits/${encodeURIComponent(roundId)}/evidence/${encodeURIComponent(evidenceId)}/file`);
   }
 
+  listCustomWorkbenchRecords(workspaceId: string, input: Parameters<KimiWebApi['listCustomWorkbenchRecords']>[1]): ReturnType<KimiWebApi['listCustomWorkbenchRecords']> {
+    return this.http.post(`/workspaces/${encodeURIComponent(workspaceId)}/custom-workbench/records`, input);
+  }
+
+  getCustomWorkbench(workspaceId: string): ReturnType<KimiWebApi['getCustomWorkbench']> {
+    return this.http.get(`/workspaces/${encodeURIComponent(workspaceId)}/custom-workbench`);
+  }
+
+  updateCustomWorkbench(workspaceId: string, action: Parameters<KimiWebApi['updateCustomWorkbench']>[1]): ReturnType<KimiWebApi['updateCustomWorkbench']> {
+    return this.http.post(`/workspaces/${encodeURIComponent(workspaceId)}/custom-workbench`, action);
+  }
+
   async listAdvisorVisits(workspaceId: string): Promise<AppAdvisorVisit[]> {
     return this.http.get<AppAdvisorVisit[]>(`/workspaces/${encodeURIComponent(workspaceId)}/advisor/visits`);
   }

@@ -549,9 +549,15 @@ export class PluginManager {
     return { added, removed, errors };
   }
 
+  private *ordinaryRuntimeRecords(): Iterable<PluginRecord> {
+    for (const record of this.activeRecords().values()) {
+      if (!record.manifest?.workbench) yield record;
+    }
+  }
+
   enabledHooks(managed = false): readonly HookDef[] {
     const out: HookDef[] = [];
-    for (const record of this.activeRecords().values()) {
+    for (const record of this.ordinaryRuntimeRecords()) {
       if ((record.managed === true) !== managed) continue;
       if (!record.enabled || record.state !== 'ok' || record.manifest === undefined) continue;
       for (const hook of record.manifest.hooks ?? []) {
@@ -574,7 +580,7 @@ export class PluginManager {
 
   async enabledCommands(): Promise<readonly PluginCommandDef[]> {
     const out: PluginCommandDef[] = [];
-    for (const record of this.activeRecords().values()) {
+    for (const record of this.ordinaryRuntimeRecords()) {
       if (!record.enabled || record.state !== 'ok' || record.manifest === undefined) continue;
       for (const entry of record.manifest.commands ?? []) {
         const def = await loadPluginCommand({
@@ -590,7 +596,7 @@ export class PluginManager {
 
   pluginSkillRoots(managed = false): readonly SkillRoot[] {
     const roots: SkillRoot[] = [];
-    for (const record of this.activeRecords().values()) {
+    for (const record of this.ordinaryRuntimeRecords()) {
       if ((record.managed === true) !== managed) continue;
       if (!record.enabled || record.state !== 'ok' || record.manifest === undefined) continue;
       for (const dir of record.manifest.skills ?? []) {
@@ -611,7 +617,7 @@ export class PluginManager {
 
   pluginAgentRoots(managed = false): readonly PluginAgentRoot[] {
     const roots: PluginAgentRoot[] = [];
-    for (const record of this.activeRecords().values()) {
+    for (const record of this.ordinaryRuntimeRecords()) {
       if ((record.managed === true) !== managed) continue;
       if (!record.enabled || record.state !== 'ok' || record.manifest === undefined) continue;
       for (const dir of record.manifest.agents ?? []) {
@@ -627,7 +633,7 @@ export class PluginManager {
 
   enabledSessionStarts(): readonly EnabledPluginSessionStart[] {
     const out: EnabledPluginSessionStart[] = [];
-    for (const record of this.activeRecords().values()) {
+    for (const record of this.ordinaryRuntimeRecords()) {
       if (!record.enabled || record.state !== 'ok') continue;
       const skill = record.manifest?.sessionStart?.skill;
       if (skill === undefined) continue;
@@ -638,7 +644,7 @@ export class PluginManager {
 
   enabledSystemPrompts(): readonly EnabledPluginSystemPrompt[] {
     const out: EnabledPluginSystemPrompt[] = [];
-    for (const record of this.activeRecords().values()) {
+    for (const record of this.ordinaryRuntimeRecords()) {
       if (record.managed === true) continue;
       if (!record.enabled || record.state !== 'ok') continue;
       const content = record.manifest?.systemPrompt;
@@ -650,7 +656,7 @@ export class PluginManager {
 
   enabledMcpServers(managed = false): Record<string, McpServerConfig> {
     const out: Record<string, McpServerConfig> = {};
-    for (const record of this.activeRecords().values()) {
+    for (const record of this.ordinaryRuntimeRecords()) {
       if ((record.managed === true) !== managed) continue;
       if (!record.enabled || record.state !== 'ok' || record.manifest === undefined) continue;
       for (const [name, config] of Object.entries(record.manifest.mcpServers ?? {})) {
@@ -671,7 +677,7 @@ export class PluginManager {
 
   mcpServerEntries(): readonly PluginMcpServerEntry[] {
     const out: PluginMcpServerEntry[] = [];
-    for (const record of this.activeRecords().values()) {
+    for (const record of this.ordinaryRuntimeRecords()) {
       if (record.state !== 'ok' || record.manifest === undefined) continue;
       for (const [name, config] of Object.entries(record.manifest.mcpServers ?? {})) {
         const enabled = record.enabled && isMcpServerEnabled(record, name, config);
