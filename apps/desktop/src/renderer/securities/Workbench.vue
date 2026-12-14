@@ -651,7 +651,8 @@ function confirmCreate(): void {
 function fillPrompt(prompt: string, target?: AppAdvisorTaskTarget): void {
   if (!session.value) return;
   if (slots.conversation) {
-    emit('taskPrompt', prompt, session.value.id, target);
+    if (target) emit('taskPrompt', prompt, session.value.id, target);
+    else emit('taskPrompt', prompt, session.value.id);
     return;
   }
   const current = session.value;
