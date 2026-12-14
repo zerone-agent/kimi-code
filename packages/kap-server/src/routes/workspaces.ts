@@ -82,17 +82,24 @@ export function registerWorkspacesRoutes(app: WorkspaceRouteHost, core: Scope, c
     const visibility = visibilityClientKind(callerClientKind(core, headers));
     return project?.securitiesWorkbenchRole === 'advisor' && isVisibleToClient(project.visibility, visibility);
   }
+  async function requireAdvisorProject(
+    request: { params: { workspace_id: string }; headers: Record<string, unknown>; id: string },
+    reply: { send(payload: ReturnType<typeof errEnvelope>): unknown },
+  ): Promise<string | undefined> {
+    const id = request.params.workspace_id;
+    if (await visibleAdvisorProject(id, request.headers)) return id;
+    reply.send(errEnvelope(ErrorCode.WORKSPACE_NOT_FOUND, 'Advisor workbench not found', request.id));
+    return undefined;
+  }
+
   const listCustomers = defineRoute({
     ...customerRoute,
     method: 'GET',
     operationId: 'listAdvisorCustomers',
     success: { data: z.array(advisorCustomerSchema) },
   }, async (req, reply) => {
-    const id = req.params.workspace_id;
-    if (!(await visibleAdvisorProject(id, req.headers))) {
-      reply.send(errEnvelope(ErrorCode.WORKSPACE_NOT_FOUND, 'Advisor workbench not found', req.id));
-      return;
-    }
+    const id = await requireAdvisorProject(req, reply);
+    if (id === undefined) return;
     reply.send(okEnvelope(await core.accessor.get(IAdvisorCustomers).list(id), req.id));
   });
   const createCustomer = defineRoute({
@@ -102,11 +109,8 @@ export function registerWorkspacesRoutes(app: WorkspaceRouteHost, core: Scope, c
     body: createAdvisorCustomerSchema,
     success: { data: advisorCustomerSchema },
   }, async (req, reply) => {
-    const id = req.params.workspace_id;
-    if (!(await visibleAdvisorProject(id, req.headers))) {
-      reply.send(errEnvelope(ErrorCode.WORKSPACE_NOT_FOUND, 'Advisor workbench not found', req.id));
-      return;
-    }
+    const id = await requireAdvisorProject(req, reply);
+    if (id === undefined) return;
     reply.send(okEnvelope(await core.accessor.get(IAdvisorCustomers).create(id, req.body), req.id));
   });
   app.get(listCustomers.path, listCustomers.options, listCustomers.handler as Parameters<WorkspaceRouteHost['get']>[2]);
@@ -119,11 +123,8 @@ export function registerWorkspacesRoutes(app: WorkspaceRouteHost, core: Scope, c
     operationId: 'listAdvisorFollowups',
     success: { data: z.array(advisorFollowupSchema) },
   }, async (req, reply) => {
-    const id = req.params.workspace_id;
-    if (!(await visibleAdvisorProject(id, req.headers))) {
-      reply.send(errEnvelope(ErrorCode.WORKSPACE_NOT_FOUND, 'Advisor workbench not found', req.id));
-      return;
-    }
+    const id = await requireAdvisorProject(req, reply);
+    if (id === undefined) return;
     reply.send(okEnvelope(await core.accessor.get(IAdvisorFollowups).list(id), req.id));
   });
   app.get(listFollowups.path, listFollowups.options, listFollowups.handler as Parameters<WorkspaceRouteHost['get']>[2]);
@@ -137,22 +138,16 @@ export function registerWorkspacesRoutes(app: WorkspaceRouteHost, core: Scope, c
     ...visitRoute, method: 'GET', operationId: 'listAdvisorVisits',
     success: { data: z.array(advisorVisitSchema) },
   }, async (req, reply) => {
-    const id = req.params.workspace_id;
-    if (!(await visibleAdvisorProject(id, req.headers))) {
-      reply.send(errEnvelope(ErrorCode.WORKSPACE_NOT_FOUND, 'Advisor workbench not found', req.id));
-      return;
-    }
+    const id = await requireAdvisorProject(req, reply);
+    if (id === undefined) return;
     reply.send(okEnvelope(await core.accessor.get(IAdvisorRecords).list(id), req.id));
   });
   const recordEvidence = defineRoute({
     ...visitRoute, path: visitsPath + '/evidence', method: 'POST', operationId: 'recordAdvisorEvidence',
     body: recordAdvisorEvidenceSchema, success: { data: advisorVisitSchema },
   }, async (req, reply) => {
-    const id = req.params.workspace_id;
-    if (!(await visibleAdvisorProject(id, req.headers))) {
-      reply.send(errEnvelope(ErrorCode.WORKSPACE_NOT_FOUND, 'Advisor workbench not found', req.id));
-      return;
-    }
+    const id = await requireAdvisorProject(req, reply);
+    if (id === undefined) return;
     const session = await core.accessor.get(ISessionManager).status(req.body.sessionId);
     const visibility = visibilityClientKind(callerClientKind(core, req.headers));
     if (!session || session.projectId !== id || !isVisibleToClient(session.visibility, visibility)) {
@@ -180,11 +175,8 @@ export function registerWorkspacesRoutes(app: WorkspaceRouteHost, core: Scope, c
     params: workspaceIdParamSchema.extend({ round_id: z.string().regex(/^[a-f0-9]{64}$/) }),
     body: editAdvisorRecapSchema, success: { data: advisorVisitSchema },
   }, async (req, reply) => {
-    const id = req.params.workspace_id;
-    if (!(await visibleAdvisorProject(id, req.headers))) {
-      reply.send(errEnvelope(ErrorCode.WORKSPACE_NOT_FOUND, 'Advisor workbench not found', req.id));
-      return;
-    }
+    const id = await requireAdvisorProject(req, reply);
+    if (id === undefined) return;
     try {
       reply.send(okEnvelope(await core.accessor.get(IAdvisorRecords).editRecap(id, req.params.round_id, req.body), req.id));
     } catch (error) {
