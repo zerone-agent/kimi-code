@@ -73,8 +73,7 @@ export async function executeModelSkill(
       ) ?? catalog.catalog.getSkill(args.skill)
     : catalog.catalog.getSkill(args.skill, args.path);
   if (!skill && args.path !== undefined) {
-    const named = catalog.catalog.getSkill(args.skill);
-    if (named?.plugin?.invocationRoot === args.path) skill = named;
+    skill = catalog.getSkillByRoot?.(args.skill, args.path);
   }
   if (skill === undefined) {
     if (catalog.catalog.isDisabled(args.skill, args.path)) {

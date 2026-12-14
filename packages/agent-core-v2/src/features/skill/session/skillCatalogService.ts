@@ -1,3 +1,5 @@
+import { join } from 'pathe';
+
 import { Service } from '#/_base/di/service';
 import { Emitter, type Event } from '#/_base/event';
 import { LifecycleScope } from '#/app/scopes';
@@ -14,11 +16,13 @@ import {
 import { InMemorySkillCatalog } from '#/features/skill/catalog/registry';
 import { SkillDisablePolicy } from '#/features/skill/catalog/skillDisablePolicy';
 import { SKILL_SOURCE_PRIORITY, type SkillContribution } from '#/features/skill/catalog/skillSource';
-import { summarizeSkill, type SkillCatalog, type SkillSummary } from '#/features/skill/catalog/types';
+import { summarizeSkill, type SkillCatalog, type SkillDefinition, type SkillSummary } from '#/features/skill/catalog/types';
 import { ISessionStateService } from '#/session/state/sessionState';
 
 import { ISessionSkillCatalog, type ISkillCatalogSink } from './skillCatalog';
 import { ISessionSkillCatalogData } from './skillCatalogData';
+
+const WORKBENCH_SOURCE_ID = 'project-workbench';
 
 export const skillCatalogContributionsKey = defineState<
   Map<string, { readonly c: SkillContribution; readonly priority: number }>
@@ -64,11 +68,11 @@ export class SessionSkillCatalogService
         const current = ++request;
         const roots = await workbenches.skillRoots(session.workspaceId);
         const skills = await discovery.discover(roots);
-        if (request === current) this.set('project-workbench', skills, { priority: SKILL_SOURCE_PRIORITY.plugin });
+        if (request === current) this.set(WORKBENCH_SOURCE_ID, skills, { priority: SKILL_SOURCE_PRIORITY.plugin });
       };
       this._register(workbenches.onDidChange(projectId => {
         if (projectId !== session.workspaceId) return;
-        void update().catch(() => this.remove('project-workbench'));
+        void update().catch(() => this.remove(WORKBENCH_SOURCE_ID));
       }));
       this._register({ dispose: () => { request++; } });
       await update();
@@ -92,6 +96,17 @@ export class SessionSkillCatalogService
 
   get catalog(): SkillCatalog {
     return this.merged;
+  }
+
+  getSkillByRoot(name: string, root: string): SkillDefinition | undefined {
+    const workbench = this.contributions.get(WORKBENCH_SOURCE_ID)?.c;
+    if (!workbench?.scannedRoots?.includes(root)) return undefined;
+    const skill = this.catalog.getSkill(name);
+    if (!skill?.plugin || skill.path !== join(root, 'SKILL.md')) return undefined;
+    const pluginId = skill.plugin.id;
+    return workbench.skills.some(item => item.plugin?.id === pluginId && item.path === skill.path)
+      ? skill
+      : undefined;
   }
 
   async load(): Promise<void> {

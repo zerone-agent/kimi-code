@@ -41,6 +41,7 @@ import { IHostProcessService, type IHostProcess } from '#/os/interface/hostProce
 import { ISessionSkillCatalog } from '#/features/skill/session/skillCatalog';
 import { ISessionToolPolicyGate } from '#/session/sessionToolPolicyGate/sessionToolPolicyGate';
 import { Event } from '#/_base/event';
+import { ISessionContext } from '#/session/sessionContext/sessionContext';
 import { ISessionWorkspaceContext } from '#/session/workspaceContext/workspaceContext';
 import {
   type GrepInput,
@@ -351,6 +352,7 @@ describe('GrepTool', () => {
           );
           reg.defineInstance(IAgentEnvironmentService, stubAgentEnvironment(backend));
           reg.defineInstance(ISessionWorkspaceContext, stubWorkspaceContext('/workspace'));
+          reg.definePartialInstance(ISessionContext, { sessionId: 'test-session' });
           reg.defineInstance(ITelemetryService, noopTelemetryService);
           reg.definePartialInstance(IOAuthService, {
             getRegion: () => 'mainland-cn',

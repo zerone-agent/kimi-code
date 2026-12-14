@@ -74,7 +74,9 @@ describe('SessionLifecycleService', () => {
         { ready },
         { ready },
         undefined,
+        undefined,
         async () => workdir,
+        { get: async () => undefined },
       ] as unknown as ConstructorParameters<typeof SessionLifecycleService>)
     );
     const materialize = (
@@ -198,7 +200,9 @@ describe('SessionLifecycleService', () => {
         { ready },
         { ready },
         undefined,
+        undefined,
         async () => workdir,
+        { get: async () => undefined },
       ] as unknown as ConstructorParameters<typeof SessionLifecycleService>),
     );
     try {

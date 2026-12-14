@@ -168,11 +168,19 @@ describe('AgentToolActivationService', () => {
     },
   };
 
-  function createActivationHost(sessionContext?: ISessionContext) {
+  const defaultSession = makeSessionContext({
+    sessionId: 'session',
+    workspaceId: 'workspace',
+    sessionDir: '/example/session',
+    sessionScope: 'session',
+    cwd: '/example/workspace',
+  });
+
+  function createActivationHost(sessionContext: ISessionContext = defaultSession) {
     const ix = createServices(disposables, {
       strict: true,
       additionalServices: (reg) => {
-        if (sessionContext) reg.defineInstance(ISessionContext, sessionContext);
+        reg.defineInstance(ISessionContext, sessionContext);
         reg.definePartialInstance(IAgentLoopService, {
           data: () => profileData as ProfileData,
         });
@@ -636,6 +644,7 @@ describe('AgentToolActivationService', () => {
       const app = createAppScope();
       const session = app.createChild(LifecycleScope.Session, 'session', {
         seeds: [
+          [ISessionContext, defaultSession],
           [
             ISessionToolPolicyGate,
             {
@@ -742,6 +751,7 @@ describe('AgentToolActivationService', () => {
       });
       const session = app.createChild(LifecycleScope.Session, 'session', {
         seeds: [
+          [ISessionContext, defaultSession],
           [
             ISessionToolPolicyGate,
             {
