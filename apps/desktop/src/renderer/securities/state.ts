@@ -6,7 +6,7 @@ import { readSessionIdFromLocation, stripRcDevicePrefix, safeRemove } from '@moo
 
 export type Role = 'research' | 'advisor' | 'banking' | 'sales';
 export const roleNames: Record<Role, string> = { research: '证券分析师', advisor: '投资顾问', banking: '投行项目人员', sales: '机构销售' };
-export type Tab = 'industry' | 'market' | 'customers' | 'followups' | 'advisor-todos' | 'project' | 'reports' | 'shared' | 'evidence' | 'artifacts';
+export type Tab = `custom:${string}` | 'industry' | 'market' | 'customers' | 'followups' | 'custom-workbench' | 'advisor-todos' | 'project' | 'reports' | 'shared' | 'evidence' | 'artifacts';
 export type DemoMode = 'normal' | 'failure' | 'partial' | 'question';
 export interface Material {
   id: string;
@@ -113,6 +113,7 @@ export interface Session {
   artifactListScroll?: number;
   evidencePage?: number;
   artifactPage?: number;
+  workbenchAuthoring?: boolean;
   tab: Tab;
   archived: boolean;
   updated: number;
@@ -130,6 +131,7 @@ export interface Session {
 }
 export interface Desk {
   advisorProjectReady?: boolean;
+  customWorkbenchSource?: { project_id: string; revision: number };
   blank?: boolean;
   archived?: boolean;
   binding?: WorkbenchBinding;
@@ -144,6 +146,7 @@ export interface Desk {
 }
 interface WorkbenchState {
   active: boolean;
+  builder?: boolean;
   selecting: boolean;
   deskId: string;
   sessionId: string;
@@ -212,14 +215,14 @@ function load(): WorkbenchState {
         }
       }
       try {
-        const tab = JSON.parse(sessionStorage.getItem(tabStateKey) ?? 'null') as Pick<WorkbenchState, 'active' | 'selecting' | 'deskId' | 'sessionId'> | null;
+        const tab = JSON.parse(sessionStorage.getItem(tabStateKey) ?? 'null') as Pick<WorkbenchState, 'active' | 'selecting' | 'deskId' | 'sessionId' | 'builder'> | null;
         const desk = restored.desks.find((item) => item.id === tab?.deskId && !item.archived);
         const session = desk?.sessions.find((item) => item.id === tab?.sessionId);
         const pathname = stripRcDevicePrefix(window.location.pathname);
         const routeSessionId = readSessionIdFromLocation({ pathname });
         const matchesRoute = session?.kimiSessionId ? routeSessionId === session.kimiSessionId : pathname === '/';
         if (tab?.active && ((tab.selecting && pathname === '/') || (session && matchesRoute))) {
-          return { ...restored, ...tab };
+          return { ...restored, ...tab, builder: tab.builder ?? session?.workbenchAuthoring ?? false };
         }
       } catch {
       }
@@ -227,7 +230,7 @@ function load(): WorkbenchState {
       let hasTabState = false;
       try { hasTabState = sessionStorage.getItem(tabStateKey) !== null; } catch { hasTabState = true; }
       const defaultDesk = restored.desks.find((desk) => desk.id === restored.defaultDeskId && !desk.archived);
-      const defaultSession = defaultDesk?.sessions.filter((session) => !session.archived).toSorted((a, b) => b.updated - a.updated)[0];
+      const defaultSession = defaultDesk?.sessions.filter((session) => !session.archived && !session.workbenchAuthoring).toSorted((a, b) => b.updated - a.updated)[0];
       if (!hasTabState && pathname === '/' && defaultDesk && defaultSession) {
         return { ...restored, active: true, selecting: false, deskId: defaultDesk.id, sessionId: defaultSession.id };
       }
@@ -258,10 +261,10 @@ watch(securities, (value) => {
   deep: true,
 });
 watch(
-  () => [securities.active, securities.selecting, securities.deskId, securities.sessionId] as const,
-  ([active, selecting, deskId, sessionId]) => {
+  () => [securities.active, securities.selecting, securities.deskId, securities.sessionId, securities.builder] as const,
+  ([active, selecting, deskId, sessionId, builder]) => {
     try {
-      sessionStorage.setItem(tabStateKey, JSON.stringify({ active, selecting, deskId, sessionId }));
+      sessionStorage.setItem(tabStateKey, JSON.stringify({ active, selecting, deskId, sessionId, builder }));
     } catch {
     }
   },
@@ -275,6 +278,7 @@ export function clearUnboundWorkbenchSessions(): void {
   if (!activeSession()) {
     securities.active = false;
     securities.selecting = false;
+    securities.builder = false;
     securities.deskId = '';
     securities.sessionId = '';
   }
@@ -355,11 +359,17 @@ export function workbenchSessionTitle(session: Session, title?: string): string 
 export function openSession(desk: Desk, session: Session): void {
   securities.active = true;
   securities.selecting = false;
+  securities.builder = session.workbenchAuthoring === true;
   securities.deskId = desk.id;
   securities.sessionId = session.id;
   session.updated = Date.now();
   if (!securities.expanded.includes(desk.id)) securities.expanded.push(desk.id);
 }
+export function openWorkbenchBuilder(desk: Desk, session: Session): void {
+  openSession(desk, session);
+  securities.builder = true;
+}
+
 export function createDesk(role: Role, name: string, binding?: { workspaceId: string; workspaceRoot: string; sessionId: string; creationId?: string; advisorProjectReady?: boolean }): Desk {
   const desk: Desk = {
     id: makeId(),

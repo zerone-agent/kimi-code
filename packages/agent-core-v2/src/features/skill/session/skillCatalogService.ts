@@ -3,6 +3,9 @@ import { Emitter, type Event } from '#/_base/event';
 import { LifecycleScope } from '#/app/scopes';
 import { ScopeActivation, registerScopedService } from '#/_base/di/scope';
 import { defineState } from '#/state/state';
+import { ICustomWorkbench, type CustomWorkbenchService } from '#/app/custom-workbench/customWorkbenchService';
+import { ISkillDiscovery } from '#/features/skill/catalog/skillDiscovery';
+import { ISessionContext } from '#/session/sessionContext/sessionContext';
 import { IConfigService } from '#/app/config/config';
 import {
   SKILLS_SECTION,
@@ -10,7 +13,7 @@ import {
 } from '#/features/skill/catalog/configSection';
 import { InMemorySkillCatalog } from '#/features/skill/catalog/registry';
 import { SkillDisablePolicy } from '#/features/skill/catalog/skillDisablePolicy';
-import type { SkillContribution } from '#/features/skill/catalog/skillSource';
+import { SKILL_SOURCE_PRIORITY, type SkillContribution } from '#/features/skill/catalog/skillSource';
 import { summarizeSkill, type SkillCatalog, type SkillSummary } from '#/features/skill/catalog/types';
 import { ISessionStateService } from '#/session/state/sessionState';
 
@@ -39,6 +42,9 @@ export class SessionSkillCatalogService
     @ISessionSkillCatalogData private readonly data: ISessionSkillCatalogData,
     @ISessionStateService private readonly states: ISessionStateService,
     @IConfigService private readonly configService: IConfigService,
+    @ISessionContext session: ISessionContext,
+    @ICustomWorkbench workbenches: CustomWorkbenchService,
+    @ISkillDiscovery discovery: ISkillDiscovery,
   ) {
     super();
     this.states.contributeState(skillCatalogContributionsKey);
@@ -50,7 +56,23 @@ export class SessionSkillCatalogService
       }),
     );
     this.remerge();
-    this.ready = this.data.ready.then(() => this.remerge());
+    this.ready = this.data.ready.then(async () => {
+      this.remerge();
+      if (session.securitiesWorkbenchRole === undefined) return;
+      let request = 0;
+      const update = async () => {
+        const current = ++request;
+        const roots = await workbenches.skillRoots(session.workspaceId);
+        const skills = await discovery.discover(roots);
+        if (request === current) this.set('project-workbench', skills, { priority: SKILL_SOURCE_PRIORITY.plugin });
+      };
+      this._register(workbenches.onDidChange(projectId => {
+        if (projectId !== session.workspaceId) return;
+        void update().catch(() => this.remove('project-workbench'));
+      }));
+      this._register({ dispose: () => { request++; } });
+      await update();
+    });
   }
 
   private get contributions(): Map<

@@ -43,6 +43,7 @@ const props = defineProps<{
   onOpenBtw: () => Promise<unknown> | void;
   onOpenTerm: () => Promise<unknown> | void;
   canOpenWorkbench?: boolean;
+  workbenchPreview?: boolean;
   canOpenBrowser: boolean;
   canOpenTerm?: boolean;
   browserOccluded: boolean;
@@ -68,6 +69,7 @@ const desktopBridge = hasDesktopBridge();
 const presentedTabs = computed(() => props.panel.panelTabs.value.filter(tab => {
   return desktopBridge || (tab.type !== 'browser' && tab.type !== 'term');
 }).map(tab => {
+  if (tab.type === 'workbench' && props.workbenchPreview) return { ...tab, title: '工作台预览' };
   if (tab.type !== 'term') return tab;
   const payload = tab.payload as TermTabPayload | undefined;
   const terminal = terminalStore.allTabs.value.find(item => item.id === payload?.ptyId);

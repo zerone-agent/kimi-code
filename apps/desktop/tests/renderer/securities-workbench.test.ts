@@ -27,7 +27,8 @@ let host: HTMLElement;
 
 async function click(label: string): Promise<void> {
   const button = [...host.querySelectorAll('button')].find(
-    (item) => item.textContent?.includes(label) || item.getAttribute('aria-label') === label
+    (item) => item.textContent?.includes(label) || item.getAttribute('aria-label') === label ||
+      item.getAttribute('aria-label') === label + ' · 选择预设'
   );
   expect(button, `找不到按钮 ${label}`).toBeDefined();
   button!.click();
@@ -45,6 +46,7 @@ beforeEach(() => {
   vi.stubGlobal('ResizeObserver', class { observe(): void {} unobserve(): void {} disconnect(): void {} });
   vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
   securities.active = true;
+  securities.builder = false;
   securities.selecting = true;
   securities.deskId = '';
   securities.sessionId = '';
@@ -97,6 +99,29 @@ describe('证券工作台前端演示', () => {
     await click('确认创建并进入对话');
     expect(securities.desks).toMatchObject([{ name: '默认工作台', blank: true, sessions: [{ name: '新对话' }] }]);
     expect(securities.selecting).toBe(false);
+  });
+
+  it('通过投顾预设卡片发起自定义时直接使用该预设，即使已有投顾项目', async () => {
+    createDesk('advisor', '已有投顾项目', {
+      workspaceId: 'advisor-project', workspaceRoot: '/test/advisor',
+      sessionId: 'advisor-session', advisorProjectReady: true,
+    });
+    securities.selecting = true;
+    app.unmount();
+    const createWorkbench = vi.fn();
+    app = createApp({
+      render: () => h(Workbench, { nativePanel: true, onCreateWorkbench: createWorkbench }, { conversation: () => '' }),
+    });
+    app.mount(host);
+
+    await click('投资顾问 · 自定义工作台');
+    const dialog = host.querySelector('[role="dialog"]');
+    expect(dialog?.querySelector('h2')?.textContent).toBe('进入构建者模式');
+    expect(dialog?.textContent).toContain('基于「投资顾问」自定义工作台');
+    expect(dialog?.querySelector('input')).toBeNull();
+    expect(createWorkbench).not.toHaveBeenCalled();
+    await click('确认进入构建者');
+    expect(createWorkbench).toHaveBeenCalledWith('advisor', '投资顾问工作台', false, true, undefined);
   });
 
   it('新对话优先选中可用的默认工作台，归档后回退到其他已有工作台', () => {

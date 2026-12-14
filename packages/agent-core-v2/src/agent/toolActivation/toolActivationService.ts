@@ -5,6 +5,8 @@ import { Service } from '#/_base/di/service';
 import { LifecycleScope } from '#/app/scopes';
 import { ScopeActivation, registerScopedService } from '#/_base/di/scope';
 import { IEventBus } from '#/app/event/eventBus';
+import { ICustomWorkbench } from '#/app/custom-workbench/customWorkbenchService';
+import { ISessionContext } from '#/session/sessionContext/sessionContext';
 import { IFlagService } from '#/app/flag/flag';
 import { IAgentLoopService } from '#/agent/loop/loop';
 import { AgentStatusUpdated } from '#/features/usage/agent/usageEvents';
@@ -64,6 +66,14 @@ export class AgentToolActivationService extends Service implements IAgentToolAct
     @ref(IFlagService) private readonly flags: LiveRef<IFlagService>,
   ) {
     super();
+    this.instantiationService.invokeFunction(accessor => {
+      const session = accessor.get(ISessionContext);
+      if (session.securitiesWorkbenchRole !== undefined) {
+        this._register(accessor.get(ICustomWorkbench).onDidChange(projectId => {
+          if (projectId === session.workspaceId) void this.activate();
+        }));
+      }
+    });
     this._register(
       eventBus.subscribe(AgentStatusUpdated, () => {
         void this.activate();

@@ -33,6 +33,8 @@ export function installDashboardWorker(parseHtml: (html: string) => Window & typ
     saveDraft: (state: unknown) => request('save-draft', state),
     quotes: () => request('quotes'),
     readSlot: (id: string) => request('read-slot', { id }),
+    writeSlot: (id: string, values: unknown) => request('write-slot', { id, values }),
+    readAdvisorSource: (id: string) => request('read-advisor-source', { id }),
     submit: (id: string) => request('submit', { id }),
   });
   Object.defineProperty(view, 'dashboard', { value: dashboard, configurable: true });

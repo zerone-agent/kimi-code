@@ -20,6 +20,11 @@ function sessionTime(session: Session): string {
 
 const showArchived = ref(false);
 const visibleWorkbenches = computed(() => securities.desks.filter(desk => !desk.archived));
+const building = computed(() => securities.active && securities.builder === true && !securities.selecting);
+const builderSessions = computed(() => visibleWorkbenches.value.flatMap(desk => desk.sessions
+  .filter(session => !session.archived && (session.workbenchAuthoring || (desk.id === securities.deskId && session.id === securities.sessionId)))
+  .map(session => ({ desk, session })))
+  .toSorted((a, b) => b.session.updated - a.session.updated));
 const { confirm } = useConfirmDialog();
 
 const renamingWorkbench = ref<Desk>();
@@ -84,7 +89,7 @@ function toggleDesk(desk: Desk): void {
 }
 function sessions(desk: Desk, customer: string): Session[] {
   return desk.sessions
-    .filter((session) => session.customer === customer && session.archived === showArchived.value)
+    .filter((session) => !session.workbenchAuthoring && session.customer === customer && session.archived === showArchived.value)
     .toSorted(
       (a, b) =>
         Number(Boolean(b.isGeneralHome)) - Number(Boolean(a.isGeneralHome))
@@ -94,7 +99,7 @@ function customers(desk: Desk): string[] {
   return [
     ...new Set(
       desk.sessions
-        .filter((item) => item.customer && item.archived === showArchived.value)
+        .filter((item) => !item.workbenchAuthoring && item.customer && item.archived === showArchived.value)
         .map((item) => item.customer)
     ),
   ];
@@ -125,6 +130,25 @@ function rename(session: Session): void {
 
 <template>
   <section class="securities-nav" :class="{ 'desktop-workbench-list': desktop }" aria-label="证券工作台">
+    <section v-if="building" aria-label="工作台构建者">
+      <div class="nav-heading">
+        <h2 class="nav-title">工作台构建者</h2>
+      </div>
+      <div class="desk-sessions">
+        <WorkbenchSessionRow
+          v-for="{ desk, session } in builderSessions"
+          :key="session.id"
+          :archived="false"
+          :title="desk.name"
+          :status-label="session.workbenchAuthoring ? sessionStatusLabel(session) : '正在准备'"
+          :desktop="desktop"
+          :time="desktop ? sessionTime(session) : undefined"
+          :selected="securities.sessionId === session.id"
+          @open="session.workbenchAuthoring && openSession(desk, session)"
+        />
+      </div>
+    </section>
+    <template v-else>
     <div class="nav-heading">
       <button
         type="button"
@@ -251,6 +275,7 @@ function rename(session: Session): void {
         <Button variant="primary" :disabled="!workbenchName.trim() || renameConflict" @click="saveWorkbenchName">保存</Button>
       </template>
     </Dialog>
+    </template>
   </section>
 </template>
 

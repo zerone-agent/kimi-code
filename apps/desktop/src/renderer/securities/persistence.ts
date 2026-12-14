@@ -9,6 +9,7 @@ const sessionOptions = z.object({
   name: z.string(),
   archived: z.boolean(),
   isGeneralHome: z.boolean().optional(),
+  workbenchAuthoring: z.boolean().optional(),
 });
 const profileSchema = z.object({
   version: z.literal(1),
@@ -168,6 +169,7 @@ function restoreProject({ workspace, binding, sessions, profile }: RestoredProje
       local.customer = settings.customer;
       local.archived = settings.archived;
       local.isGeneralHome = settings.isGeneralHome;
+      local.workbenchAuthoring = settings.workbenchAuthoring ?? local.workbenchAuthoring;
     }
     if (remote.archived) local.archived = true;
   }
@@ -179,7 +181,7 @@ function sessionSettings(desk: Desk): NonNullable<Profile['sessions']> {
   for (const item of desk.sessions) {
     if (item.kimiSessionId) {
       settings[item.kimiSessionId] = {
-        customer: item.customer, name: item.name, archived: item.archived, isGeneralHome: item.isGeneralHome,
+        customer: item.customer, name: item.name, archived: item.archived, isGeneralHome: item.isGeneralHome, workbenchAuthoring: item.workbenchAuthoring,
       };
     }
   }

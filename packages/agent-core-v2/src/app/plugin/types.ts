@@ -41,6 +41,12 @@ export interface PluginInterface {
   readonly skillOverrides?: Readonly<Record<string, PluginInterfaceOverride>>;
 }
 
+export interface PluginWorkbenchContribution {
+  readonly web: string;
+  readonly tools: string;
+  readonly pages?: string;
+}
+
 export interface PluginManifest {
   readonly name: string;
   readonly version?: string;
@@ -59,6 +65,7 @@ export interface PluginManifest {
   readonly interface?: PluginInterface;
   readonly skillInstructions?: string;
   readonly systemPrompt?: string;
+  readonly workbench?: PluginWorkbenchContribution;
 }
 
 export interface PluginMcpServerState {

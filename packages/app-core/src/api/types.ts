@@ -644,6 +644,43 @@ export interface AppAdvisorVisit {
   }[];
 }
 
+export interface CustomWorkbenchTab {
+  id: string;
+  label: string;
+  web?: string;
+  advisor_sources?: ('customers' | 'followups' | 'visits')[];
+}
+
+export interface CustomWorkbenchVersion {
+  revision: number;
+  definition: {
+    title: string;
+    web: string;
+    tabs?: CustomWorkbenchTab[];
+    system_prompt: string;
+    skills: { id: string; title: string; instructions: string }[];
+    collections: { id: string; title: string; fields: { id: string; label: string; required: boolean }[] }[];
+    tools: { id: string; description: string; collection: string; operation: 'list_records' | 'add_record' }[];
+  };
+}
+
+export type WorkbenchPreset = 'default' | 'research' | 'advisor' | 'banking' | 'sales';
+
+export interface ProjectCustomWorkbench {
+  id: string;
+  preset: WorkbenchPreset;
+  draft: CustomWorkbenchVersion;
+  active?: CustomWorkbenchVersion;
+  authoring_session_id?: string;
+}
+
+export interface CustomWorkbenchSource { project_id: string; revision: number }
+
+export type CustomWorkbenchAction =
+  | { action: 'derive'; preset?: WorkbenchPreset; source?: CustomWorkbenchSource }
+  | { action: 'bind_editor'; session_id: string }
+  | { action: 'enable'; expected_revision: number };
+
 export interface AppAdvisorCustomer {
   id: string;
   name: string;
@@ -1866,6 +1903,9 @@ export interface KimiWebApi {
   listWorkspaces(): Promise<AppWorkspace[]>;
   migrateAdvisorWorkbench(workspaceId: string, anchorId: string): Promise<AppWorkspace>;
   downloadAdvisorEvidence(workspaceId: string, roundId: string, evidenceId: string): Promise<Blob>;
+  listCustomWorkbenchRecords(workspaceId: string, input: { session_id: string; revision: number; tool_id: string; write?: { request_id: string; values: Record<string, string> } }): Promise<{ id: string; collection: string; values: Record<string, string>; session_id: string }[]>;
+  getCustomWorkbench(workspaceId: string): Promise<ProjectCustomWorkbench | null>;
+  updateCustomWorkbench(workspaceId: string, action: CustomWorkbenchAction): Promise<ProjectCustomWorkbench>;
   listAdvisorVisits(workspaceId: string): Promise<AppAdvisorVisit[]>;
   recordAdvisorEvidence(workspaceId: string, input: AppAdvisorEvidenceInput): Promise<AppAdvisorVisit>;
   editAdvisorRecap(workspaceId: string, roundId: string, input: { summary: string; message: string; expectedRevision: number }): Promise<AppAdvisorVisit>;

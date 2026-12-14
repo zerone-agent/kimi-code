@@ -1,9 +1,12 @@
 <script setup lang="ts">
-import type { AppAdvisorTaskTarget } from '@moonshot-ai/app-core/api';
+import { workspacesStore } from '@moonshot-ai/app-client/stores';
+import type { AppAdvisorTaskTarget, CustomWorkbenchSource, WorkbenchPreset } from '@moonshot-ai/app-core/api';
 import { isMacosDesktop } from '@moonshot-ai/app-core/lib';
 import { Markdown } from '@moonshot-ai/app-markdown';
 import DealMaterials from './DealMaterials.vue';
 import { salesSamples } from './dealMaterials';
+import CustomWorkbench from './CustomWorkbench.vue';
+import { useCustomWorkbench, useSavedWorkbenches } from './useCustomWorkbench';
 import AdvisorVisits from './AdvisorVisits.vue';
 import AdvisorFollowups from './AdvisorFollowups.vue';
 import AdvisorCustomers from './AdvisorCustomers.vue';
@@ -28,6 +31,7 @@ import {
   securities,
   storageError,
   selectCustomer,
+  type Desk,
   type DemoMode,
   type Draft,
   type Material,
@@ -39,12 +43,21 @@ import {
 } from './state';
 
 const props = withDefaults(defineProps<{ showDefaultPreset?: boolean; advisorProjectReady?: boolean; nativePanel?: boolean; externalConversation?: boolean; panelActive?: boolean; finishedReplyId?: string; panelVisible?: boolean; panelReady?: boolean; realMaterials?: Material[]; sentMarket?: Material[]; realReplies?: RealReplyCandidate[]; queuePaused?: boolean; queueStorageFailed?: boolean; reportError?: string; creatingWorkbench?: boolean; createError?: string; realSessionTitle?: string; openSharedRequest?: number }>(), { realMaterials: () => [], sentMarket: () => [], realReplies: () => [], queuePaused: false, queueStorageFailed: false, reportError: '', creatingWorkbench: false, createError: '', realSessionTitle: '', openSharedRequest: 0 });
-const emit = defineEmits<{ prepareCase: [task: keyof typeof prompts, materials: Material[]]; marketBrief: [materials: Material[]]; togglePanel: []; showPanel: [open: boolean]; removeMaterial: [material: Material]; taskPrompt: [prompt: string, sessionId: string, target?: AppAdvisorTaskTarget]; selectMaterial: [material: Material, complete: (success: boolean) => void]; resumeQueue: []; viewRealOrigin: [payload: { sessionId: string; turnId: string }]; cancelRealOrigin: []; createWorkbench: [role: Role, name: string, blank?: boolean]; bindLegacyWorkbench: []; renameSession: [session: Session, title: string] }>();
+const emit = defineEmits<{ prepareCase: [task: keyof typeof prompts, materials: Material[]]; marketBrief: [materials: Material[]]; togglePanel: []; showPanel: [open: boolean]; removeMaterial: [material: Material]; taskPrompt: [prompt: string, sessionId: string, target?: AppAdvisorTaskTarget]; selectMaterial: [material: Material, complete: (success: boolean) => void]; resumeQueue: []; viewRealOrigin: [payload: { sessionId: string; turnId: string }]; cancelRealOrigin: []; createWorkbench: [role: Role, name: string, blank?: boolean, customize?: boolean, source?: CustomWorkbenchSource]; bindLegacyWorkbench: []; renameSession: [session: Session, title: string] }>();
 const slots = useSlots();
 const desk = computed(activeDesk);
 const session = computed(activeSession);
 const roleChoice = ref<Role | null>(null);
 const blankPreset = ref(false);
+const customizationBase = ref<{ title: string; source?: CustomWorkbenchSource }>();
+const workspaces = workspacesStore();
+function isProjectWorkbench(item: Desk): boolean {
+  if (!item.workspaceId || item.archived) return false;
+  return item.advisorProjectReady === true ||
+    workspaces.workspaces.some(workspace => workspace.id === item.workspaceId && workspace.securitiesWorkbenchRole === item.role);
+}
+const savedWorkbenches = useSavedWorkbenches(() => securities.desks.flatMap(item => isProjectWorkbench(item) && item.workspaceId ? [item.workspaceId] : []), () => securities.selecting && props.nativePanel === true);
+const currentPreset = computed<WorkbenchPreset>(() => desk.value?.blank ? 'default' : desk.value?.role ?? 'default');
 watch(() => securities.selecting, (selecting) => { if (!selecting) modal.value = null; });
 const deskName = ref('');
 const deskNameInput = ref<HTMLInputElement | null>(null);
@@ -54,8 +67,17 @@ const roleDetails: Record<Role, { symbol: string; description: string }> = {
   banking: { symbol: '项', description: '检查项目资料缺件，核对多份文件中的数字与出处。' },
   sales: { symbol: '销', description: '核对研报与客户分发范围，整理路演资料。' },
 };
+const presetCards: { role: Role; blank: boolean; name: string; domain: string; capabilities: string; footer: string; icon: string[] }[] = [
+  { role: 'research', blank: true, name: '默认工作台', domain: '通用办公', capabilities: '通用对话 · 资料整理 · 文档撰写', footer: '按需添加资料和工具', icon: ['M5 4h4l3 3h7a2 2 0 0 1 2 2v8a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-11a2 2 0 0 1 2 -2'] },
+  { role: 'research', blank: false, name: '证券分析师', domain: '市场与公司', capabilities: '投研晨会 · 行业情报 · 报告检查', footer: '行业情报与报告检查清单', icon: ['M4 19l16 0', 'M4 15l4 -6l4 2l4 -5l4 4'] },
+  { role: 'advisor', blank: false, name: '投资顾问', domain: '客户与账户', capabilities: '客户回访 · 沟通待办 · 账户解释', footer: '客户回访与账户说明', icon: ['M5 7a4 4 0 1 0 8 0a4 4 0 0 0 -8 0', 'M3 21v-2a4 4 0 0 1 4 -4h4a4 4 0 0 1 4 4v2', 'M16 3.13a4 4 0 0 1 0 7.75', 'M21 21v-2a4 4 0 0 0 -3 -3.85'] },
+  { role: 'banking', blank: false, name: '投行项目人员', domain: '资料与核验', capabilities: '演示文件夹 · 缺件检查 · 跨文件核对', footer: '资料检查与数据核对', icon: ['M9.615 20h-2.615a2 2 0 0 1 -2 -2v-12a2 2 0 0 1 2 -2h8a2 2 0 0 1 2 2v8', 'M14 19l2 2l4 -4', 'M9 8h4', 'M9 12h2'] },
+  { role: 'sales', blank: false, name: '机构销售', domain: '研究与路演', capabilities: '已发布研报 · 分发范围 · 路演准备', footer: '路演资料清单', icon: ['M3 21l18 0', 'M9 8l1 0', 'M9 12l1 0', 'M9 16l1 0', 'M14 8l1 0', 'M14 12l1 0', 'M14 16l1 0', 'M5 21v-16a2 2 0 0 1 2 -2h10a2 2 0 0 1 2 2v16'] },
+];
+const visiblePresetCards = computed(() => presetCards.filter(card => props.showDefaultPreset || !card.blank));
 const modal = ref<
   | 'create'
+  | 'workbench-hub'
   | 'settings'
   | 'rename-session'
   | 'materials'
@@ -380,7 +402,33 @@ function tabCountDescription(tab: Tab): string | undefined {
 }
 const customer = computed(() => customers.find((item) => item.name === session.value?.customer));
 const previewCustomer = computed(() => customer.value ?? customers[0]);
-const tabs = computed<{ id: Tab; label: string }[]>(() => [
+const customization = useCustomWorkbench({
+  get workspaceId() { return desk.value && isProjectWorkbench(desk.value) ? desk.value.workspaceId ?? '' : ''; },
+  get ready() { return props.panelReady === true && !securities.selecting; },
+  get preset() { return currentPreset.value; },
+  get sessionId() { return session.value?.kimiSessionId; },
+  get refreshKey() { return props.finishedReplyId; },
+  get source() { return desk.value?.customWorkbenchSource; },
+});
+const building = computed(() => securities.builder === true && !securities.selecting && props.nativePanel === true);
+const layout = computed(() => {
+  const active = (building.value ? customization.revision.value : customization.workbench.value?.active)?.definition;
+  if (!active) return undefined;
+  return active.tabs ?? [{ id: 'overview', label: active.title, web: active.web }];
+});
+watch(building, shown => { if (!shown) customization.editing.value = false; });
+watch([building, customization.available], async ([shown, ready]) => {
+  if (!shown || !ready) return;
+  const workspaceId = desk.value?.workspaceId;
+  customization.editing.value = true;
+  if (!customization.workbench.value) await customization.derive();
+  if (building.value && desk.value?.workspaceId === workspaceId && customization.workbench.value && !session.value?.workbenchAuthoring) {
+    await customization.openEditor();
+  }
+});
+const selectedPage = computed(() => layout.value?.find(page => `custom:${page.id}` === session.value?.tab && page.web !== undefined));
+const generatedPage = computed(() => selectedPage.value?.web === undefined ? undefined : { ...selectedPage.value, web: selectedPage.value.web });
+const nativeTabs = computed<{ id: Tab; label: string }[]>(() => [
   ...(props.advisorProjectReady ? [{ id: 'followups' as const, label: '回访' }] : []),
   ...(desk.value?.role === 'research'
     ? [{ id: 'industry' as const, label: '行业情报' }]
@@ -392,6 +440,19 @@ const tabs = computed<{ id: Tab; label: string }[]>(() => [
   { id: 'evidence', label: '证据' },
   { id: 'artifacts', label: '产物' },
 ]);
+const tabs = computed<{ id: Tab; label: string }[]>(() => {
+  if (!layout.value) return nativeTabs.value;
+  return layout.value.map(page => ({
+    id: page.web === undefined ? page.id as Tab : `custom:${page.id}`,
+    label: page.label,
+  }));
+});
+watch([tabs, session, () => session.value?.tab], ([visible, current]) => {
+  if (!current || !desk.value || !isProjectWorkbench(desk.value) || !props.panelReady) return;
+  if (visible.some(tab => tab.id === current.tab)) return;
+  const replaced = visible.find(tab => tab.id.replace(/^custom:/, '') === current.tab.replace(/^custom:/, ''));
+  current.tab = replaced?.id ?? visible[0]?.id ?? 'shared';
+});
 const actions = computed(() => {
   const role = desk.value?.role;
   if (!role) return [];
@@ -629,18 +690,41 @@ watch(artifactView, ([current, tab, editing, draft]) => {
   });
 }, { flush: 'post' });
 
-function chooseRole(role: Role, blank = false): void {
+const pendingBusinessPanel = ref(false);
+watch([() => props.panelReady, building, pendingBusinessPanel], ([ready, builderOpen, businessOpen]) => {
+  if (!ready || (!builderOpen && !businessOpen)) return;
+  pendingBusinessPanel.value = false;
+  emit('showPanel', true);
+}, { flush: 'post' });
+
+function openSavedWorkbench(projectId: string): void {
+  const project = securities.desks.find(item => item.workspaceId === projectId);
+  const target = project?.sessions.find(item => item.kimiSessionId && !item.archived && !item.workbenchAuthoring);
+  if (!project || !target) return;
+  pendingBusinessPanel.value = true;
+  openSession(project, target);
+}
+
+function chooseRole(role: Role, blank = false, base?: NonNullable<typeof customizationBase.value>): void {
+  customizationBase.value = base;
   roleChoice.value = role;
   blankPreset.value = blank;
   deskName.value = nextWorkbenchName(blank ? '默认工作台' : `${roleNames[role]}工作台`);
   modal.value = 'create';
-  void nextTick(() => { deskNameInput.value?.focus(); deskNameInput.value?.select(); });
+  void nextTick(() => {
+    if (base) {
+      modalDialog.value?.querySelector<HTMLButtonElement>('footer button')?.focus();
+      return;
+    }
+    deskNameInput.value?.focus();
+    deskNameInput.value?.select();
+  });
 }
 function confirmCreate(): void {
-  if (!roleChoice.value) return;
+  if (!roleChoice.value || props.creatingWorkbench) return;
   const name = deskName.value.trim() || (blankPreset.value ? '默认工作台' : `${roleNames[roleChoice.value]}工作台`);
   if (slots.conversation) {
-    emit('createWorkbench', roleChoice.value, name, blankPreset.value);
+    emit('createWorkbench', roleChoice.value, name, blankPreset.value, Boolean(customizationBase.value), customizationBase.value?.source);
     return;
   }
   const created = createDesk(roleChoice.value, name);
@@ -1470,31 +1554,55 @@ function visibleShared(item: Material): boolean {
       </header>
       <div class="presets conversation-scroll">
         <p v-if="storageError" class="error" role="alert">{{ storageError }}</p>
-        <div class="eyebrow">按岗位开始工作</div>
-        <h1>你的工作，从这里展开。</h1>
-        <p class="subtle">选择一个预设，确认后在「我的工作台」中继续对话。</p>
-        <div class="preset-grid">
-          <button v-if="showDefaultPreset" class="preset" type="button" @click="chooseRole('research', true)">
-            <div class="preset-cover" aria-hidden="true"><span class="preset-icon"><svg viewBox="0 0 24 24"><path d="M5 4h4l3 3h7a2 2 0 0 1 2 2v8a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-11a2 2 0 0 1 2 -2" /></svg></span><span class="preset-domain">通用办公</span></div>
-            <div class="preset-copy"><h2>默认工作台</h2><p>适合日常问答、资料整理和文档撰写。</p><small>通用对话 · 资料整理 · 文档撰写</small><div class="preset-footer"><span>按需添加资料和工具</span><strong>选择预设 ↗</strong></div></div>
-          </button>
-          <button class="preset" type="button" @click="chooseRole('research')">
-            <div class="preset-cover" aria-hidden="true"><span class="preset-icon"><svg viewBox="0 0 24 24"><path d="M4 19l16 0" /><path d="M4 15l4 -6l4 2l4 -5l4 4" /></svg></span><span class="preset-domain">市场与公司</span></div>
-            <div class="preset-copy"><h2>证券分析师</h2><p>准备投研晨会，跟踪十家公司情报，并检查研究报告。</p><small>投研晨会 · 行业情报 · 报告检查</small><div class="preset-footer"><span>行业情报与报告检查清单</span><strong>选择预设 ↗</strong></div></div>
-          </button>
-          <button class="preset" type="button" @click="chooseRole('advisor')">
-            <div class="preset-cover" aria-hidden="true"><span class="preset-icon"><svg viewBox="0 0 24 24"><path d="M5 7a4 4 0 1 0 8 0a4 4 0 0 0 -8 0" /><path d="M3 21v-2a4 4 0 0 1 4 -4h4a4 4 0 0 1 4 4v2" /><path d="M16 3.13a4 4 0 0 1 0 7.75" /><path d="M21 21v-2a4 4 0 0 0 -3 -3.85" /></svg></span><span class="preset-domain">客户与账户</span></div>
-            <div class="preset-copy"><h2>投资顾问</h2><p>先看该回访的客户，再用清楚的语言解释账户变化。</p><small>客户回访 · 沟通待办 · 账户解释</small><div class="preset-footer"><span>客户回访与账户说明</span><strong>选择预设 ↗</strong></div></div>
-          </button>
-          <button class="preset" type="button" @click="chooseRole('banking')">
-            <div class="preset-cover" aria-hidden="true"><span class="preset-icon"><svg viewBox="0 0 24 24"><path d="M9.615 20h-2.615a2 2 0 0 1 -2 -2v-12a2 2 0 0 1 2 -2h8a2 2 0 0 1 2 2v8" /><path d="M14 19l2 2l4 -4" /><path d="M9 8h4" /><path d="M9 12h2" /></svg></span><span class="preset-domain">资料与核验</span></div>
-            <div class="preset-copy"><h2>投行项目人员</h2><p>检查项目资料缺件，核对多份文件中的数字与出处。</p><small>演示文件夹 · 缺件检查 · 跨文件核对</small><div class="preset-footer"><span>资料检查与数据核对</span><strong>选择预设 ↗</strong></div></div>
-          </button>
-          <button class="preset" type="button" @click="chooseRole('sales')">
-            <div class="preset-cover" aria-hidden="true"><span class="preset-icon"><svg viewBox="0 0 24 24"><path d="M3 21l18 0" /><path d="M9 8l1 0" /><path d="M9 12l1 0" /><path d="M9 16l1 0" /><path d="M14 8l1 0" /><path d="M14 12l1 0" /><path d="M14 16l1 0" /><path d="M5 21v-16a2 2 0 0 1 2 -2h10a2 2 0 0 1 2 2v16" /></svg></span><span class="preset-domain">研究与路演</span></div>
-            <div class="preset-copy"><h2>机构销售</h2><p>核对研报与客户分发范围，整理路演资料。</p><small>已发布研报 · 分发范围 · 路演准备</small><div class="preset-footer"><span>路演资料清单</span><strong>选择预设 ↗</strong></div></div>
-          </button>
+        <div class="preset-intro">
+          <div>
+            <div class="eyebrow">按岗位开始工作</div>
+            <h1>你的工作，从这里展开。</h1>
+            <p class="subtle">选择一个预设，确认后在「我的工作台」中继续对话。</p>
+          </div>
+          <button v-if="nativePanel" class="preset-hub" type="button" @click="modal = 'workbench-hub'">工作台 Hub ↗</button>
         </div>
+        <div class="preset-grid">
+          <article v-for="card in visiblePresetCards" :key="card.name" class="preset">
+            <div class="preset-cover" aria-hidden="true">
+              <span class="preset-icon"><svg viewBox="0 0 24 24"><path v-for="path in card.icon" :key="path" :d="path" /></svg></span>
+              <span class="preset-domain">{{ card.domain }}</span>
+            </div>
+            <div class="preset-copy">
+              <h2>{{ card.name }}</h2>
+              <p>{{ card.blank ? '适合日常问答、资料整理和文档撰写。' : roleDetails[card.role].description }}</p>
+              <small>{{ card.capabilities }}</small>
+              <div class="preset-footer">
+                <span>{{ card.footer }}</span>
+                <div class="preset-actions">
+                  <button v-if="nativePanel" type="button" :aria-label="`${card.name} · 自定义工作台`" @click="chooseRole(card.role, card.blank, { title: card.name })">自定义工作台</button>
+                  <button type="button" :aria-label="`${card.name} · 选择预设`" @click="chooseRole(card.role, card.blank)">选择预设 ↗</button>
+                </div>
+              </div>
+            </div>
+          </article>
+        </div>
+        <template v-if="savedWorkbenches.length">
+          <h2 class="saved-workbench-heading">已保存的自定义工作台</h2>
+          <div class="preset-grid">
+            <article v-for="{ projectId, workbench } in savedWorkbenches" :key="projectId" class="preset">
+              <div class="preset-cover">
+                <span class="preset-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 6h16v12H4z M4 10h16 M10 10v8" /></svg></span>
+                <span class="preset-domain">{{ securities.desks.find(item => item.workspaceId === projectId)?.name }}</span>
+              </div>
+              <div class="preset-copy">
+                <h2>{{ (workbench.active ?? workbench.draft).definition.title }}</h2>
+                <div class="preset-footer">
+                  <span>{{ workbench.active ? '已启用版本 ' + workbench.active.revision : '草稿 · 版本 ' + workbench.draft.revision }}</span>
+                  <div class="preset-actions">
+                    <button v-if="workbench.active" type="button" @click="chooseRole(workbench.preset === 'default' ? 'research' : workbench.preset, workbench.preset === 'default', { title: workbench.active.definition.title, source: { project_id: projectId, revision: workbench.active.revision } })">从此版本派生</button>
+                    <button type="button" @click="openSavedWorkbench(projectId)">打开工作台 ↗</button>
+                  </div>
+                </div>
+              </div>
+            </article>
+          </div>
+        </template>
         <p class="subtle note">每张工作台可以开启多个对话。资料和产物保存到工作台后可供同台对话使用，客户资料和产物按客户隔离；也可以从同一预设创建不同工作台。</p>
       </div>
     </section>
@@ -1820,19 +1928,20 @@ function visibleShared(item: Material): boolean {
         </template>
       </section>
 
-      <Teleport v-if="!desk.blank" defer to="#workbench-panel-target" :disabled="!nativePanel">
-      <aside v-if="nativePanel || !panelHidden" class="work-panel" :class="{ 'workbench yanxu-theme embedded-panel': nativePanel, 'advisor-work-panel': props.advisorProjectReady }" aria-label="工作台右栏">
+      <Teleport v-if="!desk.blank || building" defer to="#workbench-panel-target" :disabled="!nativePanel">
+      <aside v-if="nativePanel || !panelHidden" class="work-panel" :class="{ 'workbench yanxu-theme embedded-panel': nativePanel, 'advisor-work-panel': props.advisorProjectReady }" :aria-label="building ? '工作台预览' : '工作台右栏'">
         <header class="panel-head">
           <div>
-            <h2>{{ desk.role === 'research' ? '行业研究工作台' : desk.role === 'advisor' ? '客户服务工作台' : desk.role === 'banking' ? '项目资料工作台' : '路演工作台' }}</h2>
+            <h2>{{ customization.revision.value?.definition.title ?? (desk.role === 'research' ? '行业研究工作台' : desk.role === 'advisor' ? '客户服务工作台' : desk.role === 'banking' ? '项目资料工作台' : '路演工作台') }}</h2>
             <small :title="desk.name">{{ desk.name }}{{ desk.name === roleNames[desk.role] + '工作台' ? '' : ' · ' + roleNames[desk.role] + '工作台' }}{{ session.customer ? ' · ' + session.customer : '' }}</small>
           </div>
-          <div class="panel-tools">
+          <button v-if="building" class="outline builder-open-project" type="button" @click="openSavedWorkbench(desk.workspaceId ?? '')">打开业务工作台 ↗</button>
+          <div v-else class="panel-tools">
             <button type="button" aria-label="布置当前工作台" @click="showSettings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10.325 4.317c.426 -1.756 2.924 -1.756 3.35 0a1.724 1.724 0 0 0 2.573 1.066c1.543 -.94 3.31 .826 2.37 2.37a1.724 1.724 0 0 0 1.065 2.572c1.756 .426 1.756 2.924 0 3.35a1.724 1.724 0 0 0 -1.066 2.573c.94 1.543 -.826 3.31 -2.37 2.37a1.724 1.724 0 0 0 -2.572 1.065c-.426 1.756 -2.924 1.756 -3.35 0a1.724 1.724 0 0 0 -2.573 -1.066c-1.543 .94 -3.31 -.826 -2.37 -2.37a1.724 1.724 0 0 0 -1.065 -2.572c-1.756 -.426 -1.756 -2.924 0 -3.35a1.724 1.724 0 0 0 1.066 -2.573c-.94 -1.543 .826 -3.31 2.37 -2.37c1 .608 2.296 .07 2.572 -1.065" /> <path d="M9 12a3 3 0 1 0 6 0a3 3 0 0 0 -6 0" /></svg></button
             ><button v-if="!nativePanel" class="panel-close" type="button" aria-label="关闭工作台右栏" @click="panelHidden = true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6l-12 12" /><path d="M6 6l12 12" /></svg></button>
           </div>
         </header>
-        <nav class="tabs" aria-label="工作台内容">
+        <nav v-if="tabs.length" class="tabs" :aria-label="building ? '页签预览' : '工作台内容'">
           <button
             v-for="tab in tabs"
             :key="tab.id"
@@ -1846,8 +1955,18 @@ function visibleShared(item: Material): boolean {
             {{ tab.label }}<span v-if="tabCount(tab.id)" class="tab-count" aria-hidden="true">{{ tabCount(tab.id) }}</span>
           </button>
         </nav>
-        <div ref="panelBody" class="panel-body" :class="{ 'market-panel': session.tab === 'market', 'customer-panel': session.tab === 'customers', 'shared-panel': session.tab === 'shared', 'evidence-panel': session.tab === 'evidence', 'artifact-panel': session.tab === 'artifacts', 'project-panel': session.tab === 'project', 'reports-panel': session.tab === 'reports' }">
-          <template v-if="session.tab === 'project'">
+        <CustomWorkbench v-if="building" :controller="customization" :session-id="session.kimiSessionId" />
+        <div ref="panelBody" class="panel-body" :inert="building && !generatedPage" :class="{ 'market-panel': session.tab === 'market', 'customer-panel': session.tab === 'customers', 'shared-panel': session.tab === 'shared', 'evidence-panel': session.tab === 'evidence', 'artifact-panel': session.tab === 'artifacts', 'project-panel': session.tab === 'project', 'reports-panel': session.tab === 'reports' }">
+          <CustomWorkbench
+            v-if="generatedPage"
+            :key="session.id + ':' + session.tab"
+            :controller="customization"
+            :session-id="session.kimiSessionId"
+            :page="generatedPage"
+            :preview="building"
+          />
+          <p v-else-if="layout?.length === 0" class="subtle">此工作台没有业务页签。</p>
+          <template v-else-if="session.tab === 'project'">
             <div class="hero"><span class="meta">投行项目人员工作台 · 示例数据</span><h2>演示文件夹</h2><p><strong>2 项待补</strong></p><p>按完整目录，合同 09、10 和股东签字文件尚未登记。</p></div>
             <div class="panel-actions"><button v-for="action in actions" :key="action.title" type="button" @click="fillPrompt(action.prompt)">{{ action.title }} ↗</button></div>
             <template v-if="slots.conversation">
@@ -2430,21 +2549,31 @@ function visibleShared(item: Material): boolean {
     </template>
 
     <div v-if="modal" class="modal-backdrop" :class="{ 'create-backdrop': modal === 'create' || modal === 'settings' || modal === 'materials' }" @click.self="modal === 'materials' ? closeMaterials() : (modal = null)">
-      <section ref="modalDialog" class="modal" :class="{ 'create-modal': modal === 'create' || modal === 'settings' || modal === 'materials', 'settings-modal': modal === 'settings', 'create-dialog': modal === 'create', 'materials-dialog': modal === 'materials' }" role="dialog" aria-modal="true" :aria-labelledby="modal === 'materials' ? 'materials-title' : undefined" @keydown.esc="modal === 'materials' && closeMaterials()" @keydown.tab="modal === 'materials' && trapMaterialsFocus($event)">
+      <section ref="modalDialog" class="modal" :class="{ 'create-modal': modal === 'create' || modal === 'settings' || modal === 'materials', 'settings-modal': modal === 'settings', 'create-dialog': modal === 'create', 'materials-dialog': modal === 'materials' }" role="dialog" aria-modal="true" :aria-labelledby="modal === 'materials' ? 'materials-title' : modal === 'create' ? 'workbench-create-title' : undefined" @keydown.esc="modal === 'materials' ? closeMaterials() : modal === 'create' && (modal = null)" @keydown.tab="modal === 'materials' && trapMaterialsFocus($event)">
         <template v-if="modal === 'create'"
-          ><header class="create-modal-head"><h2>确认创建工作台</h2><button type="button" aria-label="关闭" @click="modal = null"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6l-12 12" /><path d="M6 6l12 12" /></svg></button></header>
+          ><header class="create-modal-head"><h2 id="workbench-create-title">{{ customizationBase ? '进入构建者模式' : '确认创建工作台' }}</h2><button type="button" aria-label="关闭" @click="modal = null"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6l-12 12" /><path d="M6 6l12 12" /></svg></button></header>
           <div class="create-modal-body">
+            <p v-if="customizationBase">
+              确认后将打开新的构建会话，基于「{{ customizationBase.title }}」<template v-if="customizationBase.source">版本 {{ customizationBase.source.revision }}</template>自定义工作台。
+            </p>
+            <template v-else>
             <div v-if="roleChoice" class="create-role"><span class="create-role-icon"><span v-if="blankPreset" class="preset-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 4h4l3 3h7a2 2 0 0 1 2 2v8a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-11a2 2 0 0 1 2 -2" /></svg></span><template v-else>{{ roleDetails[roleChoice].symbol }}</template></span><div><h3>{{ blankPreset ? '默认工作台' : roleNames[roleChoice] }}</h3><p>{{ blankPreset ? '适合日常问答、资料整理和文档撰写。' : roleDetails[roleChoice].description }}</p></div></div>
             <label>工作台名称<input ref="deskNameInput" v-model="deskName" maxlength="30" /></label>
-            <p class="meta create-note">确认后自动创建专属目录、项目和第一个对话。</p><p v-if="props.createError" class="error" role="alert">{{ props.createError }}</p>
+            <p class="meta create-note">确认后自动创建专属目录、项目和第一个对话。</p>
+            </template>
+            <p v-if="props.createError" class="error" role="alert">{{ props.createError }}</p>
             <footer>
               <button type="button" @click="modal = null">取消</button
               ><button class="primary" type="button" :disabled="props.creatingWorkbench" @click="confirmCreate">
-                {{ props.creatingWorkbench ? '正在创建工作台…' : '确认创建并进入对话 →' }}
+                {{ customizationBase ? (props.creatingWorkbench ? '正在打开构建者…' : '确认进入构建者') : (props.creatingWorkbench ? '正在创建工作台…' : '确认创建并进入对话 →') }}
               </button>
             </footer>
           </div></template
-        ><template v-else-if="modal === 'rename-session'">
+        ><template v-else-if="modal === 'workbench-hub'">
+          <h2>工作台 Hub</h2>
+          <p class="subtle">工作台的发布、分发和集中管理待实施。</p>
+          <footer><button type="button" @click="modal = null">关闭</button></footer>
+        </template><template v-else-if="modal === 'rename-session'">
           <h2>重命名对话</h2>
           <label>对话名称<input v-model="tempSessionName" maxlength="60" autofocus @keydown.enter.prevent="saveSessionName" /></label>
           <footer><button type="button" @click="modal = null">取消</button><button class="primary" type="button" :disabled="!tempSessionName.trim()" @click="saveSessionName">保存</button></footer>

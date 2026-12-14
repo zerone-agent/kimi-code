@@ -27,6 +27,8 @@ const AGENT_TOOLS = [
   'EditDashboard',
   'RefreshMarketCard',
   'FindAdvisorClients',
+  'EditCustomWorkbench',
+  'RunCustomWorkbench',
   'SubmitFollowupAnalysis',
   'SubmitFollowupPreparation',
   'FindAdvisorVisits',

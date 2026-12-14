@@ -53,6 +53,7 @@ import { registerUiPreferencesRoutes } from './uiPreferences';
 import type { UiPreferencesStore } from '../services/uiPreferences/uiPreferencesStore';
 import { registerConversationRoutes } from './conversation';
 import { registerWorkspaceFsRoutes } from './workspaceFs';
+import { registerCustomWorkbenchRoutes } from './customWorkbench';
 import { registerWorkspacesRoutes } from './workspaces';
 import { registerWorktreeRoutes } from './worktrees';
 import type { SessionWorktreeService } from '../services/worktrees/sessionWorktreeService';
@@ -252,6 +253,7 @@ export async function registerApiV1Routes(
         apiV1 as unknown as Parameters<typeof registerKnowledgeStoreRoutes>[0],
         new KnowledgeStore(resolve(core.accessor.get(IBootstrapService).homeDir)),
       );
+      registerCustomWorkbenchRoutes(apiV1 as unknown as Parameters<typeof registerCustomWorkbenchRoutes>[0], core);
       registerWorkspacesRoutes(
         apiV1 as unknown as Parameters<typeof registerWorkspacesRoutes>[0],
         core,

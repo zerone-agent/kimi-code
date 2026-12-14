@@ -61,6 +61,7 @@ import {
   IFileSystemStorageService,
   ISessionActivityView,
   ISessionContext,
+  ISessionSkillCatalog,
   ISessionIndex,
   ISessionIndexMirror,
   ISessionManager,
@@ -658,6 +659,126 @@ describe('server-v2 /api/v1/sessions', () => {
     expect(second.body.code).toBe(0);
     expect(second.body.data.workspace_id).toBe(first.body.data.workspace_id);
     expect(second.body.data.id).not.toBe(first.body.data.id);
+  });
+
+  it('shares a custom advisor workbench across sessions and isolates other projects', async () => {
+    vi.stubEnv('KIMI_CODE_TRUST_WORKSPACE', '1');
+    await restartWithFreshHome();
+    const root = home as string;
+    const createAdvisor = () => postJson<{ id: string }>('/api/v1/workspaces', { root, securities_workbench_role: 'advisor' });
+    const firstProject = (await createAdvisor()).body.data.id;
+    const otherProject = (await createAdvisor()).body.data.id;
+    const createSession = async (project: string) => (await postJson<SessionWire>('/api/v1/sessions', { workspace_id: project })).body.data.id;
+    const first = await createSession(firstProject);
+    const second = await createSession(firstProject);
+    const foreign = await createSession(otherProject);
+    const path = (id: string) => `/api/v1/workspaces/${id}/custom-workbench`;
+    const derived = await postJson<{ id: string }>(path(firstProject), { action: 'derive' });
+    expect(derived.body.code).toBe(0);
+    expect((await postJson(path(firstProject), { action: 'bind_editor', session_id: foreign })).status).toBe(404);
+    expect((await postJson(path(firstProject), { action: 'bind_editor', session_id: first })).body.code).toBe(0);
+
+    const accessor = (server as RunningServer).core.accessor;
+    const toolFor = async (sessionId: string, name: string) => {
+      const session = await resumeSessionById(accessor, sessionId);
+      if (!session) throw new Error('Missing custom workbench session');
+      return (await ensureMainAgent(session)).accessor.get(IAgentToolRegistryService).resolve(name);
+    };
+    const call = async (sessionId: string, name: string, args: object) => {
+      const tool = await toolFor(sessionId, name);
+      if (!tool) throw new Error(`Missing tool ${name}`);
+      const execution = await tool.resolveExecution(args);
+      if (execution.isError) throw new Error(JSON.stringify(execution.output));
+      return execution.execute({ turnId: 1, toolCallId: 'custom-workbench-test', signal: new AbortController().signal });
+    };
+    const editorTool = await toolFor(first, 'EditCustomWorkbench');
+    expect(editorTool?.parameters).toMatchObject({ type: 'object', properties: { action: { enum: ['read', 'update'] } } });
+    expect(editorTool?.parameters).not.toHaveProperty('oneOf');
+    expect(await toolFor(second, 'EditCustomWorkbench')).toBeUndefined();
+    expect(await toolFor(foreign, 'EditCustomWorkbench')).toBeUndefined();
+    const patch = {
+      web: '<main><h1>回访记录</h1></main>',
+      tabs: [
+        { id: 'customers', label: '客户资料' },
+        { id: 'followups', label: '跟进记录', web: '<main class="wb-page"><h1>跟进记录</h1></main>' },
+        { id: 'summary', label: '行动摘要', web: '<main class="wb-page"><h1>行动摘要</h1></main>' },
+      ],
+      system_prompt: '使用项目中的回访记录。',
+      skills: [{ id: 'review', title: '复盘', instructions: '核对回访来源。' }],
+      tools: [
+        { id: 'list', description: 'List records', collection: 'followups', operation: 'list_records' },
+        { id: 'add', description: 'Add a record', collection: 'followups', operation: 'add_record' },
+      ],
+    };
+    const updated = await call(first, 'EditCustomWorkbench', { action: 'update', expected_revision: 1, patch });
+    expect(updated.isError).not.toBe(true);
+    const preview = await getJson<{ draft: { revision: number; definition: object }; active?: unknown }>(path(firstProject));
+    expect(preview.body.data.draft).toMatchObject({ revision: 2, definition: patch });
+    expect(preview.body.data.active).toBeUndefined();
+    expect((await postJson(path(firstProject), { action: 'enable', expected_revision: 1 })).status).toBe(409);
+    const enabled = await postJson(path(firstProject), { action: 'enable', expected_revision: 2 });
+    expect(enabled.body, JSON.stringify(enabled.body)).toMatchObject({ code: 0 });
+    await closeSessionById(accessor, second);
+    expect(await toolFor(foreign, 'RunCustomWorkbench')).toBeUndefined();
+    const runtimeTool = await toolFor(second, 'RunCustomWorkbench');
+    expect(runtimeTool?.parameters).toMatchObject({ type: 'object', properties: { action: { enum: ['describe', 'run'] } } });
+    expect(runtimeTool?.parameters).not.toHaveProperty('oneOf');
+    expect((await getJson(path(otherProject))).body.data).toBeNull();
+    const written = await call(first, 'RunCustomWorkbench', {
+      action: 'run', revision: 2, tool_id: 'add', values: { description: '下周回访' },
+    });
+    expect(written.isError).not.toBe(true);
+    const shared = await call(second, 'RunCustomWorkbench', { action: 'run', revision: 2, tool_id: 'list' });
+    expect(shared.isError).not.toBe(true);
+    expect(shared.output).toBe(written.output);
+    const resumed = await resumeSessionById(accessor, second);
+    if (!resumed) throw new Error('Missing shared workbench session');
+    const agent = await ensureMainAgent(resumed);
+    expect(agent.accessor.get(IAgentLoopService).getSystemPrompt()).toContain(patch.system_prompt);
+    const skills = await resumed.accessor.get(ISessionSkillCatalog).list();
+    expect(skills.some(skill => skill.name.endsWith(':review'))).toBe(true);
+    const unrelated = await resumeSessionById(accessor, foreign);
+    if (!unrelated) throw new Error('Missing unrelated workbench session');
+    expect((await unrelated.accessor.get(ISessionSkillCatalog).list()).some(skill => skill.name.endsWith(':review'))).toBe(false);
+    const web = await postJson(path(firstProject) + '/records', { session_id: second, revision: 2, tool_id: 'list' });
+    expect(web.body.data).toEqual(JSON.parse(typeof shared.output === 'string' ? shared.output : 'null'));
+    expect((await postJson(path(firstProject) + '/records', { session_id: foreign, revision: 2, tool_id: 'list' })).status).toBe(404);
+    expect((await postJson(path(firstProject) + '/records', { session_id: second, revision: 2, tool_id: 'add' })).status).toBe(400);
+    const webWrite = await postJson(path(firstProject) + '/records', {
+      session_id: second, revision: 2, tool_id: 'add',
+      write: { request_id: '8620dae9-c7e6-4dc0-82c2-679f47e7a809', values: { description: '页面确认保存' } },
+    });
+    expect(webWrite.body.data).toMatchObject([{ values: { description: '页面确认保存' } }]);
+    const copy = await postJson(path(otherProject), { action: 'derive', source: { project_id: firstProject, revision: 2 } });
+    expect(copy.body.data).toMatchObject({ draft: { revision: 1, definition: patch } });
+    expect(copy.body.data).not.toHaveProperty('active');
+    expect(copy.body.data).not.toHaveProperty('authoring_session_id');
+    expect((await postJson(path(otherProject), { action: 'enable', expected_revision: 1 })).body.code).toBe(0);
+    const emptyCopy = await postJson(path(otherProject) + '/records', { session_id: foreign, revision: 1, tool_id: 'list' });
+    expect(emptyCopy.body.data).toEqual([]);
+    const stale = await postJson(path(otherProject), { action: 'derive', source: { project_id: firstProject, revision: 1 } });
+    expect(stale.status).toBe(409);
+  });
+
+  it('derives the matching custom workbench from each built-in preset', async () => {
+    vi.stubEnv('KIMI_CODE_TRUST_WORKSPACE', '1');
+    await restartWithFreshHome();
+    const cases = [
+      ['default', 'research', '通用办公工作台'],
+      ['research', 'research', '证券分析师工作台'],
+      ['advisor', 'advisor', '客户服务工作台'],
+      ['banking', 'banking', '投行项目工作台'],
+      ['sales', 'sales', '机构销售工作台'],
+    ] as const;
+    for (const [preset, role, title] of cases) {
+      const created = await postJson<{ id: string }>('/api/v1/workspaces', { root: home, securities_workbench_role: role });
+      expect(created.body.code).toBe(0);
+      const url = `/api/v1/workspaces/${created.body.data.id}/custom-workbench`;
+      const derived = await postJson(url, { action: 'derive', preset });
+      expect(derived.body.data).toMatchObject({ preset, draft: { definition: { title } } });
+      const foreignPreset = role === 'advisor' ? 'research' : 'advisor';
+      expect((await postJson(url, { action: 'derive', preset: foreignPreset })).status).toBe(400);
+    }
   });
 
   it('derives the workbench role from the project for new and resumed sessions', async () => {

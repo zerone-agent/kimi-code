@@ -1,0 +1,135 @@
+import { z } from 'zod';
+import { createDecorator } from '#/_base/di/instantiation';
+import { registerAgentToolService } from '#/agent/toolRegistry/toolContribution';
+import { ISessionContext } from '#/session/sessionContext/sessionContext';
+import { toInputJsonSchema } from '#/tool/input-schema';
+import { literalRulePattern } from '#/tool/rule-match';
+import type { AgentTool, ToolExecution } from '#/tool/toolContract';
+import { presetWorkbenchTabs, updateCustomWorkbench } from './customWorkbenchManifest';
+import UI_GUIDELINES from './workbench-ui.md?raw';
+import { ICustomWorkbench, type CustomWorkbenchService } from './customWorkbenchService';
+
+const runtimeInput = z.discriminatedUnion('action', [
+  z.strictObject({ action: z.literal('describe') }),
+  z.strictObject({ action: z.literal('run'), revision: z.number().int().positive(), tool_id: z.string().max(50), values: z.record(z.string(), z.string().max(4000)).optional() }),
+]);
+const input = z.discriminatedUnion('action', [
+  z.strictObject({ action: z.literal('read') }),
+  z.strictObject({ action: z.literal('update'), expected_revision: z.number().int().positive(), patch: updateCustomWorkbench }),
+]);
+
+const editParameters = z.strictObject({
+  action: z.enum(['read', 'update']),
+  expected_revision: z.number().int().positive().optional().describe('Required for update. Use the revision returned by read.'),
+  patch: updateCustomWorkbench.optional().describe('Required for update. Include only the fields to replace.'),
+});
+const runtimeParameters = z.strictObject({
+  action: z.enum(['describe', 'run']),
+  revision: z.number().int().positive().optional().describe('Required for run. Use the revision returned by describe.'),
+  tool_id: z.string().max(50).optional().describe('Required for run. Use a tool ID returned by describe.'),
+  values: z.record(z.string(), z.string().max(4000)).optional().describe('Values keyed by collection field ID for a write tool.'),
+});
+
+const IEditCustomWorkbench = createDecorator<AgentTool<z.infer<typeof input>>>('editCustomWorkbench');
+
+class EditCustomWorkbench implements AgentTool<z.infer<typeof input>> {
+  declare readonly _serviceBrand: undefined;
+  readonly name = 'EditCustomWorkbench';
+  readonly description = 'Read the project workbench draft and its UI guidelines before editing tabs, pages, skills, prompts or tool contracts. Use patch.tabs to add, remove, reorder or replace pages. The tabs array is the complete ordered list. An existing native ID with web becomes a custom page. Keeping that ID without web preserves the native view. Update only requested fields and use the returned draft revision. Web uses sandboxed HTML, CSS and JavaScript. Use dashboard.readSlot(toolId) for a declared list_records tool. Tool contracts support list_records and add_record on named collections. Keep existing collection field IDs stable. Updates are staged for user preview and activation.';
+  readonly parameters = toInputJsonSchema(editParameters);
+
+  constructor(
+    @ISessionContext private readonly session: ISessionContext,
+    @ICustomWorkbench private readonly workbenches: CustomWorkbenchService,
+  ) {}
+
+  resolveExecution(args: z.infer<typeof input>): ToolExecution {
+    const parsed = input.safeParse(args);
+    if (!parsed.success) return { isError: true, output: parsed.error.message };
+    const action = parsed.data;
+    return {
+      description: 'Edit the project workbench draft',
+      approvalRule: literalRulePattern(this.name, action.action),
+      execute: async ({ signal }) => {
+        const { workspaceId, sessionId } = this.session;
+        try {
+          signal.throwIfAborted();
+          const document = action.action === 'read'
+            ? await this.workbenches.readForEditor(workspaceId, sessionId)
+            : await this.workbenches.edit(workspaceId, sessionId, action.expected_revision, action.patch, signal);
+          return { output: JSON.stringify(action.action === 'read'
+            ? { ...document.draft, preset: document.preset, native_tabs: presetWorkbenchTabs(document.preset), ui_guidelines: UI_GUIDELINES }
+            : document.draft) };
+        } catch (error) {
+          signal.throwIfAborted();
+          return { isError: true, output: error instanceof Error ? error.message : 'The workbench draft could not be accessed.' };
+        }
+      },
+    };
+  }
+}
+
+registerAgentToolService(IEditCustomWorkbench, EditCustomWorkbench, {
+  name: 'EditCustomWorkbench',
+  domain: 'advisorWorkbench',
+  reconcileOnFlagChange: true,
+  when: accessor => {
+    const session = accessor.get(ISessionContext);
+    return session.securitiesWorkbenchRole !== undefined &&
+      accessor.get(ICustomWorkbench).canEdit(session.workspaceId, session.sessionId);
+  },
+});
+
+
+const IRunCustomWorkbench = createDecorator<AgentTool<z.infer<typeof runtimeInput>>>('runCustomWorkbench');
+
+class RunCustomWorkbench implements AgentTool<z.infer<typeof runtimeInput>> {
+  declare readonly _serviceBrand: undefined;
+  readonly name = 'RunCustomWorkbench';
+  readonly description = 'Read the enabled project workbench tool contracts, then run a tool by ID and revision. Tool calls use the current project and session.';
+  readonly parameters = toInputJsonSchema(runtimeParameters);
+
+  constructor(
+    @ISessionContext private readonly session: ISessionContext,
+    @ICustomWorkbench private readonly workbenches: CustomWorkbenchService,
+  ) {}
+
+  resolveExecution(args: z.infer<typeof runtimeInput>): ToolExecution {
+    const parsed = runtimeInput.safeParse(args);
+    if (!parsed.success) return { isError: true, output: parsed.error.message };
+    const action = parsed.data;
+    return {
+      description: 'Use the enabled project workbench',
+      approvalRule: literalRulePattern(this.name, action.action === 'run' ? action.tool_id : 'describe'),
+      execute: async ({ signal, turnId, toolCallId }) => {
+        const { workspaceId, sessionId } = this.session;
+        try {
+          if (action.action === 'describe') {
+            const active = await this.workbenches.activeFor(workspaceId);
+            if (!active) return { isError: true, output: 'This project has no enabled custom workbench.' };
+            const { collections, tools, skills } = active.definition;
+            return { output: JSON.stringify({ revision: active.revision, collections, tools, skills }) };
+          }
+          const result = await this.workbenches.run(workspaceId, {
+            sessionId, revision: action.revision, toolId: action.tool_id, trace: { turnId, toolCallId }, ...(action.values ? { values: action.values } : {}),
+          }, signal);
+          return { output: JSON.stringify(result) };
+        } catch (error) {
+          signal.throwIfAborted();
+          return { isError: true, output: error instanceof Error ? error.message : 'The workbench tool could not be run.' };
+        }
+      },
+    };
+  }
+}
+
+registerAgentToolService(IRunCustomWorkbench, RunCustomWorkbench, {
+  name: 'RunCustomWorkbench',
+  domain: 'advisorWorkbench',
+  reconcileOnFlagChange: true,
+  when: accessor => {
+    const session = accessor.get(ISessionContext);
+    return session.securitiesWorkbenchRole !== undefined &&
+      accessor.get(ICustomWorkbench).hasActive(session.workspaceId);
+  },
+});
