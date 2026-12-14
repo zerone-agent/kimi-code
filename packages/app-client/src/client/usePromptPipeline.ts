@@ -284,6 +284,7 @@ export function usePromptPipeline(rawState: ExtendedState, deps: PromptPipelineD
   function createPromptEnvelope(input: PromptEnvelopeContent): PromptEnvelope {
     return {
       text: input.text,
+      ...(input.advisorTask ? { advisorTask: { projectId: input.advisorTask.projectId, target: { ...input.advisorTask.target } } } : {}),
       snapshot: input.snapshot === undefined ? undefined : structuredClone(input.snapshot),
       attachments: [...(input.attachments ?? [])],
       skills: [...(input.skills ?? [])],
@@ -293,11 +294,13 @@ export function usePromptPipeline(rawState: ExtendedState, deps: PromptPipelineD
   function queuedPromptEnvelope(entry: {
     text: string;
     snapshot?: PromptEnvelope['snapshot'];
+    advisorTask?: PromptEnvelope['advisorTask'];
     attachments?: PromptAttachment[];
     skills?: PromptSkillActivation[];
   }): PromptEnvelope {
     return {
       text: entry.text,
+      ...(entry.advisorTask ? { advisorTask: toRaw(entry.advisorTask) } : {}),
       snapshot: entry.snapshot === undefined ? undefined : toRaw(entry.snapshot),
       attachments: entry.attachments ?? [],
       skills: entry.skills ?? [],

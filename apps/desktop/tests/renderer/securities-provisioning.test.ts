@@ -29,9 +29,20 @@ describe('工作台创建与恢复', () => {
     const result = await provisionWorkbench(port, input);
     expect(result).toMatchObject({ stage: 'ready', root, workspaceId: workspace.id, sessionId: session.id });
     expect(api.mkdirFs.mock.calls.map(([path]) => path)).toEqual(['/home/example/Kimi证券工作台', root]);
-    expect(api.addWorkspace).toHaveBeenCalledWith({ root, name: input.name, idempotencyKey: input.id });
+    expect(api.addWorkspace).toHaveBeenCalledWith({ root, name: input.name, idempotencyKey: input.id, securitiesWorkbenchRole: input.role });
     expect(api.createSession).toHaveBeenCalledWith({ workspaceId: workspace.id, cwd: root, metadata: { workbench_creation_id: input.id, securities_workbench: { version: 1, role: input.role } } });
     expect(readPendingProvision(localStorage)).toMatchObject({ stage: 'ready', sessionId: session.id });
+  });
+
+  it('保留服务端确认的投顾角色，即使初始会话创建需要恢复', async () => {
+    const { port, api } = setup();
+    api.addWorkspace.mockResolvedValue({ ...workspace, securitiesWorkbenchRole: 'advisor' });
+    api.createSession.mockRejectedValueOnce(new Error('连接中断'));
+    const advisor = { ...input, role: 'advisor' as const };
+    await expect(provisionWorkbench(port, advisor)).rejects.toThrow('连接中断');
+    expect(readPendingProvision(localStorage)?.advisorProjectReady).toBe(true);
+    const recovered = await provisionWorkbench(port, advisor);
+    expect(recovered.advisorProjectReady).toBe(true);
   });
 
   it('为默认工作台创建真实会话，并保存空白面板标记供恢复', async () => {

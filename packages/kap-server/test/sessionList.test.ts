@@ -188,6 +188,9 @@ const workspaceStub: IProjectService = {
   update: async () => {
     throw new Error('not used in these tests');
   },
+  migrateAdvisorWorkbench: async () => {
+    throw new Error('not used in these tests');
+  },
   setPrimary: async () => {
     throw new Error('not used in these tests');
   },

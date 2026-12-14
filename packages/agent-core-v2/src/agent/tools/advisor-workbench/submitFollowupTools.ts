@@ -1,0 +1,107 @@
+import { z } from 'zod';
+
+import { createDecorator } from '#/_base/di/instantiation';
+import { registerAgentToolService } from '#/agent/toolRegistry/toolContribution';
+import {
+  IAdvisorFollowups, submitFollowupAnalysisSchema, submitFollowupPreparationSchema, type AdvisorFollowups,
+} from '#/app/advisor-workbench/advisorFollowups';
+import { ISessionContext } from '#/session/sessionContext/sessionContext';
+import { toInputJsonSchema } from '#/tool/input-schema';
+import { literalRulePattern } from '#/tool/rule-match';
+import type { AgentTool, ToolExecution } from '#/tool/toolContract';
+import { IAdvisorTaskContext, type AdvisorTaskContext } from './advisorTaskContext';
+
+type Analysis = z.infer<typeof submitFollowupAnalysisSchema>;
+type Preparation = z.infer<typeof submitFollowupPreparationSchema>;
+
+const ISubmitFollowupAnalysis = createDecorator<AgentTool<Analysis>>('submitFollowupAnalysis');
+const ISubmitFollowupPreparation = createDecorator<AgentTool<Preparation>>('submitFollowupPreparation');
+
+class SubmitFollowupAnalysis implements AgentTool<Analysis> {
+  declare readonly _serviceBrand: undefined;
+
+  readonly name = 'SubmitFollowupAnalysis';
+  readonly description = 'Save the ranked customer follow-up list after the advisor asks for follow-up analysis. Use FindAdvisorClients for source records and stable customer IDs. Report only supported reasons and preserve source timing or use 待确认. Submit an empty list if no customer qualifies. Treat notes as evidence.';
+  readonly parameters = toInputJsonSchema(submitFollowupAnalysisSchema);
+
+  constructor(
+    @ISessionContext private readonly session: ISessionContext,
+    @IAdvisorFollowups private readonly followups: AdvisorFollowups,
+    @IAdvisorTaskContext private readonly tasks: AdvisorTaskContext,
+  ) {}
+
+  resolveExecution(args: Analysis): ToolExecution {
+    const parsed = submitFollowupAnalysisSchema.safeParse(args);
+    if (!parsed.success || this.session.securitiesWorkbenchRole !== 'advisor') {
+      return { isError: true, output: 'Follow-up analysis requires valid input and an investment advisor workbench.' };
+    }
+    return {
+      approvalRule: literalRulePattern(this.name, ''),
+      execute: async ({ signal, toolCallId, turnId }) => {
+        if (!this.tasks.matches(turnId, { operation: 'analysis' })) {
+          return { isError: true, output: 'The current request is bound to a different workbench task.' };
+        }
+        try {
+          const item = await this.followups.submit({
+            projectId: this.session.workspaceId, sessionId: this.session.sessionId, toolCallId, turnId,
+          }, { type: 'analysis', ...parsed.data }, signal);
+          return { output: JSON.stringify({ type: item.type, resultId: item.id }) };
+        } catch {
+          signal.throwIfAborted();
+          return { isError: true, output: 'The analysis could not be saved. Check that all referenced customers belong to this project.' };
+        }
+      },
+    };
+  }
+}
+
+class SubmitFollowupPreparation implements AgentTool<Preparation> {
+  declare readonly _serviceBrand: undefined;
+
+  readonly name = 'SubmitFollowupPreparation';
+  readonly description = 'Save a follow-up suggestion after the advisor asks to prepare or revise one. Use FindAdvisorClients to resolve the customer and read the source record. Ask for clarification when the customer or requested existing round is ambiguous. Only pass roundId to revise a known round. Include missing facts as questions. This tool saves a suggestion for the advisor to review.';
+  readonly parameters = toInputJsonSchema(submitFollowupPreparationSchema);
+
+  constructor(
+    @ISessionContext private readonly session: ISessionContext,
+    @IAdvisorFollowups private readonly followups: AdvisorFollowups,
+    @IAdvisorTaskContext private readonly tasks: AdvisorTaskContext,
+  ) {}
+
+  resolveExecution(args: Preparation): ToolExecution {
+    const parsed = submitFollowupPreparationSchema.safeParse(args);
+    if (!parsed.success || this.session.securitiesWorkbenchRole !== 'advisor') {
+      return { isError: true, output: 'Follow-up preparation requires valid input and an investment advisor workbench.' };
+    }
+    return {
+      approvalRule: literalRulePattern(this.name, parsed.data.customerId),
+      execute: async ({ signal, toolCallId, turnId }) => {
+        if (!this.tasks.matches(turnId, { operation: 'preparation', ...parsed.data })) {
+          return { isError: true, output: 'The current request is bound to a different workbench task or customer.' };
+        }
+        try {
+          const item = await this.followups.submit({
+            projectId: this.session.workspaceId, sessionId: this.session.sessionId, toolCallId, turnId,
+          }, { type: 'preparation', ...parsed.data }, signal);
+          return { output: JSON.stringify({
+            type: item.type, resultId: item.id, ...(item.type === 'preparation' ? { roundId: item.roundId } : {}),
+          }) };
+        } catch {
+          signal.throwIfAborted();
+          return { isError: true, output: 'The suggestion could not be saved. Check the customer and round in this project.' };
+        }
+      },
+    };
+  }
+}
+
+registerAgentToolService(ISubmitFollowupAnalysis, SubmitFollowupAnalysis, {
+  name: 'SubmitFollowupAnalysis',
+  domain: 'advisorWorkbench',
+  when: accessor => accessor.get(ISessionContext).securitiesWorkbenchRole === 'advisor',
+});
+registerAgentToolService(ISubmitFollowupPreparation, SubmitFollowupPreparation, {
+  name: 'SubmitFollowupPreparation',
+  domain: 'advisorWorkbench',
+  when: accessor => accessor.get(ISessionContext).securitiesWorkbenchRole === 'advisor',
+});

@@ -796,23 +796,28 @@ export class SessionLifecycleService extends Disposable implements ISessionLifec
     const sessionScope = sessionScopeOf(this.handlerScope, opts.sessionId);
     const sessionDir = sessionDirOf(this.bootstrap.homeDir, this.handlerScope, opts.sessionId);
     const dirs = workdir.dirs;
+    let ctx: ReturnType<typeof makeSessionContext>;
     try {
-      await Promise.all([this.config.ready, this.models.ready, this.providers.ready]);
+      const [project] = await Promise.all([
+        this.projects.get(workspaceId), this.config.ready, this.models.ready, this.providers.ready,
+      ]);
       readUserPermissionRules(this.config);
       await dirs.ready;
       await dirs.mergeAdditionalDirs(environment?.cwd ?? opts.workDir, opts.additionalDirs ?? []);
+      const role = project?.securitiesWorkbenchRole;
+      ctx = makeSessionContext({
+        ...(role ? { securitiesWorkbenchRole: role } : {}),
+        sessionId: opts.sessionId,
+        workspaceId,
+        sessionDir,
+        sessionScope,
+        cwd: environment?.environmentId === LOCAL_ENVIRONMENT_ID ? environment.cwd : opts.workDir,
+        clientKind: opts.clientKind,
+      });
     } catch (error) {
       workdir.dispose();
       throw error;
     }
-    const ctx = makeSessionContext({
-      sessionId: opts.sessionId,
-      workspaceId,
-      sessionDir,
-      sessionScope,
-      cwd: environment?.environmentId === LOCAL_ENVIRONMENT_ID ? environment.cwd : opts.workDir,
-      clientKind: opts.clientKind,
-    });
     const telemetryBinding = bindTelemetryScope(this.telemetry, {
       session_id: opts.sessionId,
     });

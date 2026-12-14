@@ -255,6 +255,7 @@ export async function registerApiV1Routes(
       registerWorkspacesRoutes(
         apiV1 as unknown as Parameters<typeof registerWorkspacesRoutes>[0],
         core,
+        opts.conversations,
         hostSources(opts.hostBridges),
       );
       registerWorkspaceFsRoutes(

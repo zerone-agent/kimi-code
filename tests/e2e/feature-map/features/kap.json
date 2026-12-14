@@ -198,6 +198,14 @@
     {"id": "K198", "feature": "按修订号保存看板与卡片配置", "surfaces": ["kap"], "risk": "P1", "sources": ["kap:POST /api/v1/dashboards/{dashboard_id}"], "tests": ["packages/kap-server/test/dashboards.test.ts"]},
     {"id": "K199", "feature": "按修订号删除看板", "surfaces": ["kap"], "risk": "P1", "sources": ["kap:POST /api/v1/dashboards/{dashboard_id}:delete"], "tests": ["packages/kap-server/test/dashboards.test.ts"]},
     {"id": "K200", "feature": "将看板或单一卡片编辑权绑定给受信任会话", "surfaces": ["kap"], "risk": "P1", "sources": ["kap:POST /api/v1/dashboards/{dashboard_id}:grant"], "tests": ["packages/kap-server/test/dashboards.test.ts"]},
-    {"id": "K201", "feature": "创建空白或证券预设看板", "surfaces": ["kap"], "risk": "P1", "sources": ["kap:POST /api/v1/dashboards"], "tests": ["packages/kap-server/test/dashboards.test.ts"]}
+    {"id": "K201", "feature": "创建空白或证券预设看板", "surfaces": ["kap"], "risk": "P1", "sources": ["kap:POST /api/v1/dashboards"], "tests": ["packages/kap-server/test/dashboards.test.ts"]},
+    {"id": "K202", "feature": "读取投顾项目的客户资料并隔离其他项目", "surfaces": ["kap"], "risk": "P1", "sources": ["kap:GET /api/v1/workspaces/{workspace_id}/advisor/customers", "tool:FindAdvisorClients"], "tests": ["packages/kap-server/test/sessions.test.ts"]},
+    {"id": "K204", "feature": "查看项目共享的回访分析与建议", "surfaces": ["kap"], "risk": "P1", "sources": ["kap:GET /api/v1/workspaces/{workspace_id}/advisor/followups", "tool:SubmitFollowupAnalysis", "tool:SubmitFollowupPreparation"], "tests": ["packages/kap-server/test/sessions.test.ts"]},
+    {"id": "K203", "feature": "向投顾项目录入客户资料", "surfaces": ["kap"], "risk": "P1", "sources": ["kap:POST /api/v1/workspaces/{workspace_id}/advisor/customers"], "tests": ["packages/kap-server/test/sessions.test.ts"]},
+    {"id": "K205", "feature": "查看投顾项目共享的回访记录、草稿、归档与待办", "surfaces": ["kap"], "risk": "P1", "sources": ["kap:GET /api/v1/workspaces/{workspace_id}/advisor/visits", "tool:FindAdvisorVisits", "tool:SubmitAdvisorRecap", "tool:ArchiveAdvisorVisit", "tool:UpdateAdvisorTask"], "tests": ["packages/kap-server/test/sessions.test.ts"]},
+    {"id": "K206", "feature": "保存明确归属的原始回访记录", "surfaces": ["kap"], "risk": "P1", "sources": ["kap:POST /api/v1/workspaces/{workspace_id}/advisor/visits/evidence"], "tests": ["packages/kap-server/test/sessions.test.ts"]},
+    {"id": "K209", "feature": "迁移与原初始会话绑定的投顾工作台角色", "surfaces": ["kap"], "risk": "P1", "sources": ["kap:POST /api/v1/workspaces/{workspace_id}/advisor/migrate"], "tests": ["packages/kap-server/test/sessions.test.ts"]},
+    {"id": "K208", "feature": "下载项目共享的原始回访附件", "surfaces": ["kap"], "risk": "P1", "sources": ["kap:GET /api/v1/workspaces/{workspace_id}/advisor/visits/{round_id}/evidence/{evidence_id}/file"], "tests": ["packages/kap-server/test/sessions.test.ts"]},
+    {"id": "K207", "feature": "按修订号保存当前回访纪要和跟进消息", "surfaces": ["kap"], "risk": "P1", "sources": ["kap:PATCH /api/v1/workspaces/{workspace_id}/advisor/visits/{round_id}/recap"], "tests": ["packages/kap-server/test/sessions.test.ts"]}
   ]
 }

@@ -18,6 +18,7 @@ import { startKimiServices } from '@moonshot-ai/testkit/services';
 import {
   agent,
   bash,
+  call,
   fakeModelConfig,
   held,
   httpError,
@@ -43,6 +44,7 @@ import {
   type Event2,
   type IOAuthService as IOAuthServiceType,
   IAgentLoopService,
+  IAgentToolRegistryService,
   IAgentFullCompactionService,
   IAgentGoalService,
   IAgentConversationUndoService,
@@ -656,6 +658,337 @@ describe('server-v2 /api/v1/sessions', () => {
     expect(second.body.code).toBe(0);
     expect(second.body.data.workspace_id).toBe(first.body.data.workspace_id);
     expect(second.body.data.id).not.toBe(first.body.data.id);
+  });
+
+  it('derives the workbench role from the project for new and resumed sessions', async () => {
+    const root = home as string;
+    const advisor = await postJson<{ id: string; securities_workbench_role: string }>('/api/v1/workspaces', {
+      root,
+      securities_workbench_role: 'advisor',
+    });
+    const regular = await postJson<{ id: string }>('/api/v1/workspaces', { root });
+    expect(advisor.body.code).toBe(0);
+    expect(advisor.body.data.securities_workbench_role).toBe('advisor');
+    expect(regular.body.code).toBe(0);
+
+    const first = await postJson<SessionWire>('/api/v1/sessions', { workspace_id: advisor.body.data.id });
+    const second = await postJson<SessionWire>('/api/v1/sessions', { workspace_id: advisor.body.data.id });
+    const unrelated = await postJson<SessionWire>('/api/v1/sessions', {
+      workspace_id: regular.body.data.id,
+      metadata: { securities_workbench: { version: 1, role: 'advisor' } },
+    });
+    expect(first.body.code).toBe(0);
+    expect(second.body.code).toBe(0);
+    expect(unrelated.body.code).toBe(0);
+
+    const accessor = (server as RunningServer).core.accessor;
+    const roleFor = async (id: string) =>
+      (await resumeSessionById(accessor, id))?.accessor.get(ISessionContext).securitiesWorkbenchRole;
+    expect(await roleFor(first.body.data.id)).toBe('advisor');
+    expect(await roleFor(second.body.data.id)).toBe('advisor');
+    expect(await roleFor(unrelated.body.data.id)).toBeUndefined();
+    await closeSessionById(accessor, first.body.data.id);
+    expect(await roleFor(first.body.data.id)).toBe('advisor');
+    const path = `/api/v1/workspaces/${advisor.body.data.id}/advisor/customers`;
+    const customer = await postJson<{ id: string }>(path, { name: '测试客户', notes: '顾问录入的资料' });
+    const duplicate = await postJson<{ id: string }>(path, { name: '测试客户', notes: '' });
+    expect(customer.body.code).toBe(0);
+    expect(duplicate.body.code).toBe(0);
+    const listed = await getJson<{ id: string }[]>(path);
+    expect(listed.body.data.map(item => item.id)).toEqual(expect.arrayContaining([customer.body.data.id, duplicate.body.data.id]));
+    const otherAdvisor = await postJson<{ id: string }>('/api/v1/workspaces', {
+      root,
+      securities_workbench_role: 'advisor',
+    });
+    expect(otherAdvisor.body.code).toBe(0);
+    const otherPath = `/api/v1/workspaces/${otherAdvisor.body.data.id}/advisor/customers`;
+    expect((await getJson<{ id: string }[]>(otherPath)).body.data).toEqual([]);
+    const otherSession = await postJson<SessionWire>('/api/v1/sessions', { workspace_id: otherAdvisor.body.data.id });
+    expect(otherSession.body.code).toBe(0);
+    const forbidden = await getJson(`/api/v1/workspaces/${regular.body.data.id}/advisor/customers`);
+    expect(forbidden.body.code).not.toBe(0);
+
+    const toolFor = async (id: string, name = 'FindAdvisorClients') => {
+      const session = await resumeSessionById(accessor, id);
+      if (!session) throw new Error('Missing test session');
+      const agent = await ensureMainAgent(session);
+      return agent.accessor.get(IAgentToolRegistryService).resolve(name);
+    };
+    expect(await toolFor(unrelated.body.data.id)).toBeUndefined();
+    const otherTool = await toolFor(otherSession.body.data.id);
+    expect(otherTool).toBeDefined();
+    const foreignLookup = await otherTool!.resolveExecution({ customerId: customer.body.data.id });
+    if (foreignLookup.isError) throw new Error('Customer lookup did not start');
+    const foreignResult = await foreignLookup.execute({
+      turnId: 1,
+      toolCallId: 'find-foreign-customer',
+      signal: new AbortController().signal,
+    });
+    expect(foreignResult.output).toBe(JSON.stringify({ customers: [], total: 0, nextOffset: null }));
+
+    for (const id of [first.body.data.id, second.body.data.id]) {
+      const tool = await toolFor(id);
+      expect(tool).toBeDefined();
+      const execution = await tool!.resolveExecution({ name: '测试客户' });
+      if (execution.isError) throw new Error('Customer lookup did not start');
+      const result = await execution.execute({
+        turnId: 1,
+        toolCallId: 'find-customer',
+        signal: new AbortController().signal,
+      });
+      expect(result.isError).not.toBe(true);
+      expect(result.output).toContain(customer.body.data.id);
+      expect(result.output).toContain(duplicate.body.data.id);
+    }
+
+    const preparationInput = {
+      customerId: customer.body.data.id,
+      goal: '确认近期计划',
+      opening: '想和您核对近期安排。',
+      talkingPoints: ['了解近期计划'],
+      questions: ['希望什么时候沟通？'],
+    };
+    async function submit(id: string, name: string, input: unknown, toolCallId: string, signal = new AbortController().signal) {
+      const tool = await toolFor(id, name);
+      if (!tool) throw new Error('Missing follow-up tool');
+      const execution = await tool.resolveExecution(input);
+      if (execution.isError) throw new Error('Follow-up tool did not start');
+      return execution.execute({ turnId: 1, toolCallId, signal });
+    }
+    const prep = await submit(first.body.data.id, 'SubmitFollowupPreparation', preparationInput, 'prep');
+    expect(prep.isError).not.toBe(true);
+    expect(await submit(first.body.data.id, 'SubmitFollowupPreparation', { ...preparationInput, goal: '重复调用' }, 'prep')).toEqual(prep);
+    expect((await submit(otherSession.body.data.id, 'SubmitFollowupPreparation', preparationInput, 'foreign')).isError).toBe(true);
+    expect(await toolFor(unrelated.body.data.id, 'SubmitFollowupPreparation')).toBeUndefined();
+    if (typeof prep.output !== 'string') throw new Error('Missing follow-up result reference');
+    const receipt = JSON.parse(prep.output) as { resultId: string; roundId: string };
+    const revised = await submit(second.body.data.id, 'SubmitFollowupPreparation', {
+      ...preparationInput, roundId: receipt.roundId, goal: '核对最近的安排',
+    }, 'revise');
+    expect(revised.isError).not.toBe(true);
+    const signal = AbortSignal.abort();
+    await expect(submit(second.body.data.id, 'SubmitFollowupPreparation', preparationInput, 'cancelled', signal))
+      .rejects.toBe(signal.reason);
+    const analysis = await submit(second.body.data.id, 'SubmitFollowupAnalysis', {
+      customers: [{ customerId: customer.body.data.id, reason: '确认计划', timing: '待确认' }],
+    }, 'rank');
+    expect(analysis.isError).not.toBe(true);
+    const followupPath = `/api/v1/workspaces/${advisor.body.data.id}/advisor/followups`;
+    const results = await getJson<{ id: string; sessionId: string; roundId?: string; type: string; sources: { id: string }[] }[]>(followupPath);
+    expect(results.body.data).toHaveLength(3);
+    expect(results.body.data).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: receipt.resultId, sessionId: first.body.data.id, roundId: receipt.roundId }),
+      expect.objectContaining({ sessionId: second.body.data.id, roundId: receipt.roundId }),
+      expect.objectContaining({ type: 'analysis', sources: [expect.objectContaining({ id: customer.body.data.id })] }),
+    ]));
+    expect((await getJson<unknown[]>(`/api/v1/workspaces/${otherAdvisor.body.data.id}/advisor/followups`)).body.data).toEqual([]);
+    const visitsPath = `/api/v1/workspaces/${advisor.body.data.id}/advisor/visits`;
+    const evidenceInput = {
+      customerId: customer.body.data.id,
+      roundId: receipt.roundId,
+      sessionId: second.body.data.id,
+      text: '  客户确认收到资料，请下周再联系。\n',
+      actualVisitTime: '本周二下午',
+    };
+    const wrongSession = await postJson(`${visitsPath}/evidence`, { ...evidenceInput, sessionId: otherSession.body.data.id });
+    expect(wrongSession.body.code).not.toBe(0);
+    const evidence = await postJson<{ evidence: { id: string; text: string }[] }>(`${visitsPath}/evidence`, evidenceInput);
+    expect(evidence.body.code).toBe(0);
+    expect(evidence.body.data.evidence[0]?.text).toBe(evidenceInput.text);
+    const evidenceId = evidence.body.data.evidence[0]!.id;
+    const original = '整理这段回访记录：客户确认收到资料，约定下周沟通。';
+    const originSession = await resumeSessionById(accessor, second.body.data.id);
+    if (!originSession) throw new Error('Missing source session');
+    const sourceAgent = await ensureMainAgent(originSession);
+    const dispatcher = sourceAgent.accessor.get(IEventDispatcher);
+    const bindingOrigin = { kind: 'user' as const, clientMetadata: [{
+      advisor_workbench_task: {
+        projectId: advisor.body.data.id,
+        target: { operation: 'preparation', customerId: duplicate.body.data.id },
+      },
+    }] };
+    await dispatcher.dispatch(new TurnPrompt({
+      agentId: MAIN_AGENT_ID, input: [{ type: 'text', text: '请准备回访。' }], origin: bindingOrigin, turnId: 1,
+    }));
+    const wrongBoundCustomer = await submit(second.body.data.id, 'SubmitFollowupPreparation', preparationInput, 'wrong-bound-customer');
+    expect(wrongBoundCustomer.isError).toBe(true);
+    expect(wrongBoundCustomer.output).toContain('different workbench task or customer');
+    await dispatcher.dispatch(new TurnEnded({ agentId: MAIN_AGENT_ID, turnId: 1, reason: 'completed' }));
+    await dispatcher.dispatch(new TurnPrompt({
+      agentId: MAIN_AGENT_ID,
+      input: [{ type: 'text', text: '请准备新的回访。' }],
+      origin: { kind: 'user', clientMetadata: [{
+        advisor_workbench_task: {
+          projectId: advisor.body.data.id,
+          target: { operation: 'preparation', customerId: preparationInput.customerId },
+        },
+      }] },
+      turnId: 1,
+    }));
+    const wrongBoundRound = await submit(second.body.data.id, 'SubmitFollowupPreparation', {
+      ...preparationInput, roundId: receipt.roundId,
+    }, 'wrong-bound-round');
+    expect(wrongBoundRound.isError).toBe(true);
+    await dispatcher.dispatch(new TurnEnded({ agentId: MAIN_AGENT_ID, turnId: 1, reason: 'completed' }));
+    const sourceParts = [{ type: 'text' as const, text: original }];
+    await dispatcher.dispatch(new TurnPrompt({ agentId: MAIN_AGENT_ID, input: sourceParts, origin: { kind: 'user' }, turnId: 0 }));
+    await dispatcher.dispatch(new ContextAppendMessage({
+      agentId: MAIN_AGENT_ID, message: { role: 'user', content: sourceParts, origin: { kind: 'user' } },
+    }));
+    await dispatcher.dispatch(new TurnEnded({ agentId: MAIN_AGENT_ID, turnId: 0, reason: 'completed' }));
+    const sourceTurns = await getJson<ConversationTurnsPage>(`/api/v1/sessions/${second.body.data.id}/agents/main/turns`);
+    const source = sourceTurns.body.data.turns.flatMap(turn => turn.items).find(item => item.type === 'user_message');
+    if (!source) throw new Error('Missing source message');
+    const excerpt = '客户确认收到资料，约定下周沟通。';
+    const sourceEvidence = await postJson<{ evidence: { id: string; text: string; sourceMessageId?: string }[] }>(
+      `${visitsPath}/evidence`, { ...evidenceInput, sourceMessageId: source.item_id, text: excerpt },
+    );
+    expect(sourceEvidence.body.code).toBe(0);
+    expect(sourceEvidence.body.data.evidence.at(-1)).toMatchObject({ text: excerpt, sourceMessageId: source.item_id });
+    expect((await postJson(`${visitsPath}/evidence`, {
+      ...evidenceInput, sourceMessageId: source.item_id, text: '客户同意签约。',
+    })).body.code).not.toBe(0);
+    expect((await postJson(`${visitsPath}/evidence`, {
+      ...evidenceInput, sessionId: first.body.data.id, sourceMessageId: source.item_id, text: excerpt,
+    })).body.code).not.toBe(0);
+
+    const uploadedText = '客户同意下周沟通。\n';
+    const form = new FormData();
+    form.append('file', new Blob([uploadedText], { type: 'text/plain' }), 'visit.txt');
+    const uploadResponse = await fetch(`${base}/api/v1/files`, {
+      method: 'POST', headers: authHeaders(server as RunningServer), body: form,
+    });
+    const uploaded = await uploadResponse.json() as Envelope<{ id: string }>;
+    expect(uploaded.code).toBe(0);
+    const fileEvidence = await postJson<{ evidence: { id: string; attachment?: { status: string; extractedText: string } }[] }>(
+      `${visitsPath}/evidence`, { ...evidenceInput, text: '', fileId: uploaded.data.id },
+    );
+    expect(fileEvidence.body.code).toBe(0);
+    const recordedFile = fileEvidence.body.data.evidence.at(-1)!;
+    expect(recordedFile.attachment).toMatchObject({ status: 'readable', extractedText: uploadedText });
+    expect((await deleteJson(`/api/v1/files/${uploaded.data.id}`)).body.code).toBe(0);
+    const evidencePath = `/${receipt.roundId}/evidence/${recordedFile.id}/file`;
+    const download = await fetch(`${base}${visitsPath}${evidencePath}`, { headers: authHeaders(server as RunningServer) });
+    expect(download.status).toBe(200);
+    expect(await download.text()).toBe(uploadedText);
+    const foreignDownload = await fetch(`${base}/api/v1/workspaces/${otherAdvisor.body.data.id}/advisor/visits${evidencePath}`, {
+      headers: authHeaders(server as RunningServer),
+    });
+    expect(foreignDownload.status).toBe(404);
+
+    const binary = new Uint8Array([0xff, 0x00, 0x80]);
+    const binaryForm = new FormData();
+    binaryForm.append('file', new Blob([binary], { type: 'application/octet-stream' }), 'visit.bin');
+    const binaryUpload = await fetch(`${base}/api/v1/files`, {
+      method: 'POST', headers: authHeaders(server as RunningServer), body: binaryForm,
+    });
+    const binaryFile = await binaryUpload.json() as Envelope<{ id: string }>;
+    expect(binaryFile.code).toBe(0);
+    const unreadable = await postJson<{ evidence: { id: string; attachment?: unknown }[] }>(
+      `${visitsPath}/evidence`, { ...evidenceInput, text: '', fileId: binaryFile.data.id },
+    );
+    expect(unreadable.body.code).toBe(0);
+    const binaryEvidence = unreadable.body.data.evidence.at(-1)!;
+    expect(binaryEvidence.attachment).toEqual({
+      status: 'unreadable', name: 'visit.bin', mediaType: 'application/octet-stream', size: binary.length,
+    });
+    const binaryDownload = await fetch(`${base}${visitsPath}/${receipt.roundId}/evidence/${binaryEvidence.id}/file`, {
+      headers: authHeaders(server as RunningServer),
+    });
+    expect(binaryDownload.status).toBe(200);
+    expect(new Uint8Array(await binaryDownload.arrayBuffer())).toEqual(binary);
+
+    const recapInput = {
+      roundId: receipt.roundId,
+      evidenceIds: [evidenceId, recordedFile.id],
+      summary: '客户确认收到资料。',
+      message: '下周联系您。',
+      proposedTasks: [{ description: '再次联系客户', timing: '下周' }],
+    };
+    const invalidRecap = await submit(second.body.data.id, 'SubmitAdvisorRecap', {
+      ...recapInput, evidenceIds: [customer.body.data.id],
+    }, 'invalid-recap');
+    expect(invalidRecap.isError).toBe(true);
+    expect((await submit(second.body.data.id, 'SubmitAdvisorRecap', {
+      ...recapInput, evidenceIds: [binaryEvidence.id],
+    }, 'unreadable-recap')).isError).toBe(true);
+    const recap = await submit(second.body.data.id, 'SubmitAdvisorRecap', recapInput, 'recap');
+    expect(recap.isError).not.toBe(true);
+    const draftPath = `${visitsPath}/${receipt.roundId}/recap`;
+    const edit = { expectedRevision: 1, summary: '客户确认已收资料。', message: '下周另约时间。' };
+    const concurrentEdits = await Promise.all([patchJson(draftPath, edit), patchJson(draftPath, edit)]);
+    expect(concurrentEdits.filter(result => result.body.code === 0)).toHaveLength(1);
+    expect((await submit(second.body.data.id, 'SubmitAdvisorRecap', {
+      ...recapInput, expectedRevision: 1,
+    }, 'stale-recap')).isError).toBe(true);
+
+    const archiveInput = { roundId: receipt.roundId, expectedRevision: 2 };
+    const archived = await submit(first.body.data.id, 'ArchiveAdvisorVisit', archiveInput, 'archive');
+    expect(archived.isError).not.toBe(true);
+    expect(await submit(first.body.data.id, 'ArchiveAdvisorVisit', archiveInput, 'archive-again')).toEqual(archived);
+    const visited = await getJson<{
+      archives: { recap: { summary: string; message: string } }[];
+      tasks: { id: string; revision: number; status: string }[];
+    }[]>(visitsPath);
+    const savedVisit = visited.body.data[0]!;
+    expect(savedVisit.archives).toHaveLength(1);
+    expect(savedVisit.archives[0]?.recap).toMatchObject({ summary: edit.summary, message: edit.message });
+    expect(savedVisit.tasks).toHaveLength(1);
+    expect((await submit(second.body.data.id, 'UpdateAdvisorTask', {
+      roundId: receipt.roundId,
+      taskId: savedVisit.tasks[0]!.id,
+      expectedRevision: 1,
+      status: 'completed',
+      progress: '已完成后续联系。',
+    }, 'task-progress')).isError).not.toBe(true);
+    expect((await patchJson(draftPath, {
+      expectedRevision: 2, summary: '归档后的新草稿。', message: '补充后续沟通。',
+    })).body.code).toBe(0);
+    expect(await submit(first.body.data.id, 'ArchiveAdvisorVisit', archiveInput, 'archive-after-completion')).toEqual(archived);
+    const completed = await getJson<{
+      draft: { summary: string };
+      archives: { recap: { summary: string } }[];
+      tasks: { status: string; progress: unknown[] }[];
+    }[]>(visitsPath);
+    expect(completed.body.data[0]?.draft.summary).toBe('归档后的新草稿。');
+    expect(completed.body.data[0]?.archives).toEqual(savedVisit.archives);
+    expect(completed.body.data[0]?.tasks).toHaveLength(1);
+    expect(completed.body.data[0]?.tasks[0]).toMatchObject({
+      status: 'completed',
+      progress: [{
+        text: '已完成后续联系。',
+        source: { sessionId: second.body.data.id, turnId: 1, toolCallId: 'task-progress' },
+      }],
+    });
+
+  });
+
+  it('migrates a legacy advisor project only with its original workbench binding', async () => {
+    const root = join(home as string, 'Kimi证券工作台', 'legacy-advisor');
+    await mkdir(root, { recursive: true });
+    const workspace = await postJson<{ id: string }>('/api/v1/workspaces', {
+      root, idempotency_key: 'legacy-advisor',
+    });
+    expect(workspace.body.code).toBe(0);
+    const other = await postJson<{ id: string }>('/api/v1/workspaces', { root });
+    expect(other.body.code).toBe(0);
+    const metadata = { workbench_creation_id: 'legacy-advisor', securities_workbench: { version: 1, role: 'advisor' } };
+    const anchor = await postJson<SessionWire>('/api/v1/sessions', { workspace_id: workspace.body.data.id, metadata });
+    const unrelated = await postJson<SessionWire>('/api/v1/sessions', { workspace_id: other.body.data.id, metadata });
+    expect(anchor.body.code).toBe(0);
+    expect(unrelated.body.code).toBe(0);
+    const migrate = (projectId: string, anchorId: string) =>
+      postJson<{ securities_workbench_role: string }>(`/api/v1/workspaces/${projectId}/advisor/migrate`, { anchorId });
+    expect((await migrate(workspace.body.data.id, unrelated.body.data.id)).body.code).not.toBe(0);
+    expect((await migrate(other.body.data.id, unrelated.body.data.id)).body.code).not.toBe(0);
+    const result = await migrate(workspace.body.data.id, anchor.body.data.id);
+    expect(result.body.code).toBe(0);
+    expect(result.body.data.securities_workbench_role).toBe('advisor');
+    expect((await migrate(workspace.body.data.id, anchor.body.data.id)).body.data.securities_workbench_role).toBe('advisor');
+    const accessor = (server as RunningServer).core.accessor;
+    await closeSessionById(accessor, anchor.body.data.id);
+    const resumed = await resumeSessionById(accessor, anchor.body.data.id);
+    expect(resumed?.accessor.get(ISessionContext).securitiesWorkbenchRole).toBe('advisor');
   });
 
   it('shares one workspace until the last session closes', async () => {
@@ -5138,6 +5471,26 @@ kapTest(':wait reports a finished turn only after the session wrote it to disk, 
   const sessionDir = sessionDirOf(kap.server.core.accessor.get(IBootstrapService).homeDir, `sessions/${session.workspace_id}`, session.id);
   const wire = await readFile(join(sessionDir, 'agents', MAIN_AGENT_ID, 'wire.jsonl'), 'utf8');
   expect(wire.split('\n').filter((line) => line !== '').map((line) => (JSON.parse(line) as { type: string }).type)).toContain('turn.ended');
+});
+
+kapTest('exposes advisor tools to the default model only in the advisor project', async ({ kap, model }) => {
+  const regular = await kap.createSession();
+  const project = await kap.rest.post<{ id: string }>('/api/v1/workspaces', {
+    root: regular.cwd,
+    securities_workbench_role: 'advisor',
+  });
+  const advisor = await kap.rest.post<SessionWire>('/api/v1/sessions', { workspace_id: project.id });
+  model.script(say('普通会话。'), call('SubmitFollowupAnalysis', { customers: [] }), say('回访结果已保存。'));
+
+  await kap.prompt(regular.id, '你好。');
+  await kap.waitIdle(regular.id);
+  await kap.prompt(advisor.id, '分析今天需要回访的客户。', { permissionMode: 'yolo' });
+  await kap.waitIdle(advisor.id);
+
+  expect(model.requests()[0]?.tools).not.toContain('SubmitFollowupAnalysis');
+  expect(model.requests()[1]?.tools).toContain('SubmitFollowupAnalysis');
+  const results = await kap.rest.get<{ type: string; customers: unknown[] }[]>(`/api/v1/workspaces/${project.id}/advisor/followups`);
+  expect(results).toEqual([expect.objectContaining({ type: 'analysis', customers: [] })]);
 });
 
 kapTest('loads a persisted subagent only when the Agent tool resumes it after a restart', { timeout: 30_000 }, async ({ kap, model }) => {

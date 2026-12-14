@@ -1,11 +1,12 @@
 import { reactive, ref, watch } from 'vue';
+import type { AppAdvisorTaskBinding } from '@moonshot-ai/app-core/api';
 import type { WorkbenchBinding } from './persistence';
 import { v4 as randomUUID } from 'uuid';
 import { readSessionIdFromLocation, stripRcDevicePrefix, safeRemove } from '@moonshot-ai/app-core/lib';
 
 export type Role = 'research' | 'advisor' | 'banking' | 'sales';
 export const roleNames: Record<Role, string> = { research: '证券分析师', advisor: '投资顾问', banking: '投行项目人员', sales: '机构销售' };
-export type Tab = 'industry' | 'market' | 'customers' | 'project' | 'reports' | 'shared' | 'evidence' | 'artifacts';
+export type Tab = 'industry' | 'market' | 'customers' | 'followups' | 'advisor-todos' | 'project' | 'reports' | 'shared' | 'evidence' | 'artifacts';
 export type DemoMode = 'normal' | 'failure' | 'partial' | 'question';
 export interface Material {
   id: string;
@@ -98,6 +99,7 @@ export interface Session {
   name: string;
   customer: string;
   isGeneralHome?: boolean;
+  advisorDraftTask?: AppAdvisorTaskBinding;
   input: string;
   materials: Material[];
   materialCatalog?: Material[];
@@ -127,6 +129,7 @@ export interface Session {
   view?: WorkbenchView;
 }
 export interface Desk {
+  advisorProjectReady?: boolean;
   blank?: boolean;
   archived?: boolean;
   binding?: WorkbenchBinding;
@@ -326,7 +329,7 @@ export function makeSession(desk: Desk, customer = ''): Session {
     messages: [],
     draft: '',
     drafts: [],
-    tab: desk.role === 'research' ? 'industry' : desk.role === 'advisor' ? 'customers' : desk.role === 'banking' ? 'project' : 'reports',
+    tab: desk.role === 'research' ? 'industry' : desk.role === 'advisor' ? (desk.advisorProjectReady ? 'followups' : 'customers') : desk.role === 'banking' ? 'project' : 'reports',
     archived: false,
     updated: Date.now(),
     status: 'idle',
@@ -357,12 +360,12 @@ export function openSession(desk: Desk, session: Session): void {
   session.updated = Date.now();
   if (!securities.expanded.includes(desk.id)) securities.expanded.push(desk.id);
 }
-export function createDesk(role: Role, name: string, binding?: { workspaceId: string; workspaceRoot: string; sessionId: string; creationId?: string }): Desk {
+export function createDesk(role: Role, name: string, binding?: { workspaceId: string; workspaceRoot: string; sessionId: string; creationId?: string; advisorProjectReady?: boolean }): Desk {
   const desk: Desk = {
     id: makeId(),
     role,
     name: nextWorkbenchName(name.trim() || `${roleNames[role]}工作台`),
-    ...(binding ? { workspaceId: binding.workspaceId, workspaceRoot: binding.workspaceRoot } : {}),
+    ...(binding ? { workspaceId: binding.workspaceId, workspaceRoot: binding.workspaceRoot, ...(binding.advisorProjectReady ? { advisorProjectReady: true } : {}) } : {}),
     sessions: [],
     shared: [],
     heatmap: true,

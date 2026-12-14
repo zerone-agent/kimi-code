@@ -1,6 +1,7 @@
 
 import type {
   AppConfig,
+  AppAdvisorTaskBinding,
   AppSession,
   GitStatusEntry,
   KimiClientState,
@@ -37,6 +38,7 @@ export interface SideChatTurnError {
 }
 
 export interface PromptEnvelope {
+  advisorTask?: AppAdvisorTaskBinding;
   text: string;
   snapshot?: ComposerDocumentSnapshot;
   attachments: PromptAttachment[];
@@ -44,6 +46,7 @@ export interface PromptEnvelope {
 }
 
 export interface PromptEnvelopeContent {
+  advisorTask?: AppAdvisorTaskBinding;
   text: string;
   snapshot?: ComposerDocumentSnapshot;
   attachments?: PromptAttachment[];

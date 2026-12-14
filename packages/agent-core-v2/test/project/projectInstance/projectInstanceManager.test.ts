@@ -68,6 +68,7 @@ function manager(
     acceptsWorkDir: async () => false,
     touch: vi.fn(async (id: string) => byId.get(id)),
     update: async () => undefined,
+    migrateAdvisorWorkbench: async () => undefined,
     setPrimary: async () => undefined,
     addVisibleClients: async () => undefined,
     readProjectConfigDirs: async () => [],

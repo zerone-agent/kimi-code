@@ -29,7 +29,7 @@ export interface WorkbenchBinding {
   pending?: Profile;
 }
 
-type CatalogApi = Pick<KimiWebApi, 'getFsHome' | 'listWorkspaces' | 'listSessions' | 'getSession' | 'updateSession'>;
+type CatalogApi = Pick<KimiWebApi, 'getFsHome' | 'listWorkspaces' | 'listSessions' | 'getSession' | 'updateSession' | 'migrateAdvisorWorkbench'>;
 
 const legacyRoles = new Map<string, Role>([
   ['证券分析师工作台', 'research'],
@@ -90,6 +90,7 @@ interface RestoredProject {
   binding: WorkbenchBinding;
   sessions: AppSession[];
   profile: Profile;
+  migrationError?: string;
 }
 
 async function readProject(api: CatalogApi, workspace: AppWorkspace, base: string): Promise<RestoredProject | undefined> {
@@ -118,6 +119,17 @@ async function readProject(api: CatalogApi, workspace: AppWorkspace, base: strin
     }
     profile = await saveProfile(api, binding, profile);
   }
+  if (profile.role === 'advisor' && workspace.securitiesWorkbenchRole === undefined && !profile.blank) {
+    try {
+      const migrated = await api.migrateAdvisorWorkbench(workspace.id, anchor.id);
+      if (migrated.securitiesWorkbenchRole !== 'advisor' || migrated.id !== binding.workspaceId) {
+        throw new Error('服务器未确认投顾工作台迁移。');
+      }
+      workspace = migrated;
+    } catch {
+      return { workspace, binding, sessions, profile, migrationError: '投顾工作台迁移未完成，已保留原工作台，请刷新重试。' };
+    }
+  }
   return { workspace, binding, sessions, profile };
 }
 
@@ -134,6 +146,7 @@ function restoreProject({ workspace, binding, sessions, profile }: RestoredProje
   }
   desk.workspaceRoot = workspace.root;
   desk.binding = binding;
+  desk.advisorProjectReady = workspace.securitiesWorkbenchRole === 'advisor';
   desk.name = profile.name ?? desk.name;
   if (profile.archived !== undefined) setWorkbenchArchived(desk, profile.archived);
   if (profile.blank !== undefined) desk.blank = profile.blank;
@@ -191,6 +204,7 @@ export async function restoreWorkbenches(api: CatalogApi, current: () => boolean
     }
     if (!result.value) continue;
     const desk = restoreProject(result.value);
+    if (result.value.migrationError) warn(result.value.migrationError);
     const timestamp = result.value.profile.defaultAt ?? 0;
     if (!desk.archived && timestamp > newest) {
       preferred = desk;

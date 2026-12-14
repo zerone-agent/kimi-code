@@ -11,6 +11,7 @@ export interface PendingProvision {
   stage: 'directory' | 'project' | 'session' | 'session-pending' | 'ready';
   root?: string;
   workspaceId?: string;
+  advisorProjectReady?: boolean;
   sessionId?: string;
   legacyDeskId?: string;
   legacySessionId?: string;
@@ -65,9 +66,10 @@ export async function provisionWorkbench(port: ProvisionPort, input: { id: strin
   }
   if (record.stage === 'project') {
     if (!record.root) throw new Error('工作台创建记录缺少目录。');
-    const workspace = await port.api.addWorkspace({ root: record.root, name: record.name, idempotencyKey: record.id });
+    const workspace = await port.api.addWorkspace({ root: record.root, name: record.name, idempotencyKey: record.id, securitiesWorkbenchRole: record.role });
     if (workspace.root !== record.root) throw new Error('创建的项目目录与预期不一致，已保留项目供检查。');
     record.workspaceId = workspace.id;
+    record.advisorProjectReady = workspace.securitiesWorkbenchRole === 'advisor';
     port.onWorkspace(workspace);
     record.stage = 'session';
     persist(port.storage, record);

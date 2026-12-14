@@ -2,12 +2,13 @@ import { createDecorator, type ServiceIdentifier } from '#/_base/di/instantiatio
 import type { Event } from '#/_base/event';
 import type { ClientKind, VisibilityClientKind } from '#/app/clientKind/clientKind';
 
-import type { Project } from './project';
+import type { Project, SecuritiesWorkbenchRole } from './project';
 
 export interface PersistedProjectEntry {
   readonly root: string;
   readonly name: string;
   readonly kind?: string;
+  readonly securities_workbench_role?: SecuritiesWorkbenchRole;
   readonly additional_dirs?: readonly string[];
   readonly created_at: string;
   readonly last_opened_at: string;
