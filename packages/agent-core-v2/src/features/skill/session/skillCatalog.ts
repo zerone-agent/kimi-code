@@ -2,7 +2,7 @@ import { createDecorator } from '#/_base/di/instantiation';
 import type { Event } from '#/_base/event';
 
 import type { SkillContribution } from '#/features/skill/catalog/skillSource';
-import type { SkillCatalog, SkillSummary } from '#/features/skill/catalog/types';
+import type { SkillCatalog, SkillDefinition, SkillSummary } from '#/features/skill/catalog/types';
 
 export interface ISessionSkillCatalog {
   readonly _serviceBrand: undefined;
@@ -10,6 +10,7 @@ export interface ISessionSkillCatalog {
   readonly catalog: SkillCatalog;
   readonly ready: Promise<void>;
   readonly onDidChange: Event<string>;
+  getSkillByRoot?(name: string, root: string): SkillDefinition | undefined;
   load(): Promise<void>;
   reload(): Promise<void>;
   list(): Promise<readonly SkillSummary[]>;

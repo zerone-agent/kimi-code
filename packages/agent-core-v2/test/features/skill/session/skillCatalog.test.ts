@@ -8,11 +8,16 @@ import {
 } from '#/_base/di/scope';
 import { Emitter } from '#/_base/event';
 import { IConfigService } from '#/app/config/config';
+import { ICustomWorkbench, type CustomWorkbenchService } from '#/app/custom-workbench/customWorkbenchService';
+import { InMemorySkillDiscovery } from '#/features/skill/catalog/inMemorySkillDiscovery';
+import { ISkillDiscovery } from '#/features/skill/catalog/skillDiscovery';
+import { SKILL_SOURCE_PRIORITY } from '#/features/skill/catalog/skillSource';
 import { InMemorySkillCatalog } from '#/features/skill/catalog/registry';
 import type { SkillCatalog } from '#/features/skill/catalog/types';
 import { ISessionSkillCatalog, type ISkillCatalogSink } from '#/features/skill/session/skillCatalog';
 import { ISessionSkillCatalogData } from '#/features/skill/session/skillCatalogData';
 import { SessionSkillCatalogService } from '#/features/skill/session/skillCatalogService';
+import { ISessionContext } from '#/session/sessionContext/sessionContext';
 import { ISessionStateService } from '#/session/state/sessionState';
 import { SessionStateService } from '#/session/state/sessionStateService';
 import { IProjectStateService } from '#/project/state/projectState';
@@ -61,8 +66,12 @@ describe('SessionSkillCatalogService (seed view)', () => {
   });
 
   function makeSession(data: ISessionSkillCatalogData) {
-    const host = createScopedTestHost([]);
+    const host = createScopedTestHost([
+      stubPair(ICustomWorkbench, {} as CustomWorkbenchService),
+      stubPair(ISkillDiscovery, new InMemorySkillDiscovery()),
+    ]);
     const session = host.child(LifecycleScope.Session, 's1', [
+      stubPair(ISessionContext, { sessionId: 's1' } as ISessionContext),
       stubPair(ISessionSkillCatalogData, data),
       stubPair(IProjectStateService, new ProjectStateService()),
       stubPair(IConfigService, { get: () => undefined } as unknown as IConfigService),
@@ -76,6 +85,23 @@ describe('SessionSkillCatalogService (seed view)', () => {
 
     await catalog.load();
     expect(catalog.catalog.getSkill('from-workspace')).toBeDefined();
+    host.dispose();
+  });
+
+  it('resolves a directory only for skills from the active workbench, even when another plugin shares the path', async () => {
+    const existing = stubSkill('review', { plugin: { id: 'ordinary' } });
+    const skill = stubSkill('review', { plugin: { id: 'desk' } });
+    const { host, catalog } = makeSession(dataSeed(catalogOf(existing)).data);
+    await catalog.load();
+    const sink = catalog as unknown as ISkillCatalogSink;
+    sink.set('project-workbench', { skills: [skill], scannedRoots: [skill.dir] }, { priority: SKILL_SOURCE_PRIORITY.plugin });
+
+    expect(catalog.getSkillByRoot?.('desk:review', skill.dir)?.path).toBe(skill.path);
+    expect(catalog.getSkillByRoot?.('ordinary:review', existing.dir)).toBeUndefined();
+    expect(catalog.catalog.getSkill('ordinary:review', existing.path)).toBeDefined();
+
+    sink.remove('project-workbench');
+    expect(catalog.getSkillByRoot?.('desk:review', skill.dir)).toBeUndefined();
     host.dispose();
   });
 

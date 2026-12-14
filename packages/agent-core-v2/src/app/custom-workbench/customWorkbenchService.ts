@@ -139,7 +139,7 @@ export class CustomWorkbenchService {
     if (!root) return [];
     const { manifest } = await parseManifest(root);
     return (manifest?.skills ?? []).map(path => ({
-      path, source: 'extra', plugin: { id: manifest?.name ?? 'workbench', invocationRoot: path }, scanMode: 'root-skill-only',
+      path, source: 'extra', plugin: { id: manifest?.name ?? 'workbench' }, scanMode: 'root-skill-only',
     }));
   }
 

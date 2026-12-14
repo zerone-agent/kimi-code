@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createApp, h, nextTick, reactive, type App } from 'vue';
 import type { SessionDisplayStatus } from '@moonshot-ai/app-core/lib';
+import { createKimiI18n } from '@moonshot-ai/app-i18n';
 import WorkbenchNav from '../../src/renderer/securities/WorkbenchNav.vue';
 import { activeSession, bindKimiSession, createDesk, newSession, securities } from '../../src/renderer/securities/state';
 
@@ -25,6 +26,7 @@ beforeEach(async () => {
   host = document.createElement('div');
   document.body.append(host);
   app = createApp({ render: () => h(WorkbenchNav, { realStatuses: statuses }) });
+  app.use(createKimiI18n({ locale: 'zh' }));
   app.mount(host);
   await nextTick();
 });
