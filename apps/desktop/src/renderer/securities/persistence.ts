@@ -191,7 +191,12 @@ function sessionSettings(desk: Desk): NonNullable<Profile['sessions']> {
   return settings;
 }
 
-export async function restoreWorkbenches(api: CatalogApi, current: () => boolean, warn: (message: string) => void): Promise<void> {
+export async function restoreWorkbenches(
+  api: CatalogApi,
+  current: () => boolean,
+  warn: (message: string) => void,
+  canOpenDefault: () => boolean = () => true,
+): Promise<void> {
   const [{ home }, projects] = await Promise.all([api.getFsHome(), api.listWorkspaces()]);
   if (!current()) return;
   if (!home) throw new Error('无法获取工作台目录。');
@@ -219,7 +224,7 @@ export async function restoreWorkbenches(api: CatalogApi, current: () => boolean
   normalizeWorkbenchNames(securities.desks);
   if (preferred) {
     securities.defaultDeskId = preferred.id;
-    if (!securities.active && !securities.sessionId && window.location.pathname === '/') {
+    if (!securities.active && !securities.sessionId && window.location.pathname === '/' && canOpenDefault()) {
       const session = preferred.sessions.filter(item => !item.archived && !item.workbenchAuthoring).toSorted((a, b) => b.updated - a.updated)[0];
       if (session) openSession(preferred, session);
     }
@@ -233,7 +238,12 @@ function settingsSnapshot() {
   }] : []);
 }
 
-export function useWorkbenchPersistence(api: CatalogApi, connected: Ref<boolean>, warn: (message: string) => void): Ref<boolean> {
+export function useWorkbenchPersistence(
+  api: CatalogApi,
+  connected: Ref<boolean>,
+  warn: (message: string) => void,
+  canOpenDefault?: () => boolean,
+): Ref<boolean> {
   const catalogReady = ref(false);
   let restoring = false;
   let writes = Promise.resolve();
@@ -248,7 +258,7 @@ export function useWorkbenchPersistence(api: CatalogApi, connected: Ref<boolean>
       await restoreWorkbenches(api, () => current, message => {
         incomplete = true;
         warn(message);
-      });
+      }, canOpenDefault);
       if (current) catalogReady.value = !incomplete;
     } catch {
       warn('工作台列表恢复失败，已保留本机记录，请刷新重试。');

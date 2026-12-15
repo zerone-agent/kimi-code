@@ -97,6 +97,7 @@ const PROJECT_ID = 'data-ws-id';
 const REMOVE_PROJECT = 'Remove project';
 const NEW_PROJECT = 'New Project';
 const NEW_PROJECT_DIALOG = 'New project';
+const WORKSPACE_PICKER = '选择对话工作台';
 const ADD_FOLDERS = 'Click to add folders you can read and write';
 const ADD_PROJECT_DIALOG = 'Add project';
 const PROJECT_PATH = 'Path or folder search';
@@ -2040,11 +2041,12 @@ export class RendererSurface implements DriverActionsOn<'desktop' | 'web'> {
     const file = join(this.workspace, path);
     if (!existsSync(file)) throw new Error(`${verb} found no file ${JSON.stringify(path)} in the workspace to pick.\n${await this.describe()}`);
     const name = basename(path);
-    const composerArea = this.composerArea();
-    await this.press(verb, ADD_MENU, composerArea.getByRole('button', { name: ADD_MENU, exact: true }));
-    const chooser = this.page.waitForEvent('filechooser', { timeout: TIMEOUTS.wait });
-    await this.press(verb, 'Files in the Add menu', composerArea.getByRole('menuitem', { name: ADD_FILES }));
-    await (await chooser).setFiles(file);
+    const files = await this.addMenuItem(verb, ADD_FILES);
+    const [chooser] = await Promise.all([
+      this.page.waitForEvent('filechooser', { timeout: TIMEOUTS.wait }),
+      this.press(verb, 'Files in the Add menu', files),
+    ]);
+    await chooser.setFiles(file);
     const railed = this.railedAttachment(name);
     const inline = this.composer().locator(`[data-attachment-name=${quoted(name)}]`);
     return this.wait(`the message input to show the attachment ${JSON.stringify(name)}`, async () => {
@@ -2069,10 +2071,7 @@ export class RendererSurface implements DriverActionsOn<'desktop' | 'web'> {
     const current = await this.goalPillName();
     if (current !== undefined) throw new Error(`startGoal() needs a session without a goal, but it shows ${JSON.stringify(current)}.\n${await this.describe()}`);
     const before = await this.conversationSize();
-    const add = this.page.getByRole('button', { name: ADD_MENU, exact: true });
-    const composerArea = this.composer().locator('xpath=ancestor::*').filter({ has: add }).last();
-    await this.press('startGoal()', ADD_MENU, composerArea.getByRole('button', { name: ADD_MENU, exact: true }));
-    await this.press('startGoal()', 'Goal in the Add menu', composerArea.getByRole('menuitem', { name: GOAL_ITEM }));
+    await this.press('startGoal()', 'Goal in the Add menu', await this.addMenuItem('startGoal()', GOAL_ITEM));
     await this.wait('the message input to ask for the goal objective', async () =>
       (await this.composer().getAttribute('aria-placeholder', { timeout: TIMEOUTS.wait })) === GOAL_PLACEHOLDER ? true : undefined,
     );
@@ -2175,8 +2174,7 @@ export class RendererSurface implements DriverActionsOn<'desktop' | 'web'> {
       throw new Error(`${verb} asked to turn Swarm mode ${state}, but Swarm mode is already ${state}.\n${await this.describe()}`);
     }
     if (wanted) {
-      await this.press(verb, ADD_MENU, composerArea.getByRole('button', { name: ADD_MENU, exact: true }));
-      await this.press(verb, SWARM_PILL, composerArea.getByRole('menuitem', { name: SWARM_ITEM }));
+      await this.press(verb, SWARM_PILL, await this.addMenuItem(verb, SWARM_ITEM));
     } else {
       await this.press(verb, SWARM_OFF, off);
     }
@@ -2459,10 +2457,18 @@ export class RendererSurface implements DriverActionsOn<'desktop' | 'web'> {
     await this.wait(`the sidebar to drop the project ${JSON.stringify(name)}`, async () => ((await group.count()) === 0 ? true : undefined));
   }
 
+  async awaitWorkspaceDraft(): Promise<void> {
+    await this.page.getByRole('button', { name: WORKSPACE_PICKER, exact: true })
+      .getByText(this.workspaceName(), { exact: true })
+      .waitFor({ state: 'visible', timeout: TIMEOUTS.server });
+  }
+
   async addWorkspace(): Promise<void> {
     const name = this.workspaceName();
     if ((await this.projectGroup(name).count()) > 0) throw new Error(`addWorkspace() found the project ${JSON.stringify(name)} already in the sidebar; remove it first.\n${await this.describe()}`);
-    await this.press('addWorkspace()', NEW_PROJECT, this.sidebar().getByRole('button', { name: NEW_PROJECT, exact: true }));
+    const inSidebar = this.sidebar().getByRole('button', { name: NEW_PROJECT, exact: true });
+    const onHome = this.page.getByRole('button', { name: WORKSPACE_PICKER, exact: true }).filter({ hasText: NEW_PROJECT_DIALOG });
+    await this.press('addWorkspace()', NEW_PROJECT, inSidebar.or(onHome));
     await this.createProject('addWorkspace()');
   }
 
@@ -3405,10 +3411,13 @@ export class RendererSurface implements DriverActionsOn<'desktop' | 'web'> {
     return this.composer().locator('xpath=ancestor::*').filter({ has: add }).last();
   }
 
+  private async addMenuItem(verb: string, name: RegExp): Promise<Locator> {
+    await this.press(verb, ADD_MENU, this.composerArea().getByRole('button', { name: ADD_MENU, exact: true }));
+    return this.page.getByRole('menu').getByRole('menuitem', { name });
+  }
+
   private async armPlanMode(): Promise<void> {
-    const composerArea = this.composerArea();
-    await this.press('setPlanMode()', ADD_MENU, composerArea.getByRole('button', { name: ADD_MENU, exact: true }));
-    await this.press('setPlanMode()', PLAN_PILL, composerArea.getByRole('menuitem', { name: PLAN_ITEM }));
+    await this.press('setPlanMode()', PLAN_PILL, await this.addMenuItem('setPlanMode()', PLAN_ITEM));
   }
 
   private async leavePlanMode(): Promise<void> {

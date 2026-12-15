@@ -16,6 +16,7 @@ import { HostProcessService } from '#/os/backends/node-local/hostProcessService'
 import { IHostEnvironment } from '#/os/interface/hostEnvironment';
 import { IModelOAuthTokens } from '#/features/providerCatalog/catalog/model/model-oauth';
 import type { IHostProcess } from '#/os/interface/hostProcess';
+import { hostPathClass } from '../../mcpCore/stubs';
 import { stubModelOAuthTokens, stubTokenProvider } from '../../stubs';
 
 import {
@@ -25,6 +26,7 @@ import {
   createCommandRunner,
   createTestAgent,
   execEnvServices,
+  hostEnvironmentServices,
   mcpServices,
   openTestAgent,
   permissionModeServices,
@@ -52,6 +54,7 @@ base.for([
   const oauth = { storage: 'file', key: 'oauth/example' } as const;
   const agent = await openTestAgent(
     { model, cwd: home.workspace },
+    hostEnvironmentServices(home.home, hostPathClass),
     configServices(() => ({
       providers: { [provider]: {
         type: ownership === 'implicit-type' ? undefined : 'openai',

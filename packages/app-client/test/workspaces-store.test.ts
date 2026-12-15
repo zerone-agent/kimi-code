@@ -1056,7 +1056,7 @@ describe('workspaces store session orchestration', () => {
 
     store.openWorkspace('wd_1');
 
-    expect(hooks.openDraft).toHaveBeenCalledWith();
+    expect(hooks.openDraft).toHaveBeenCalledWith('workspace');
     expect(hooks.selectSession).not.toHaveBeenCalled();
   });
 
@@ -1281,6 +1281,16 @@ describe('workspaces store session orchestration', () => {
     expect(store.openMostRecentWorkspaceByRoot('/ws')?.id).toBe('wm_2');
     store.workspaceRecencyFloor = { wm_1: Date.parse('2026-02-01T00:00:00.000Z') };
     expect(store.openMostRecentWorkspaceByRoot('/ws')?.id).toBe('wm_1');
+  });
+
+  it('keeps a draft opened by directory in the selected project, even with a new chat request', () => {
+    const store = workspacesStore();
+    store.workspaces = [makeWorkspace('wm_1', '/first'), makeWorkspace('wm_2', '/second')];
+    store.openMostRecentWorkspaceByRoot('/second', true);
+    expect(store.activeWorkspaceId).toBe('wm_2');
+    expect(hooks.openDraft).toHaveBeenCalledWith('workspace');
+    store.openNewSessionDraft();
+    expect(hooks.openDraft).toHaveBeenLastCalledWith('newChat');
   });
 
   it('deleteWorkspace keeps the active session of a same-root sibling', async () => {

@@ -1203,6 +1203,32 @@ describe('prompt cache ledger', () => {
     expect(problemsOf(model)).toEqual([expect.stringContaining('request #2 (every request) does not extend request #1 without a prompt cache key: contents[0] user parts[0] changed')]);
   });
 
+  it('checks the tool result itself when only the next part of the Google message may change', async () => {
+    const model = fakeModel();
+    const send = (output: string, tail: string) => model.fetch('http://testkit.invalid/v1beta/models/testkit-model:generateContent', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        tools: [{ functionDeclarations: [{ name: 'Read' }] }],
+        contents: [
+          { role: 'user', parts: [{ text: 'Read notes.' }] },
+          { role: 'model', parts: [{ functionCall: { name: 'Read', id: 'read-notes', args: {} } }] },
+          { role: 'user', parts: [{ functionResponse: { name: 'Read', id: 'read-notes', response: { output } } }, { text: tail }] },
+        ],
+      }),
+    });
+
+    await send('notes', 'Plan mode is active.');
+    await send('notes', 'Summarize.');
+    await send('changed', 'Summarize.');
+
+    const boundary = { keepsBefore: 'Plan mode is active.', keepsThrough: 'read-notes' };
+    expect(model.promptDifference(0, 1, boundary)).toBeUndefined();
+    expect(model.promptDifference(0, 2, boundary)).toMatch(/^contents\[2\] user parts\[0\] changed/);
+    expect(model.promptDifference(0, 2, { keepsThrough: 'read-notes' })).toMatch(/^contents\[2\] user parts\[0\] changed/);
+    expect(model.promptDifference(0, 1, { keepsThrough: 'missing' })).toContain('no history');
+  });
+
   it('reads Google system instructions, function declarations and contents', async () => {
     const model = fakeModel();
     await model.listen();

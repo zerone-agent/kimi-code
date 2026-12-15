@@ -139,7 +139,9 @@ describe('native release artifacts', () => {
       env: { ...process.env, KIMI_CODE_BUILD_TARGET: target },
     });
 
-    await execFileAsync(process.execPath, [manifestScript, artifactsDir, '@moonshot-ai/kimi-code@0.5.0']);
+    await execFileAsync(process.execPath, [manifestScript, artifactsDir, '@moonshot-ai/kimi-code@0.5.0'], {
+      env: onWindows ? { ...process.env, PATH: '' } : process.env,
+    });
 
     const zstBytes = readFileSync(resolve(artifactsDir, `kimi-code-${target}.zst`));
     expect(zstdDecompressSync(zstBytes).toString('utf-8')).toBe(binaryContent);
@@ -232,7 +234,7 @@ describe('native release artifacts', () => {
     try {
       await expect(
         execFileAsync(process.execPath, [manifestScript, releaseDir, 'v0.5.0']),
-      ).rejects.toThrow();
+      ).rejects.toThrow('No kimi-code-<target>.zip.sha256 files found');
     } finally {
       rmSync(releaseDir, { recursive: true, force: true });
     }

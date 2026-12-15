@@ -37,6 +37,7 @@ export interface CacheBreakOptions {
 
 export interface PromptDifferenceOptions {
   readonly keepsBefore?: string;
+  readonly keepsThrough?: string;
 }
 
 export interface PromptCacheLedgerOptions {
@@ -166,10 +167,19 @@ export class PromptCacheLedger {
     if (before.cacheKey !== after.cacheKey) return `the prompt cache key changed from ${String(before.cacheKey)} to ${String(after.cacheKey)}`;
     if (before.model !== after.model) return `the model changed from ${String(before.model)} to ${String(after.model)}`;
     const found = breakBetween(before.segments, after.segments);
+    let end = 0;
     if (options.keepsBefore !== undefined) {
       const kept = lastMessageWith(before.segments, options.keepsBefore);
       if (kept === -1) return `request #${String(first)} has no history message with ${JSON.stringify(options.keepsBefore)}`;
-      return found !== undefined && found.index < kept ? found.detail : undefined;
+      end = kept;
+    }
+    if (options.keepsThrough !== undefined) {
+      const kept = lastSegmentWith(before.segments, options.keepsThrough);
+      if (kept === -1) return `request #${String(first)} has no history segment with ${JSON.stringify(options.keepsThrough)}`;
+      end = Math.max(end, kept + 1);
+    }
+    if (options.keepsBefore !== undefined || options.keepsThrough !== undefined) {
+      return found !== undefined && found.index < end ? found.detail : undefined;
     }
     if (found !== undefined) return found.detail;
     const added = after.segments[before.segments.length];
@@ -445,9 +455,13 @@ function countIn(segments: readonly PromptSegment[], region: PromptRegion): numb
   return segments.filter((segment) => segment.region === region).length;
 }
 
-function lastMessageWith(segments: readonly PromptSegment[], text: string): number {
+function lastSegmentWith(segments: readonly PromptSegment[], text: string): number {
   const needle = JSON.stringify(text).slice(1, -1);
-  const found = segments.findLastIndex((segment) => segment.region === 'messages' && segment.text.includes(needle));
+  return segments.findLastIndex((segment) => segment.region === 'messages' && segment.text.includes(needle));
+}
+
+function lastMessageWith(segments: readonly PromptSegment[], text: string): number {
+  const found = lastSegmentWith(segments, text);
   const label = segments[found]?.label;
   if (label === undefined) return found;
   const message = segments.findLastIndex((segment, index) => index < found && segment.region === 'messages' && label.startsWith(`${segment.label} `));

@@ -37,6 +37,7 @@ import { IAgentToolRegistryService } from '#/agent/toolRegistry/toolRegistry';
 import { IAgentConversationUndoService } from '#/agent/undo/undo';
 import type { HookResult } from '#/features/externalHooks/internal/types';
 import { InMemorySkillCatalog } from '#/features/skill/catalog/registry';
+import { isDynamicToolSchemaMessage } from '#/features/toolSelect/dynamicTools';
 import { IAgentToolSelectService } from '#/features/toolSelect/toolSelect';
 import { McpConnectionManager } from '#/mcpCore/connection-manager';
 import { IHostClock } from '#/os/interface/hostClock';
@@ -1048,13 +1049,16 @@ export class Conversation {
     this.agent.get(IAgentFullCompactionService).hooks.onWillCompact.register('sequence-cache-cutoff', async (task, next) => {
       if (task.trigger === 'auto') {
         const baseline = this.lastMainRequest(this.loop().getModel());
-        const kept = baseline === undefined ? undefined : this.compactionCutoff(baseline, this.summaryPrefix())?.kept;
-        if (baseline !== undefined && kept !== undefined) {
+        const history = this.loop().history();
+        const prefix = compactionSummaryPrefix(history);
+        const omitted = history[prefix.length];
+        const cutoff = baseline === undefined ? undefined : this.compactionCutoff(baseline, prefix, omitted);
+        if (baseline !== undefined && cutoff !== undefined && (cutoff.kept !== undefined || cutoff.toolResult !== undefined)) {
           const first = this.model.requests().length;
           void task.promise.then(() => {
             const entry = this.model.promptCache().find((request) => request.request >= first && request.role === 'compaction' && !request.rejected);
             if (entry?.baseline === baseline.index && entry.break?.part === 'history' && entry.explanation === undefined &&
-              this.model.promptDifference(baseline.index, entry.request, { keepsBefore: kept }) === undefined) {
+              this.model.promptDifference(baseline.index, entry.request, { keepsBefore: cutoff.kept, keepsThrough: cutoff.toolResult }) === undefined) {
               this.model.allowCacheBreak(entry.request, COMPACTION_TAIL_BREAK);
             }
           }, () => undefined);
@@ -1064,30 +1068,40 @@ export class Conversation {
     });
   }
 
-  private compactionCutoff(baseline: ModelRequest, prefix: readonly ContextMessage[]): { readonly position: number; readonly kept?: string } | undefined {
+  private compactionCutoff(
+    baseline: ModelRequest,
+    prefix: readonly ContextMessage[],
+    tail?: ContextMessage,
+  ): { readonly position: number; readonly kept?: string; readonly toolResult?: string } | undefined {
     const last = prefix.at(-1);
     if (last === undefined) return undefined;
     const messages = baseline.view.messages;
     let index: number;
+    let toolResult: string | undefined;
     if (last.role === 'assistant') {
       const text = last.content.map((part) => (part.type === 'text' ? part.text : '')).join('');
-      const callIds = new Set(last.toolCalls.map((call) => call.id));
+      const callIds = new Set(last.toolCalls.map((call) => call.rawId ?? call.id));
       index = messages.findLastIndex((message) =>
         message.role === 'assistant' &&
         ((callIds.size > 0 && message.calls.some((call) => callIds.has(call.id))) ||
           (callIds.size === 0 && text.length > 0 && message.text === text)),
       );
     } else if (last.role === 'tool') {
-      index = messages.findLastIndex((message) => message.role === 'tool' && message.callId === last.toolCallId);
+      const assistant = prefix.findLast((message) => message.role === 'assistant');
+      const call = assistant?.toolCalls.find((candidate) => candidate.id === last.toolCallId);
+      toolResult = call?.rawId ?? last.toolCallId;
+      index = messages.findLastIndex((message) => message.role === 'tool' && message.callId === toolResult);
     } else {
       return undefined;
     }
     const position = index + 1;
     const omitted = messages[position];
-    if (index < 0 || omitted === undefined) return undefined;
+    if (index < 0) return undefined;
+    if (tail !== undefined && isDynamicToolSchemaMessage(tail) && toolResult !== undefined) return { position, toolResult };
+    if (omitted === undefined) return undefined;
     for (const part of omitted.parts) {
       if (part.type === 'text' && part.text !== '' && !messages.some((message, offset) => offset !== position && message.text.includes(part.text))) {
-        return { position, kept: part.text };
+        return { position, kept: part.text, toolResult };
       }
     }
     return { position };

@@ -103,6 +103,19 @@ describe('按真实项目恢复证券工作台', () => {
     expect(securities.builder).toBe(false);
   });
 
+  it('恢复期间打开普通项目时仍加载默认工作台，但不切走项目', async () => {
+    const { api, anchor, warn } = setup();
+    anchor.metadata = { securities_workbench: { version: 1, role: 'research', defaultAt: 1 } };
+    let onHome = true;
+    const restoring = restoreWorkbenches(api, () => true, warn, () => onHome);
+    onHome = false;
+    await restoring;
+    expect(securities.desks).toHaveLength(1);
+    expect(securities.defaultDeskId).toBe(securities.desks[0]!.id);
+    expect(securities.active).toBe(false);
+    expect(securities.sessionId).toBe('');
+  });
+
   it('跳过普通项目、创建标记不符、归属不符以及未知岗位', async () => {
     const { api, workspace, anchor, restore } = setup();
     const root = workspace.root;

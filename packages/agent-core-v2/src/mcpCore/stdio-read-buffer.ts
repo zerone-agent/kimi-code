@@ -112,11 +112,13 @@ export class StdioReadBuffer {
       this.chunks.shift();
       return;
     }
-    const rest = head.subarray(nextStart);
-    this.chunks[0] =
-      head.length >= COMPACT_MIN_SOURCE_BYTES && restLength * 2 <= head.length
-        ? Buffer.from(rest)
-        : rest;
+    if (head.length >= COMPACT_MIN_SOURCE_BYTES && restLength * 2 <= head.length) {
+      const compact = Buffer.allocUnsafeSlow(restLength);
+      head.copy(compact, 0, nextStart);
+      this.chunks[0] = compact;
+    } else {
+      this.chunks[0] = head.subarray(nextStart);
+    }
   }
 }
 

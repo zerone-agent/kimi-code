@@ -5,6 +5,27 @@ import { itReplays } from './suite';
 
 const FOUND: readonly { readonly finding: string; readonly sequence: SavedSequence }[] = [
   {
+    finding: 'automatic compaction keeps the last function response before the plan reminder in the same user content',
+    sequence: {
+      config: { provider: 'google-genai', images: false, thinking: false, smallWindow: true, toolLoading: true, hooks: false },
+      commands: [
+        { type: 'PlanModeCommand', fields: {} },
+        { type: 'InterruptedPromptCommand', fields: { plan: { toolSteps: [], thinking: false, answers: [] }, hold: { interruption: 'steer', step: 0, partial: false } } },
+        { type: 'InterruptedPromptCommand', fields: { plan: { toolSteps: [['large', 'text+noNote'], ['denied']], thinking: false, answers: [], retry: { step: 0, cause: 'stream error' } }, hold: { interruption: 'steer', step: 3, partial: false } } },
+      ],
+    },
+  },
+  {
+    finding: 'automatic compaction keeps the last tool result before the dynamic tool declaration',
+    sequence: {
+      config: { provider: 'kimi', images: true, thinking: true, smallWindow: true, toolLoading: true, hooks: true },
+      commands: [
+        { type: 'PlanModeCommand', fields: {} },
+        { type: 'InterruptedPromptCommand', fields: { plan: { toolSteps: [['background'], ['select', 'text+noNote']], thinking: false, answers: [] }, hold: { interruption: 'steer', step: 2, partial: false } } },
+      ],
+    },
+  },
+  {
     finding: 'automatic compaction keeps the cached prefix through a settled tool exchange while the steered tail waits',
     sequence: {
       config: { provider: 'kimi', images: false, thinking: false, smallWindow: true, toolLoading: true, hooks: true },

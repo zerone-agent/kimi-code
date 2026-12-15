@@ -52,6 +52,7 @@ const { t } = useI18n();
 const props = withDefaults(
   defineProps<{
     statusTab: 'open' | 'done' | 'workspaces';
+    excludedWorkspaceIds?: ReadonlySet<string>;
     canEditWorkspace?: boolean;
     workspaceHoverEnabled?: boolean;
     canOpenWorkspaceDirectory?: boolean;
@@ -75,14 +76,24 @@ const sessionViews = sessionViewsStore();
 const workspaces = workspacesStore();
 const sessionStore = sessionsStore();
 
-const allGroups = computed(() => sessionViews.workspaceGroups);
-const groups = computed(() => sessionViews.unpinnedWorkspaceGroups);
-const pinnedWorkspaceGroups = computed(() => sessionViews.pinnedWorkspaceGroups);
-const pinnedSessions = computed(() => sessionViews.pinnedSessions);
+function includeGroup(group: { workspace: WorkspaceView }): boolean {
+  return !props.excludedWorkspaceIds?.has(group.workspace.id);
+}
+
+function includeSession(session: { workspaceId?: string }): boolean {
+  return !session.workspaceId || !props.excludedWorkspaceIds?.has(session.workspaceId);
+}
+
+const allGroups = computed(() => sessionViews.workspaceGroups.filter(includeGroup));
+const groups = computed(() => sessionViews.unpinnedWorkspaceGroups.filter(includeGroup));
+const pinnedWorkspaceGroups = computed(() => sessionViews.pinnedWorkspaceGroups.filter(includeGroup));
+const pinnedSessions = computed(() => sessionViews.pinnedSessions.filter(includeSession));
 const pinnedWorkspaceIds = computed(() => workspaces.pinnedWorkspaceIds);
 const pinnedWorkspaceIdsSet = computed(() => new Set(pinnedWorkspaceIds.value));
 const pinnedEntries = computed<PinnedEntry[]>(() => {
-  if (sessionViews.pinnedEntries) return sessionViews.pinnedEntries;
+  if (sessionViews.pinnedEntries) return sessionViews.pinnedEntries.filter(entry =>
+    entry.kind === 'workspace' ? includeGroup(entry.group) : includeSession(entry.session),
+  );
   return [
     ...pinnedWorkspaceGroups.value.map((group) => ({
       key: pinnedWorkspaceKey(group.workspace.id),
@@ -103,9 +114,9 @@ const activeWorkspaceId = computed(() => showActiveSelection.value ? workspaces.
 const workspaceSortMode = computed(() => workspaces.workspaceSortMode);
 const activeId = computed(() => showActiveSelection.value ? sessionStore.activeSessionId ?? '' : '');
 const flatSessions = computed(() => {
-  if (client.sidebarFlatSessions) return client.sidebarFlatSessions.value;
+  if (client.sidebarFlatSessions) return client.sidebarFlatSessions.value.filter(includeSession);
   const pinned = new Set(workspaces.pinnedWorkspaceIds);
-  return client.flatSessions.value.filter((session) => !pinned.has(session.workspaceId ?? ''));
+  return client.flatSessions.value.filter((session) => includeSession(session) && !pinned.has(session.workspaceId ?? ''));
 });
 const flatHasMore = computed(() =>
   client.sidebarFlatSessionsHasMore
@@ -117,7 +128,7 @@ function loadMoreSidebarFlat(): void {
   if (client.loadMoreSidebarFlatSessions) client.loadMoreSidebarFlatSessions();
   else void client.loadMoreFlatSessions();
 }
-const doneSessions = client.doneSessions;
+const doneSessions = computed(() => client.doneSessions.value.filter(includeSession));
 const doneHasMore = client.doneSessionsHasMore;
 const doneLoadingMore = client.doneSessionsLoadingMore;
 const initialized = client.initialized;

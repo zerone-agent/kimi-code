@@ -50,7 +50,7 @@ describe('conversation over KAP', () => {
     const session = await kap.createSession();
     const result = await kap.rest.post<{ prompt_id: string }>(`/api/v1/sessions/${session.id}/prompts`, {
       content: [{ type: 'text', text: '/retry-check RETRY-ORIGINAL-QUESTION' }],
-      skills: [{ name: 'retry-check', path: join(skillDir, 'SKILL.md'), args: 'RETRY-ORIGINAL-QUESTION' }],
+      skills: [{ name: 'retry-check', path: slashPathOf(join(skillDir, 'SKILL.md')), args: 'RETRY-ORIGINAL-QUESTION' }],
     });
     expect(result.prompt_id).toBeTruthy();
     await kap.waitIdle(session.id);

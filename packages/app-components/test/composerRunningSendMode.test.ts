@@ -7,6 +7,8 @@ const clientState = vi.hoisted(() => ({
   activeSessionId: null as null | { value: string | null },
   activity: null as null | { value: string },
   working: null as null | { value: boolean },
+  goalMode: null as null | { value: boolean },
+  planArmed: null as null | { value: boolean },
   environment: null as null | { value: string },
   visibleWorkspace: null as null | { value: { hostId?: string } | null },
   searchFiles: null as null | ((query: string) => Promise<unknown[]>),
@@ -18,6 +20,8 @@ vi.mock('@moonshot-ai/app-client/client', async (importOriginal) => {
   clientState.activeSessionId = vue.ref<string | null>('sess-1');
   clientState.activity = vue.ref('idle');
   clientState.working = vue.ref(false);
+  clientState.goalMode = vue.ref(false);
+  clientState.planArmed = vue.ref(false);
   clientState.environment = vue.ref('local');
   clientState.visibleWorkspace = vue.ref<{ hostId?: string } | null>(null);
   return {
@@ -38,10 +42,10 @@ vi.mock('@moonshot-ai/app-client/client', async (importOriginal) => {
       status: vue.ref({}),
       thinking: vue.ref('high'),
       planMode: vue.ref(false),
-      planArmed: vue.ref(false),
+      planArmed: clientState.planArmed!,
       swarmMode: vue.ref(false),
       towerMode: vue.ref(false),
-      goalMode: vue.ref(false),
+      goalMode: clientState.goalMode!,
       goal: vue.ref(null),
       activationBadges: vue.ref([]),
       models: vue.ref([]),
@@ -114,7 +118,7 @@ afterEach(() => {
   vi.resetModules();
 });
 
-async function mountFreshComposer(locale: 'zh' | 'en' = 'zh') {
+async function mountFreshComposer(locale: 'zh' | 'en' = 'zh', placeholderText?: string) {
   const { initClientApi } = await import('@moonshot-ai/app-client/client');
   initClientApi(createFakeKimiWebApi());
   const [{ default: Composer }, { useAppDialogs, useRunningSendMode }] = await Promise.all([
@@ -135,6 +139,7 @@ async function mountFreshComposer(locale: 'zh' | 'en' = 'zh') {
       return () => h(Composer, {
         ref: (value) => { composerRef = value as InstanceType<typeof Composer>; },
         interruptArmed: interruptArmed.value,
+        placeholderText,
         onSubmit: (payload: Record<string, unknown>) => submits.push(payload),
         onSteer: (payload: Record<string, unknown>) => steers.push(payload),
         onCommand: (payload: Record<string, unknown>) => commands.push(payload),
@@ -162,6 +167,22 @@ function pressKey(el: Element, init: KeyboardEventInit): void {
 }
 
 describe('Composer running send mode and first-time steer tip', () => {
+  it('shows goal and plan instructions until returning to the custom home prompt', async () => {
+    await mountFreshComposer('en', 'Prepare a briefing');
+    const input = host.querySelector('[aria-label="Message input"]')!;
+    expect(input.getAttribute('aria-placeholder')).toBe('Prepare a briefing');
+    clientState.goalMode!.value = true;
+    await nextTick();
+    expect(input.getAttribute('aria-placeholder')).toBe('What should the agent achieve?');
+    clientState.goalMode!.value = false;
+    clientState.planArmed!.value = true;
+    await nextTick();
+    expect(input.getAttribute('aria-placeholder')).toBe('What should the agent plan for?');
+    clientState.planArmed!.value = false;
+    await nextTick();
+    expect(input.getAttribute('aria-placeholder')).toBe('Prepare a briefing');
+  });
+
   it('steers by default while running, shows the tip once, and deep-links Settings to agent tab', async () => {
     const warnSpy = vi.spyOn(console, 'warn');
     const { setDraft, submits, steers, dialogs } = await mountFreshComposer('zh');

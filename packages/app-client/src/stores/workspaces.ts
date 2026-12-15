@@ -638,7 +638,7 @@ export const useWorkspacesStore = defineStore('kimi.workspaces', () => {
   function openWorkspace(id: string): void {
     selectWorkspace(id);
     const mostRecent = sessionsStore().sessions.find((s) => workspaceIdForSession(s) === id);
-    if (mostRecent === undefined) workspacesHooks?.openDraft();
+    if (mostRecent === undefined) workspacesHooks?.openDraft('workspace');
     else void workspacesHooks?.selectSession(mostRecent.id, { skipTrack: true });
   }
 
@@ -713,7 +713,7 @@ export const useWorkspacesStore = defineStore('kimi.workspaces', () => {
     );
     const existing = sortWorkspacesByRecent(candidates, workspaceRecencyKeys.value)[0];
     if (existing === undefined) return undefined;
-    if (newChat) openWorkspaceDraft(existing.id, { entry: 'newChat' });
+    if (newChat) openWorkspaceDraft(existing.id, { entry: 'workspace' });
     else openWorkspace(existing.id);
     return existing;
   }

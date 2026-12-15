@@ -177,6 +177,23 @@ describe('SessionListPanel re-render scope', () => {
     expect(rowOf('s-0-0')?.classList.contains('on')).toBe(true);
   });
 
+  it('keeps separately managed workspaces and pinned sessions out of the project list', async () => {
+    app!.unmount();
+    const excludedWorkspaceIds = reactive(new Set(['ws-1', 'ws-2']));
+    const pinned = session(2, 0);
+    fakes.views.pinnedSessions = [pinned];
+    fakes.views.pinnedEntries = [{ key: 'session:s-2-0', kind: 'session', session: pinned }];
+    app = installTestPlugins(createApp(SessionListPanel, { statusTab: 'open', excludedWorkspaceIds }));
+    app.mount(host);
+    expect(rowOf('s-0-0')).not.toBeNull();
+    expect(host.querySelector('[data-ws-id="ws-1"]')).toBeNull();
+    expect(rowOf('s-2-0')).toBeNull();
+    excludedWorkspaceIds.delete('ws-1');
+    await nextTick();
+    expect(rowOf('s-1-0')).not.toBeNull();
+    expect(rowOf('s-2-0')).toBeNull();
+  });
+
   it('shows the dashboard as the main view without highlighting the background chat or project', async () => {
     expect(rowOf('s-0-0')?.classList.contains('on')).toBe(true);
     mainView.value = 'dashboard';

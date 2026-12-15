@@ -354,7 +354,7 @@ function openRunningSendSettings(): void {
 const modKeyLabel = computed(() => formatShortcutText(['mod'])[0] ?? 'Ctrl');
 
 const placeholder = computed(() =>
-  props.placeholderText !== undefined
+  props.placeholderText !== undefined && (isSideChat.value || (!goalMode.value && !planArmed.value && !planMode.value))
     ? props.placeholderText
     : starting.value
       ? t('composer.starting')

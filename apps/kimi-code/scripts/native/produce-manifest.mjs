@@ -1,10 +1,12 @@
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { createReadStream } from 'node:fs';
+import { createReadStream, createWriteStream } from 'node:fs';
 import { copyFile, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
+import { pipeline } from 'node:stream/promises';
 import { promisify } from 'node:util';
+import zlib from 'node:zlib';
 
 import { fail, run } from './exec.mjs';
 
@@ -18,7 +20,9 @@ if (!inputDir || !tag) {
 
 const version = tag.replace(/^@moonshot-ai\/kimi-code@/, '').replace(/^v/, '');
 
-for (const tool of ['unzip', 'zstd', 'tar']) {
+const onWindows = process.platform === 'win32';
+const tar = onWindows ? join(process.env.SystemRoot ?? String.raw`C:\Windows`, 'System32', 'tar.exe') : 'tar';
+for (const tool of onWindows ? [] : ['unzip', 'zstd', 'tar']) {
   try {
     await execFileAsync('sh', ['-c', `command -v ${tool}`]);
   } catch {
@@ -54,11 +58,29 @@ for (const sumFile of sumFiles.sort()) {
 
   const workDir = await mkdtemp(join(tmpdir(), `native-manifest-${target}-`));
   try {
-    await run('unzip', ['-o', resolve(inputDir, zipName), '-d', workDir]);
+    const archive = resolve(inputDir, zipName);
+    if (onWindows) {
+      await run(tar, ['-xf', archive, '-C', workDir, exeName]);
+    } else {
+      await run('unzip', ['-o', archive, '-d', workDir]);
+    }
     const exePath = join(workDir, exeName);
     const binaryChecksum = await sha256File(exePath);
-    await run('zstd', ['-T0', '-19', '-q', '-f', '-o', zstName, exeName], { cwd: workDir });
-    await run('tar', ['-czf', tarballName, exeName], { cwd: workDir });
+    if (onWindows) {
+      await pipeline(
+        createReadStream(exePath),
+        zlib.createZstdCompress({
+          params: {
+            [zlib.constants.ZSTD_c_compressionLevel]: 19,
+            [zlib.constants.ZSTD_c_checksumFlag]: 1,
+          },
+        }),
+        createWriteStream(join(workDir, zstName)),
+      );
+    } else {
+      await run('zstd', ['-T0', '-19', '-q', '-f', '-o', zstName, exeName], { cwd: workDir });
+    }
+    await run(tar, ['-czf', tarballName, exeName], { cwd: workDir });
     await copyFile(join(workDir, zstName), resolve(inputDir, zstName));
     await copyFile(join(workDir, tarballName), resolve(inputDir, tarballName));
 
