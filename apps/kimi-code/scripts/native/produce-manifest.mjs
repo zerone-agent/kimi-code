@@ -60,7 +60,8 @@ for (const sumFile of sumFiles.sort()) {
   try {
     const archive = resolve(inputDir, zipName);
     if (onWindows) {
-      await run(tar, ['-xf', archive, '-C', workDir, exeName]);
+      await copyFile(archive, join(workDir, zipName));
+      await run(tar, ['-xf', zipName, exeName], { cwd: workDir });
     } else {
       await run('unzip', ['-o', archive, '-d', workDir]);
     }

@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 
-import { lastEntryStopsTheTurn, pinnedProvesSent, rowsSince, worktreeForm, worktreeLayer, worktreePanel } from './tui-evidence';
+import { lastEntryStopsTheTurn, mcpAuthorizationResult, pinnedProvesSent, rowsSince, worktreeForm, worktreeLayer, worktreePanel } from './tui-evidence';
 
 const LONG_PROMPT = `Answer me, and ${'take your time over every part of it, '.repeat(5)}then answer.`;
 const PINNED_LONG_PROMPT = 'Answer me, and take your time over every part of it, take your time over every part of it, take…';
@@ -77,6 +77,24 @@ test('takes a stopped turn as stopped when the one-time fullscreen notice lands 
   expect(lastEntryStopsTheTurn(transcript)).toBe(true);
   expect(lastEntryStopsTheTurn(transcript.slice(0, 5))).toBe(false);
   expect(lastEntryStopsTheTurn([...transcript, '● The log watcher was stopped.'])).toBe(false);
+});
+
+test('recognizes MCP authorization when the tool folds before the reconnecting progress is seen', () => {
+  const tool = ['● tracker: authenticate', ''];
+  const approval = '  Approved: Authenticating tracker';
+  const asking = [...tool, '  Open this URL in your browser to authorize "tracker":', '', approval];
+  const connected = '  MCP server "tracker" connected · 1 tool (http)';
+  const done = [...tool, approval, connected, '', '● Connected the tracker.'];
+  expect(mcpAuthorizationResult('tracker', asking, done)).toBe('authorized');
+  expect(mcpAuthorizationResult('docs', asking, done)).toBeUndefined();
+  expect(mcpAuthorizationResult('tracker', [connected, ...asking], [connected, ...tool, approval, '● Connected the tracker.'])).toBeUndefined();
+});
+
+test('recognizes the requested MCP server only and gives its OAuth failure precedence', () => {
+  const progress = '  Authorized — reconnecting tracker…';
+  expect(mcpAuthorizationResult('tracker', [], [progress])).toBe('authorized');
+  expect(mcpAuthorizationResult('tracker', [], ['  Approved: Authenticating tracker', '● MCP server "tracker" connected · 1 tool (http)'])).toBeUndefined();
+  expect(mcpAuthorizationResult('tracker', [], [progress, '  OAuth flow for MCP server "tracker" did not complete: Timed out'])).toBe('failed');
 });
 
 test('reads the rows of the worktree panel only once it is drawn down to its bottom rule', () => {

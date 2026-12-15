@@ -356,8 +356,7 @@ class WebDriver extends PageDriver {
   private async finishStartup(page: Page): Promise<void> {
     await page.getByRole('status', { name: 'Connecting…' }).first().waitFor({ state: 'hidden', timeout: TIMEOUTS.server });
     if (!this.withoutProject) {
-      await this.addWorkspace();
-      await this.window().awaitWorkspaceDraft();
+      await this.window().prepareWebWorkspace();
       if (this.workspaceTrust === 'trust') await this.trustWorkspace(page);
     }
     await page.getByRole('combobox', { name: 'Message input' }).waitFor({ state: 'visible', timeout: TIMEOUTS.server });
