@@ -1484,6 +1484,38 @@
         ],
         "type": "object"
       },
+      "ErrorMcpServerReadOnly": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "enum": [
+              40950
+            ],
+            "type": "number"
+          },
+          "data": {
+            "enum": [
+              null
+            ],
+            "nullable": true,
+            "type": "string"
+          },
+          "details": {},
+          "msg": {
+            "type": "string"
+          },
+          "request_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "msg",
+          "data",
+          "request_id"
+        ],
+        "type": "object"
+      },
       "ErrorMessageNotFound": {
         "additionalProperties": false,
         "properties": {
@@ -1650,6 +1682,38 @@
           "code": {
             "enum": [
               40419
+            ],
+            "type": "number"
+          },
+          "data": {
+            "enum": [
+              null
+            ],
+            "nullable": true,
+            "type": "string"
+          },
+          "details": {},
+          "msg": {
+            "type": "string"
+          },
+          "request_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "msg",
+          "data",
+          "request_id"
+        ],
+        "type": "object"
+      },
+      "ErrorProjectUntrusted": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "enum": [
+              40951
             ],
             "type": "number"
           },
@@ -1874,38 +1938,6 @@
           "code": {
             "enum": [
               40946
-            ],
-            "type": "number"
-          },
-          "data": {
-            "enum": [
-              null
-            ],
-            "nullable": true,
-            "type": "string"
-          },
-          "details": {},
-          "msg": {
-            "type": "string"
-          },
-          "request_id": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "code",
-          "msg",
-          "data",
-          "request_id"
-        ],
-        "type": "object"
-      },
-      "ErrorScheduledTaskSourceUnavailable": {
-        "additionalProperties": false,
-        "properties": {
-          "code": {
-            "enum": [
-              40945
             ],
             "type": "number"
           },
@@ -14252,10 +14284,10 @@
                       "$ref": "#/components/schemas/ErrorWorkspaceNotFound"
                     },
                     {
-                      "$ref": "#/components/schemas/ErrorScheduledTaskSourceUnavailable"
+                      "$ref": "#/components/schemas/ErrorMcpServerReadOnly"
                     },
                     {
-                      "$ref": "#/components/schemas/ErrorScheduledTaskConflict"
+                      "$ref": "#/components/schemas/ErrorProjectUntrusted"
                     }
                   ]
                 }
@@ -14509,10 +14541,10 @@
                       "$ref": "#/components/schemas/ErrorWorkspaceNotFound"
                     },
                     {
-                      "$ref": "#/components/schemas/ErrorScheduledTaskSourceUnavailable"
+                      "$ref": "#/components/schemas/ErrorMcpServerReadOnly"
                     },
                     {
-                      "$ref": "#/components/schemas/ErrorScheduledTaskConflict"
+                      "$ref": "#/components/schemas/ErrorProjectUntrusted"
                     }
                   ]
                 }
@@ -14528,7 +14560,7 @@
     },
     "/api/v1/mcp/entries:save": {
       "post": {
-        "description": "Create (one or more, all-or-nothing) or update (exactly one, no rename) MCP server entries in the target file, written exactly as given. Creating checks names across global, managed, plugin and every trusted project (`40944` lists the conflicts). This does not probe the servers.",
+        "description": "Create (one or more, all-or-nothing) or update (exactly one, no rename) MCP server entries in the target file, written exactly as given. Creating checks names across global, managed, plugin and every trusted project (`40949` lists the conflicts). This does not probe the servers.",
         "operationId": "saveMcpEntries",
         "requestBody": {
           "content": {
@@ -14605,7 +14637,7 @@
                       "properties": {
                         "code": {
                           "enum": [
-                            40944
+                            40949
                           ],
                           "type": "number"
                         },
@@ -14680,10 +14712,10 @@
                       "type": "object"
                     },
                     {
-                      "$ref": "#/components/schemas/ErrorScheduledTaskSourceUnavailable"
+                      "$ref": "#/components/schemas/ErrorMcpServerReadOnly"
                     },
                     {
-                      "$ref": "#/components/schemas/ErrorScheduledTaskConflict"
+                      "$ref": "#/components/schemas/ErrorProjectUntrusted"
                     }
                   ]
                 }
@@ -14699,7 +14731,7 @@
     },
     "/api/v1/mcp/entries:set-enabled": {
       "post": {
-        "description": "Enable or disable a global or project MCP server by adding or removing `\"enabled\": false` in the file that defines it. Enabling a project server also clears a disabling override in `.kimi-code/mcp.json`. Plugin and managed servers return `40945`.",
+        "description": "Enable or disable a global or project MCP server by adding or removing `\"enabled\": false` in the file that defines it. Enabling a project server also clears a disabling override in `.kimi-code/mcp.json`. Plugin and managed servers return `40950`.",
         "operationId": "setMcpEntryEnabled",
         "requestBody": {
           "content": {
@@ -14772,10 +14804,10 @@
                       "$ref": "#/components/schemas/ErrorWorkspaceNotFound"
                     },
                     {
-                      "$ref": "#/components/schemas/ErrorScheduledTaskSourceUnavailable"
+                      "$ref": "#/components/schemas/ErrorMcpServerReadOnly"
                     },
                     {
-                      "$ref": "#/components/schemas/ErrorScheduledTaskConflict"
+                      "$ref": "#/components/schemas/ErrorProjectUntrusted"
                     }
                   ]
                 }
@@ -14892,10 +14924,10 @@
                       "$ref": "#/components/schemas/ErrorWorkspaceNotFound"
                     },
                     {
-                      "$ref": "#/components/schemas/ErrorScheduledTaskSourceUnavailable"
+                      "$ref": "#/components/schemas/ErrorMcpServerReadOnly"
                     },
                     {
-                      "$ref": "#/components/schemas/ErrorScheduledTaskConflict"
+                      "$ref": "#/components/schemas/ErrorProjectUntrusted"
                     }
                   ]
                 }

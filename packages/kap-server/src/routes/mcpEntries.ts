@@ -203,7 +203,7 @@ export function registerMcpEntriesRoutes(app: McpEntriesRouteHost, core: Scope):
       success: { data: saveMcpEntriesResponseSchema },
       errors: writeErrors,
       description:
-        'Create (one or more, all-or-nothing) or update (exactly one, no rename) MCP server entries in the target file, written exactly as given. Creating checks names across global, managed, plugin and every trusted project (`40944` lists the conflicts). This does not probe the servers.',
+        'Create (one or more, all-or-nothing) or update (exactly one, no rename) MCP server entries in the target file, written exactly as given. Creating checks names across global, managed, plugin and every trusted project (`40949` lists the conflicts). This does not probe the servers.',
       tags: ['mcp'],
       operationId: 'saveMcpEntries',
     },
@@ -230,7 +230,7 @@ export function registerMcpEntriesRoutes(app: McpEntriesRouteHost, core: Scope):
       success: { data: mcpEntrySchema },
       errors: readErrors,
       description:
-        'Enable or disable a global or project MCP server by adding or removing `"enabled": false` in the file that defines it. Enabling a project server also clears a disabling override in `.kimi-code/mcp.json`. Plugin and managed servers return `40945`.',
+        'Enable or disable a global or project MCP server by adding or removing `"enabled": false` in the file that defines it. Enabling a project server also clears a disabling override in `.kimi-code/mcp.json`. Plugin and managed servers return `40950`.',
       tags: ['mcp'],
       operationId: 'setMcpEntryEnabled',
     },

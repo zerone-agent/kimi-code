@@ -154,7 +154,7 @@ describe('server-v2 /api/v1/mcp/entries', () => {
       servers: [{ name: 'pg-conflict', entry: { command: 'pg2' } }],
     });
 
-    expect(saved.code).toBe(40944);
+    expect(saved.code).toBe(40949);
     expect(saved.details).toEqual({
       conflicts: [{ name: 'pg-conflict', source: 'custom', scope: 'project', config_path: path.replaceAll('\\', '/'), project_id: project.id }],
     });
@@ -202,7 +202,7 @@ describe('server-v2 /api/v1/mcp/entries', () => {
       name: 'pg',
       enabled: false,
     });
-    expect(result.code).toBe(40946);
+    expect(result.code).toBe(40951);
   });
 
   it('reports a failing probe and stops a probe when the client disconnects', async () => {
