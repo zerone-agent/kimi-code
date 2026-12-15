@@ -97,6 +97,7 @@ const PROJECT_ID = 'data-ws-id';
 const REMOVE_PROJECT = 'Remove project';
 const NEW_PROJECT = 'New Project';
 const NEW_PROJECT_DIALOG = 'New project';
+const WORKSPACE_PICKER = '选择对话工作台';
 const ADD_FOLDERS = 'Click to add folders you can read and write';
 const ADD_PROJECT_DIALOG = 'Add project';
 const PROJECT_PATH = 'Path or folder search';
@@ -2040,11 +2041,12 @@ export class RendererSurface implements DriverActionsOn<'desktop' | 'web'> {
     const file = join(this.workspace, path);
     if (!existsSync(file)) throw new Error(`${verb} found no file ${JSON.stringify(path)} in the workspace to pick.\n${await this.describe()}`);
     const name = basename(path);
-    const composerArea = this.composerArea();
-    await this.press(verb, ADD_MENU, composerArea.getByRole('button', { name: ADD_MENU, exact: true }));
-    const chooser = this.page.waitForEvent('filechooser', { timeout: TIMEOUTS.wait });
-    await this.press(verb, 'Files in the Add menu', composerArea.getByRole('menuitem', { name: ADD_FILES }));
-    await (await chooser).setFiles(file);
+    const files = await this.addMenuItem(verb, ADD_FILES);
+    const [chooser] = await Promise.all([
+      this.page.waitForEvent('filechooser', { timeout: TIMEOUTS.wait }),
+      this.press(verb, 'Files in the Add menu', files),
+    ]);
+    await chooser.setFiles(file);
     const railed = this.railedAttachment(name);
     const inline = this.composer().locator(`[data-attachment-name=${quoted(name)}]`);
     return this.wait(`the message input to show the attachment ${JSON.stringify(name)}`, async () => {
@@ -2069,10 +2071,7 @@ export class RendererSurface implements DriverActionsOn<'desktop' | 'web'> {
     const current = await this.goalPillName();
     if (current !== undefined) throw new Error(`startGoal() needs a session without a goal, but it shows ${JSON.stringify(current)}.\n${await this.describe()}`);
     const before = await this.conversationSize();
-    const add = this.page.getByRole('button', { name: ADD_MENU, exact: true });
-    const composerArea = this.composer().locator('xpath=ancestor::*').filter({ has: add }).last();
-    await this.press('startGoal()', ADD_MENU, composerArea.getByRole('button', { name: ADD_MENU, exact: true }));
-    await this.press('startGoal()', 'Goal in the Add menu', composerArea.getByRole('menuitem', { name: GOAL_ITEM }));
+    await this.press('startGoal()', 'Goal in the Add menu', await this.addMenuItem('startGoal()', GOAL_ITEM));
     await this.wait('the message input to ask for the goal objective', async () =>
       (await this.composer().getAttribute('aria-placeholder', { timeout: TIMEOUTS.wait })) === GOAL_PLACEHOLDER ? true : undefined,
     );
@@ -2175,8 +2174,7 @@ export class RendererSurface implements DriverActionsOn<'desktop' | 'web'> {
       throw new Error(`${verb} asked to turn Swarm mode ${state}, but Swarm mode is already ${state}.\n${await this.describe()}`);
     }
     if (wanted) {
-      await this.press(verb, ADD_MENU, composerArea.getByRole('button', { name: ADD_MENU, exact: true }));
-      await this.press(verb, SWARM_PILL, composerArea.getByRole('menuitem', { name: SWARM_ITEM }));
+      await this.press(verb, SWARM_PILL, await this.addMenuItem(verb, SWARM_ITEM));
     } else {
       await this.press(verb, SWARM_OFF, off);
     }
@@ -2258,29 +2256,44 @@ export class RendererSurface implements DriverActionsOn<'desktop' | 'web'> {
     await this.wait('a new, empty conversation', async () => ((await this.conversationSize()) === 0 && (await this.composer().isVisible()) ? true : undefined));
   }
 
+  private async openWorkContext(verb: string): Promise<Locator> {
+    await this.press(verb, '查看工作上下文', this.page.getByRole('button', { name: '查看工作上下文', exact: true }));
+    return this.page.getByRole('dialog', { name: '工作上下文', exact: true });
+  }
+
+  private async closeWorkContext(verb: string, context: Locator): Promise<void> {
+    await this.press(verb, '完成', context.getByRole('button', { name: '完成', exact: true }));
+    await this.wait('the 工作上下文 dialog to close', async () => ((await context.isVisible()) ? undefined : true));
+  }
+
   async newWorktreeSession(): Promise<void> {
     if (!(await this.idle())) {
       throw new Error(`newWorktreeSession() needs an idle product, but a turn is running, a message is queued or an approval is pending.\n${await this.describe()}`);
     }
     await this.assertEmptyInput('newWorktreeSession()');
     await this.newSession();
-    const environment = this.page.getByRole('button', { name: ENVIRONMENT });
+    const context = await this.openWorkContext('newWorktreeSession()');
+    const environment = context.getByRole('button', { name: ENVIRONMENT });
     await this.press('newWorktreeSession()', 'the Environment button', environment);
     const menu = this.page.getByRole('menu', { name: 'Environment', exact: true });
     const worktree = menu.getByRole('menuitemradio', { name: /^Worktree\b/ });
     await this.wait('the Worktree choice to finish checking the project', async () =>
       (await worktree.isVisible()) && !(await worktree.getByRole('status', { name: 'Checking whether the project is a Git repository', exact: true }).isVisible()) ? true : undefined,
     );
-    if (await worktree.isDisabled()) {
-      const explanation = (await worktree.innerText()).replaceAll('\n', ' ');
+    const explanation = (await worktree.isDisabled()) ? (await worktree.innerText()).replaceAll('\n', ' ') : undefined;
+    if (explanation !== undefined) {
       await this.page.keyboard.press('Escape');
       await this.wait('the Environment menu to close', async () => ((await menu.isVisible()) ? undefined : true));
+    } else {
+      await this.press('newWorktreeSession()', 'Worktree in the Environment menu', worktree);
+      await this.wait('the environment to become Worktree', async () =>
+        (await context.getByRole('button', { name: 'Environment: Worktree', exact: true }).isVisible()) && !(await menu.isVisible()) ? true : undefined,
+      );
+    }
+    await this.closeWorkContext('newWorktreeSession()', context);
+    if (explanation !== undefined) {
       throw new Error(`newWorktreeSession() found that the product cannot create a worktree here: ${explanation}\n${await this.describe()}`);
     }
-    await this.press('newWorktreeSession()', 'Worktree in the Environment menu', worktree);
-    await this.wait('the environment to become Worktree', async () =>
-      (await this.page.getByRole('button', { name: 'Environment: Worktree', exact: true }).isVisible()) && !(await menu.isVisible()) ? true : undefined,
-    );
   }
 
   async deleteWorktree(choice: 'keep' | 'delete', uncommittedFiles: number): Promise<void> {
@@ -2459,10 +2472,28 @@ export class RendererSurface implements DriverActionsOn<'desktop' | 'web'> {
     await this.wait(`the sidebar to drop the project ${JSON.stringify(name)}`, async () => ((await group.count()) === 0 ? true : undefined));
   }
 
+  private newProjectPicker(): Locator {
+    return this.page.getByRole('button', { name: WORKSPACE_PICKER, exact: true }).filter({ hasText: NEW_PROJECT_DIALOG });
+  }
+
+  async prepareWebWorkspace(): Promise<void> {
+    const project = this.projectGroup(this.workspaceName());
+    await project.or(this.newProjectPicker()).waitFor({ state: 'visible', timeout: TIMEOUTS.server });
+    if (!(await project.isVisible())) await this.addWorkspace();
+    await this.awaitWorkspaceDraft();
+  }
+
+  async awaitWorkspaceDraft(): Promise<void> {
+    await this.page.getByRole('button', { name: WORKSPACE_PICKER, exact: true })
+      .getByText(this.workspaceName(), { exact: true })
+      .waitFor({ state: 'visible', timeout: TIMEOUTS.server });
+  }
+
   async addWorkspace(): Promise<void> {
     const name = this.workspaceName();
     if ((await this.projectGroup(name).count()) > 0) throw new Error(`addWorkspace() found the project ${JSON.stringify(name)} already in the sidebar; remove it first.\n${await this.describe()}`);
-    await this.press('addWorkspace()', NEW_PROJECT, this.sidebar().getByRole('button', { name: NEW_PROJECT, exact: true }));
+    const inSidebar = this.sidebar().getByRole('button', { name: NEW_PROJECT, exact: true });
+    await this.press('addWorkspace()', NEW_PROJECT, inSidebar.or(this.newProjectPicker()));
     await this.createProject('addWorkspace()');
   }
 
@@ -2777,17 +2808,23 @@ export class RendererSurface implements DriverActionsOn<'desktop' | 'web'> {
   private async openTerminal(verb: string): Promise<void> {
     if (!this.terminalReadable) {
       const settings = await this.openSettings(verb, ABOUT_SETTINGS);
-      const toggle = settings.getByRole('switch', { name: TERMINAL_SCREEN_READER, exact: true });
-      if ((await toggle.getAttribute('aria-checked')) !== 'true') {
-        await this.press(verb, `the ${JSON.stringify(TERMINAL_SCREEN_READER)} switch`, toggle);
-        await this.wait(`${JSON.stringify(TERMINAL_SCREEN_READER)} to turn on`, async () => ((await toggle.getAttribute('aria-checked')) === 'true' ? true : undefined));
-      }
+      const enable = async (name: string): Promise<void> => {
+        const toggle = settings.getByRole('switch', { name, exact: true });
+        if ((await toggle.getAttribute('aria-checked')) === 'true') return;
+        await this.press(verb, `the ${JSON.stringify(name)} switch`, toggle);
+        await this.wait(`${JSON.stringify(name)} to turn on`, async () => ((await toggle.getAttribute('aria-checked')) === 'true' ? true : undefined));
+      };
+      await enable(TERMINAL_SCREEN_READER);
+      await this.press(verb, 'Lab', settings.getByRole('tab', { name: 'Lab', exact: true }));
+      await enable('Tabbed session list');
       await this.closeSettings(verb, settings);
       this.terminalReadable = true;
     }
     const tabs = this.terminalPanel().getByRole('tablist').getByRole('tab');
     if (!(await this.terminalPanel().isVisible())) {
-      await this.press(verb, OPEN_TERMINAL, this.page.getByRole('button', { name: OPEN_TERMINAL, exact: true }));
+      const context = await this.openWorkContext(verb);
+      await this.press(verb, OPEN_TERMINAL, context.getByRole('button', { name: OPEN_TERMINAL, exact: true }));
+      await this.closeWorkContext(verb, context);
       await this.wait('the terminal panel to open', async () => ((await this.terminalPanel().isVisible()) ? true : undefined));
     }
     if ((await tabs.count()) > 0) return;
@@ -2958,13 +2995,14 @@ export class RendererSurface implements DriverActionsOn<'desktop' | 'web'> {
     );
     await this.press(verb, 'Chat', chat);
     const settings = this.page.getByRole('dialog', { name: SETTINGS, exact: true });
-    const key = settings.getByLabel('KHA API key', { exact: true });
+    const keyField = this.page.getByLabel('KHA API key', { exact: true });
+    const key = settings.locator(keyField);
     await this.wait('Chat to open the Kimi Hosted Agents credentials settings', async () =>
       (await settings.getByRole('heading', { name: 'Kimi Hosted Agents', exact: true }).isVisible()) &&
       (await key.isVisible()) && (await key.getAttribute('placeholder')) === 'Enter your API key' ? true : undefined,
     );
     if ((await key.inputValue()) !== '') throw new Error(`${verb} expected an empty KHA API key field.`);
-    const save = settings.locator('form').filter({ has: key }).getByRole('button', { name: 'Save', exact: true });
+    const save = settings.locator('form').filter({ has: keyField }).getByRole('button', { name: 'Save', exact: true });
     if (!(await save.isDisabled())) throw new Error(`${verb} expected Save to be disabled without a key.`);
     await this.press(verb, `the ${CLOSE_SETTINGS} button`, settings.getByRole('button', { name: CLOSE_SETTINGS, exact: true }));
     await this.wait('the credentials settings to close', async () => !(await settings.isVisible()) || undefined);
@@ -3405,10 +3443,13 @@ export class RendererSurface implements DriverActionsOn<'desktop' | 'web'> {
     return this.composer().locator('xpath=ancestor::*').filter({ has: add }).last();
   }
 
+  private async addMenuItem(verb: string, name: RegExp): Promise<Locator> {
+    await this.press(verb, ADD_MENU, this.composerArea().getByRole('button', { name: ADD_MENU, exact: true }));
+    return this.page.getByRole('menu').getByRole('menuitem', { name });
+  }
+
   private async armPlanMode(): Promise<void> {
-    const composerArea = this.composerArea();
-    await this.press('setPlanMode()', ADD_MENU, composerArea.getByRole('button', { name: ADD_MENU, exact: true }));
-    await this.press('setPlanMode()', PLAN_PILL, composerArea.getByRole('menuitem', { name: PLAN_ITEM }));
+    await this.press('setPlanMode()', PLAN_PILL, await this.addMenuItem('setPlanMode()', PLAN_ITEM));
   }
 
   private async leavePlanMode(): Promise<void> {

@@ -323,6 +323,37 @@ describe('KapSocket', () => {
 });
 
 describe('KapHarness', () => {
+  it('releases the last server on close and keeps its address after a restart', async () => {
+    const closed: number[] = [];
+    let nextPort = 9000;
+    const kap = await startKap({
+      startServer: () => {
+        const port = nextPort++;
+        return Promise.resolve({
+          host: '127.0.0.1',
+          port,
+          close: () => {
+            closed.push(port);
+            return Promise.resolve();
+          },
+        });
+      },
+    });
+    try {
+      expect(kap.origin).toBe('http://127.0.0.1:9000');
+      await kap.restart();
+      expect(closed).toEqual([9000]);
+      expect(kap.server.port).toBe(9001);
+      expect(kap.origin).toBe('http://127.0.0.1:9001');
+    } finally {
+      await kap.close();
+    }
+    await kap.close();
+    expect(closed).toEqual([9000, 9001]);
+    expect(kap.origin).toBe('http://127.0.0.1:9001');
+    expect(() => kap.server).toThrow('KAP harness is closed');
+  });
+
   it('restores HOME when harnesses close in any order', async () => {
     const before = process.env['HOME'];
     const startServer = (): Promise<KapRunningServer> => Promise.resolve({ host: '127.0.0.1', port: 9, close: () => Promise.resolve() });

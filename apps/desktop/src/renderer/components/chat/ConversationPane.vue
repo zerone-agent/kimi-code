@@ -74,6 +74,7 @@ const props = defineProps<{
   standardWorkbenchLayout?: boolean;
   advisorExpandedWorkbench?: boolean;
   workbenchPicker?: boolean;
+  workbenchWorkspaceIds?: ReadonlySet<string>;
   workbenchSubmitBlockedReason?: string;
   createWorkbenchOnSubmit?: boolean;
   workbenchName?: string;
@@ -196,7 +197,7 @@ const sessionLoading = client.sessionLoading;
 const compaction = client.compaction;
 const hasMoreMessages = client.hasMoreMessages;
 const loadingMore = client.loadingMoreMessages;
-const workspaces = client.workspacesView;
+const workspaces = computed(() => client.workspacesView.value.filter(ws => !props.workbenchWorkspaceIds?.has(ws.id)));
 const activeWorkspaceId = client.activeWorkspaceId;
 const draftEntry = client.draftEntry;
 const workspaceName = computed(() => client.visibleWorkspace.value?.name);

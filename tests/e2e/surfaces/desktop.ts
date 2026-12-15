@@ -1,6 +1,6 @@
 import { existsSync } from 'node:fs';
 import { mkdir, readFile } from 'node:fs/promises';
-import { basename, join, sep } from 'node:path';
+import { join, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { ELECTRON_BROWSER_PRELOAD, killProcessTree, NETWORK_GUARD_PRELOAD, networkGuardEnv, readNetworkViolations, repoPath, systemBrowserEnv, TIMEOUTS, until, WaitTimeoutError, type TestHome } from '@moonshot-ai/testkit/fixtures';
@@ -9,7 +9,7 @@ import { _electron, errors, type ElectronApplication, type Frame, type Page } fr
 import { recordMode } from '../support/replay';
 import { StartupFailure, type BrowserControl, type Diagnostic, type KimiAccount, type PageDialogAnswerer, type ReopenState, type SitePermissionSetting, type SurfaceDriver, type SurfaceLaunch, type TerminalCloseAnswer } from '../support/verbs';
 import { productEnv } from './environment';
-import { offlineStubs } from './offline';
+import { dashboardOfflineStubs } from './offline';
 import { OFFLINE_NAMES, PageDriver, reasonOf } from './page-driver';
 import { approveAuthorizationPage, authorizationPageTitle, browserLogOf, loadSignInPage, openedIn } from './system-browser';
 
@@ -168,7 +168,7 @@ class DesktopDriver extends PageDriver {
   }
 
   private async finishStartup(page: Page): Promise<void> {
-    if (!this.reopening) await page.getByRole('button', { name: basename(this.workspace), exact: true }).waitFor({ state: 'visible', timeout: TIMEOUTS.server });
+    if (!this.reopening) await this.window().awaitWorkspaceDraft();
     await page.getByRole('status', { name: 'Connecting…' }).first().waitFor({ state: 'hidden', timeout: TIMEOUTS.server });
     await page.getByRole('combobox', { name: 'Message input' }).waitFor({ state: 'visible', timeout: TIMEOUTS.server });
     if (this.reopening) await this.awaitResumed(this.lastPrompt);
@@ -411,7 +411,7 @@ export async function startDesktop({ home, reopen, workspaceTrust, kimiAccount, 
         KIMI_DESKTOP_NO_SHELL_ENV: '1',
         ...(workspaceTrust === undefined ? {} : { KIMI_CODE_TRUST_WORKSPACE: undefined }),
       }),
-      ...networkGuardEnv(networkLog, offlineStubs()),
+      ...networkGuardEnv(networkLog, dashboardOfflineStubs()),
       ...systemBrowserEnv(browserLogOf(home.root)),
     },
     timeout: TIMEOUTS.server,

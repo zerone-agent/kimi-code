@@ -338,6 +338,7 @@ function removeWorkbenchMaterial(material: SecuritiesMaterial): void {
 const workbenchProjects = useWorkbenchProjects(
   computed(() => client.initialized.value && client.connection.value === 'connected'),
   title => client.notify({ severity: 'warning', title }),
+  () => client.mainView.value === 'chat' && !client.activeSessionId.value && client.draftEntry.value !== 'workspace',
 );
 if (desktopBridge) {
   watch([client.activeSessionId, client.mainView, workbenchProjects.ready], ([sessionId, view]) => {
@@ -346,15 +347,28 @@ if (desktopBridge) {
 }
 const creatingWorkbench = ref(false);
 const createWorkbenchError = ref('');
+const workbenchWorkspaceIds = computed(() => {
+  if (!desktopBridge) return new Set<string>();
+  const ids = new Set(workspaces.workspaces.filter(ws => ws.securitiesWorkbenchRole).map(ws => ws.id));
+  for (const desk of workbenchState.desks) {
+    if (desk.workspaceId) ids.add(desk.workspaceId);
+  }
+  return ids;
+});
+const projectConversation = computed(() => {
+  const id = client.activeWorkspaceId.value;
+  return desktopBridge && client.mainView.value === 'chat' && !workbenchState.active && id !== null && !workbenchWorkspaceIds.value.has(id) &&
+    (client.draftEntry.value === 'workspace' || Boolean(client.activeSessionId.value));
+});
 const workbenchDraftHome = computed(() => desktopBridge && client.mainView.value === 'chat' &&
-  !client.activeSessionId.value && !workbenchState.active);
+  !client.activeSessionId.value && !workbenchState.active && !projectConversation.value);
 const defaultWorkbench = computed(() => preferredWorkbench(workbenchState.desks, workbenchState.defaultDeskId));
 const draftWorkbench = computed(() => workbenchDraftHome.value ? defaultWorkbench.value : undefined);
 const createWorkbenchOnSubmit = computed(() =>
   workbenchDraftHome.value && workbenchProjects.ready.value && workbenchOptions.value.length === 0,
 );
 const workbenchSubmitBlockedReason = computed(() => {
-  if (!desktopBridge || (showNativeWorkbench.value && activeSecuritiesDesk()?.workspaceId)) return;
+  if (!desktopBridge || projectConversation.value || (showNativeWorkbench.value && activeSecuritiesDesk()?.workspaceId)) return;
   if (creatingWorkbench.value) return '正在创建工作台…';
   if (draftWorkbench.value || createWorkbenchOnSubmit.value) return;
   return '请先选择工作台';
@@ -1934,6 +1948,8 @@ const {
     conversationPaneRef.value?.clearComposerAfterDispatch(pending.prompt.snapshot);
   },
   onWorkspaceAdded: () => {
+    if (!pendingWorkbenchSession) workbenchState.active = false;
+    pendingWorkbenchSession = undefined;
     track('workspace_added', { workspace_count: client.workspacesView.value.length });
     terminalStore.destroySession(terminalBucketKey('', null));
   },
@@ -2895,13 +2911,17 @@ async function handleSubmit(payload: SubmitPayload): Promise<void> {
     if (workbenchDraftHome.value) {
       const origin = conversationPaneRef.value;
       const navigation = client.sessionNavigationGeneration();
+      const stillOnHome = () => workbenchDraftHome.value && client.sessionNavigationGeneration() === navigation && conversationPaneRef.value === origin;
+      if (client.chatGateVerdict.value === 'login') {
+        if (!(await passAuthGate(payload.text, payload.attachments, payload.restoreText, payload.restoreEntries, payload.snapshot, true)) || !stillOnHome()) return;
+      }
       const existing = draftWorkbench.value;
       const desk = existing ?? await createWorkbench('research', '默认工作台', undefined, true, true);
       if (!desk) {
         client.notify({ severity: 'warning', title: createWorkbenchError.value || '请先选择工作台' });
         return;
       }
-      if (!workbenchDraftHome.value || client.sessionNavigationGeneration() !== navigation || conversationPaneRef.value !== origin) return;
+      if (!stillOnHome()) return;
       const initial = existing ? undefined : desk.sessions.find(item => item.kimiSessionId === desk.binding?.anchorId && !item.archived);
       origin?.clearComposerAfterDispatch(payload.snapshot);
       const session = initial ?? newSecuritiesSession(desk);
@@ -3078,7 +3098,6 @@ async function onWorkspaceDialogSubmit(payload: { name: string; dirs: string[]; 
       const created = await createWorkspace({ paths: payload.dirs, name: payload.name, hostId: payload.hostId });
       if (created === undefined) return;
       const originWorkbenchSession = pendingWorkbenchSession;
-      pendingWorkbenchSession = undefined;
       await completeWorkspaceCreation();
       if (originWorkbenchSession && showNativeWorkbench.value && activeSecuritiesSession()?.id === originWorkbenchSession.id && client.activeSessionId.value) {
         if (!bindKimiSession(originWorkbenchSession, client.activeSessionId.value)) client.notify({ severity: 'warning', title: '工作台会话关联失败，请从普通会话查看结果。' });
@@ -3131,6 +3150,7 @@ async function openWorkspaceByRoot(root: string, newChat = false): Promise<void>
   }
   const existing = workspaces.openMostRecentWorkspaceByRoot(root, newChat);
   if (existing) {
+    if (!workbenchWorkspaceIds.value.has(existing.id)) workbenchState.active = false;
     if (newChat) focusComposerAfterDraft();
     return;
   }
@@ -3139,7 +3159,7 @@ async function openWorkspaceByRoot(root: string, newChat = false): Promise<void>
     addWorkspaceError.value = t('workspace.addFailed');
     showAddWorkspace.value = true;
   } else if (newChat && client.activeWorkspaceId.value) {
-    client.openWorkspaceDraft(client.activeWorkspaceId.value, { entry: 'newChat' });
+    if (!workbenchWorkspaceIds.value.has(client.activeWorkspaceId.value)) workbenchState.active = false;
     focusComposerAfterDraft();
   }
 }
@@ -3456,7 +3476,11 @@ function handleWorkbenchMaterial(material: SecuritiesMaterial, complete: (succes
 }
 
 function handleCreateSession(): void {
-  if (workspaces.openNewSessionDraft()) focusComposerAfterDraft();
+  const id = client.activeWorkspaceId.value;
+  const opened = projectConversation.value && id
+    ? client.openWorkspaceDraft(id, { entry: 'workspace' })
+    : workspaces.openNewSessionDraft();
+  if (opened) focusComposerAfterDraft();
 }
 
 function handleCreateSessionInWorkspace(workspaceId: string): void {
@@ -3482,10 +3506,11 @@ function handleSelectSession(selection: {
 
 const conversationPaneBindings = computed(() => ({
   mobile: isMobile.value,
-  workbenchPicker: desktopBridge,
+  workbenchPicker: desktopBridge && !projectConversation.value,
+  workbenchWorkspaceIds: workbenchWorkspaceIds.value,
   workbenchSubmitBlockedReason: workbenchSubmitBlockedReason.value,
   createWorkbenchOnSubmit: createWorkbenchOnSubmit.value || Boolean(draftWorkbench.value),
-  workbenchOptions: desktopBridge || showNativeWorkbench.value ? workbenchOptions.value : undefined,
+  workbenchOptions: (desktopBridge && !projectConversation.value) || showNativeWorkbench.value ? workbenchOptions.value : undefined,
   onSelectWorkbench: handleSelectWorkbench,
   mainView: mainView.value,
   sessionId: activeSessionId.value,
@@ -3548,6 +3573,7 @@ const conversationPaneBindings = computed(() => ({
     <template v-if="!isMobile">
       <Sidebar
         ref="sidebarRef"
+        :workbench-workspace-ids="workbenchWorkspaceIds"
         :collapsed="sidebarCollapsed"
         :dragging="sidebarDragging"
         :moving="layoutMotion.layoutMoving.value"
@@ -3561,6 +3587,11 @@ const conversationPaneBindings = computed(() => ({
         @open-dashboard="workbenchState.active = false; client.openDashboard()"
         @open-meetings="workbenchState.active = false; openMeetingsView()"
         @open-library="workbenchState.active = false; openLibraryView()"
+        @create-in-workspace="workbenchState.active = false; handleCreateSessionInWorkspace($event)"
+        @add-workspace="requestWorkspaceDialog()"
+        @edit-workspace="openWorkspaceEditor($event)"
+        @generate-title="(id, done) => void regenerateSessionTitle(id).then(done)"
+        @delete-workspace="confirmDeleteWorkspace($event)"
         @add-workspace-paths="void handleDropWorkspacePaths($event)"
         @open-settings="openSettingsFromButton"
         @open-feedback="openGlobalFeedback('user_menu')"

@@ -74,7 +74,7 @@ export class KapHarness<S extends KapRunningServer = KapRunningServer> extends K
   readonly home: TestHome;
   private readonly options: StartKapOptions<KapLaunchOptions, S>;
   private readonly ownsHome: boolean;
-  private readonly state: { server: S };
+  private readonly state: { server: S | undefined; port: number };
   private restoreHome: (() => void) | undefined;
   private closed = false;
   private restartCheckSkipped: string | undefined;
@@ -88,8 +88,8 @@ export class KapHarness<S extends KapRunningServer = KapRunningServer> extends K
     server: S,
     restoreHome: (() => void) | undefined,
   ) {
-    const state = { server };
-    super({ origin: () => `http://127.0.0.1:${state.server.port}`, token: () => token }, { workspace: home.workspace, onFrame: options.onFrame });
+    const state = { server, port: server.port };
+    super({ origin: () => `http://127.0.0.1:${state.port}`, token: () => token }, { workspace: home.workspace, onFrame: options.onFrame });
     this.options = options;
     this.home = home;
     this.ownsHome = ownsHome;
@@ -119,13 +119,15 @@ export class KapHarness<S extends KapRunningServer = KapRunningServer> extends K
   }
 
   get server(): S {
+    if (this.state.server === undefined) throw new TestkitError('KAP harness is closed');
     return this.state.server;
   }
 
   async restart(): Promise<void> {
     await this.closeSockets();
-    await this.state.server.close();
+    await this.server.close();
     this.state.server = await launch(this.options, this.home, this.token);
+    this.state.port = this.state.server.port;
   }
 
   get restartCheck(): RestartCheckPlan {
@@ -150,8 +152,9 @@ export class KapHarness<S extends KapRunningServer = KapRunningServer> extends K
     this.closed = true;
     try {
       await this.closeSockets();
-      await this.state.server.close();
+      await this.server.close();
     } finally {
+      this.state.server = undefined;
       this.restoreHome?.();
       this.restoreHome = undefined;
       if (this.ownsHome) await this.home.remove();

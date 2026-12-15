@@ -26,7 +26,8 @@ import { activeSession as activeWorkbenchSession, securities as workbenchState }
 import DebugMenu from './DebugMenu.vue';
 import UserMenu from './UserMenu.vue';
 import HistoryNavButtons from './window/HistoryNavButtons.vue';
-import { RcDeviceSwitcher, useAnchoredMenu } from '@moonshot-ai/app-components';
+import { RcDeviceSwitcher, SessionListPanel, useAnchoredMenu } from '@moonshot-ai/app-components';
+import type { WorkspaceView } from '../types';
 import { hasCustomTitleBar, hasDesktopBridge, isLinuxDesktop, isMacosDesktop } from '@moonshot-ai/app-core/lib';
 import { useSessionMentions } from '@moonshot-ai/app-core/composables';
 import { resolvedBindingKeys, shortcutTooltip } from '../composables/useShortcuts';
@@ -65,8 +66,9 @@ function isCurrentBackend(name: BackendName): boolean {
   return state !== null && state.current === state.presets[name];
 }
 
-withDefaults(
+const props = withDefaults(
   defineProps<{
+    workbenchWorkspaceIds?: ReadonlySet<string>;
     colWidth?: number;
     collapsed?: boolean;
     dragging?: boolean;
@@ -90,6 +92,11 @@ const emit = defineEmits<{
   openTaskCenter: [];
   openMeetings: [];
   openLibrary: [];
+  createInWorkspace: [workspaceId: string];
+  addWorkspace: [];
+  editWorkspace: [workspace: WorkspaceView];
+  generateTitle: [id: string, done: (title: string | null) => void];
+  deleteWorkspace: [id: string];
   addWorkspacePaths: [paths: string[]];
   openSettings: [];
   openFeedback: [];
@@ -156,6 +163,7 @@ function onSearchButtonClick(): void {
 }
 
 const searchWorkspaces = computed(() => sessionViews.workspaceGroups.map((g) => g.workspace));
+const hasProjects = computed(() => searchWorkspaces.value.some(ws => !props.workbenchWorkspaceIds?.has(ws.id)));
 
 function onSearchSelectSession(sessionId: string): void {
   emit('select', { sessionId, source: 'search' });
@@ -349,7 +357,19 @@ async function chooseBackend(name: BackendName): Promise<void> {
         </div>
 
         <WorkbenchNav v-show="!showHostedChat" :desktop="desktopBridge" :real-times="workbenchRealTimes" :real-statuses="workbenchRealStatuses" :real-titles="workbenchRealTitles" />
-
+        <SessionListPanel
+          v-if="hasProjects && !showHostedChat"
+          status-tab="open"
+          :excluded-workspace-ids="workbenchWorkspaceIds"
+          :can-edit-workspace="true"
+          :workspace-hover-enabled="desktopBridge"
+          @select="emit('select', { sessionId: $event, source: 'sidebar' })"
+          @create-in-workspace="emit('createInWorkspace', $event)"
+          @add-workspace="emit('addWorkspace')"
+          @edit-workspace="emit('editWorkspace', $event)"
+          @generate-title="(id, done) => emit('generateTitle', id, done)"
+          @delete-workspace="emit('deleteWorkspace', $event)"
+        />
       </div>
 
       <!-- Footer: account area (user menu) pinned under the session list, with

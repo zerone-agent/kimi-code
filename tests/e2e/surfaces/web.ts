@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs';
-import { basename, join } from 'node:path';
+import { join } from 'node:path';
 
 import { FAKE_MCP_OAUTH_APPROVE, kimiCliCommand, repoPath, TIMEOUTS, until, type TestHome } from '@moonshot-ai/testkit/fixtures';
 import { chromium, test, type BrowserContext, type Page } from '@playwright/test';
@@ -7,7 +7,7 @@ import { chromium, test, type BrowserContext, type Page } from '@playwright/test
 import { recordMode } from '../support/replay';
 import { StartupFailure, type Diagnostic, type KimiAccount, type ReopenState, type SecondClientDriver, type SignInEnding, type SurfaceDriver, type SurfaceLaunch, type WindowSize } from '../support/verbs';
 import { productEnv } from './environment';
-import { offlineStubs } from './offline';
+import { dashboardOfflineStubs } from './offline';
 import { LAN_HOSTNAME, LOOPBACK_AND_LAN_HOSTS, OFFLINE_NAMES, OFFLINE_NAMES_WITH_LAN_HOST, PageDriver, reasonOf } from './page-driver';
 import { SecondTab } from './second-tab';
 import { TerminalProcess } from './terminal-process';
@@ -48,7 +48,7 @@ function startServerProcess(home: TestHome, account: KimiAccount | undefined, po
     cwd: home.workspace,
     env: productEnv(home, account, { FORCE_COLOR: '0', ...(workspaceTrust === undefined ? {} : { KIMI_CODE_TRUST_WORKSPACE: undefined }) }),
     logDir: home.root,
-    fetchStubs: offlineStubs(),
+    fetchStubs: dashboardOfflineStubs(),
     ...SERVER_TERMINAL,
   });
 }
@@ -356,28 +356,10 @@ class WebDriver extends PageDriver {
   private async finishStartup(page: Page): Promise<void> {
     await page.getByRole('status', { name: 'Connecting…' }).first().waitFor({ state: 'hidden', timeout: TIMEOUTS.server });
     if (!this.withoutProject) {
-      await this.addProject(page);
-      await page.getByRole('button', { name: basename(this.home.workspace), exact: true }).waitFor({ state: 'visible', timeout: TIMEOUTS.server });
+      await this.window().prepareWebWorkspace();
       if (this.workspaceTrust === 'trust') await this.trustWorkspace(page);
     }
     await page.getByRole('combobox', { name: 'Message input' }).waitFor({ state: 'visible', timeout: TIMEOUTS.server });
-  }
-
-  private async addProject(page: Page): Promise<void> {
-    await page.getByRole('button', { name: 'New Project', exact: true }).click({ timeout: TIMEOUTS.wait });
-    const project = page.getByRole('dialog', { name: 'New project' });
-    await project.getByRole('button', { name: 'Click to add folders you can read and write' }).click({ timeout: TIMEOUTS.wait });
-    const folders = page.getByRole('dialog', { name: 'Add project' });
-    const path = folders.getByRole('combobox', { name: 'Path or folder search' });
-    await until('the folder picker to show where it starts', async () => ((await path.inputValue({ timeout: TIMEOUTS.wait })) === '' ? undefined : true), {
-      timeoutMs: TIMEOUTS.server,
-    });
-    await path.fill(this.home.workspace, { timeout: TIMEOUTS.wait });
-    await folders.getByRole('button', { name: 'Add', exact: true }).click({ timeout: TIMEOUTS.wait });
-    await folders.getByRole('button', { name: 'Add folder (1)', exact: true }).click({ timeout: TIMEOUTS.wait });
-    await folders.waitFor({ state: 'hidden', timeout: TIMEOUTS.server });
-    await project.getByRole('button', { name: 'Create', exact: true }).click({ timeout: TIMEOUTS.wait });
-    await project.waitFor({ state: 'hidden', timeout: TIMEOUTS.server });
   }
 
   private describe(): string {

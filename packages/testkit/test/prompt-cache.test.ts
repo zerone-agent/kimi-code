@@ -196,6 +196,21 @@ describe('prompt cache ledger', () => {
     ]);
   });
 
+  it('rejects a declared break that rewrites the last retained reply or names a missing segment', async () => {
+    const run = async (reply: string, keepsThrough: string) => {
+      const model = fakeModel();
+      const ask = openai(model);
+      await ask({ messages: SECOND_TURN });
+      model.expectCacheBreak('compaction replaces the unanswered tail', { at: 'history', keepsThrough });
+      await ask({ messages: [...FIRST_TURN, { role: 'assistant', content: reply }, { role: 'user', content: 'Summarize.' }] });
+      return problemsOf(model);
+    };
+    const original = 'It says launch on friday.';
+    expect(await run(original, original)).toEqual([]);
+    expect(await run('It says launch on monday.', original)).toEqual([expect.stringContaining('messages[2] assistant changed')]);
+    expect(await run(original, 'Never sent.')).toEqual([expect.stringContaining('no history segment with "Never sent."')]);
+  });
+
   it('takes the message it names as a whole on a protocol that splits messages into blocks', async () => {
     const model = fakeModel();
     const client = new Anthropic({ apiKey: 'sk-test', baseURL: 'http://testkit.invalid', fetch: model.fetch, maxRetries: 0 });
@@ -1201,6 +1216,32 @@ describe('prompt cache ledger', () => {
     expect(appended?.break).toBeUndefined();
     expect(prepended?.break).toMatchObject({ region: 'messages', part: 'history', previous: 'contents[0] user parts[0]' });
     expect(problemsOf(model)).toEqual([expect.stringContaining('request #2 (every request) does not extend request #1 without a prompt cache key: contents[0] user parts[0] changed')]);
+  });
+
+  it('checks the tool result itself when only the next part of the Google message may change', async () => {
+    const model = fakeModel();
+    const send = (output: string, tail: string) => model.fetch('http://testkit.invalid/v1beta/models/testkit-model:generateContent', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        tools: [{ functionDeclarations: [{ name: 'Read' }] }],
+        contents: [
+          { role: 'user', parts: [{ text: 'Read notes.' }] },
+          { role: 'model', parts: [{ functionCall: { name: 'Read', id: 'read-notes', args: {} } }] },
+          { role: 'user', parts: [{ functionResponse: { name: 'Read', id: 'read-notes', response: { output } } }, { text: tail }] },
+        ],
+      }),
+    });
+
+    await send('notes', 'Plan mode is active.');
+    await send('notes', 'Summarize.');
+    await send('changed', 'Summarize.');
+
+    const boundary = { keepsBefore: 'Plan mode is active.', keepsThrough: 'read-notes' };
+    expect(model.promptDifference(0, 1, boundary)).toBeUndefined();
+    expect(model.promptDifference(0, 2, boundary)).toMatch(/^contents\[2\] user parts\[0\] changed/);
+    expect(model.promptDifference(0, 2, { keepsThrough: 'read-notes' })).toMatch(/^contents\[2\] user parts\[0\] changed/);
+    expect(model.promptDifference(0, 1, { keepsThrough: 'missing' })).toContain('no history');
   });
 
   it('reads Google system instructions, function declarations and contents', async () => {

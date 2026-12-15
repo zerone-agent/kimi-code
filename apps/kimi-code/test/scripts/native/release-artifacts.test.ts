@@ -139,7 +139,9 @@ describe('native release artifacts', () => {
       env: { ...process.env, KIMI_CODE_BUILD_TARGET: target },
     });
 
-    await execFileAsync(process.execPath, [manifestScript, artifactsDir, '@moonshot-ai/kimi-code@0.5.0']);
+    await execFileAsync(process.execPath, [manifestScript, artifactsDir, '@moonshot-ai/kimi-code@0.5.0'], {
+      env: onWindows ? { ...process.env, PATH: '' } : process.env,
+    });
 
     const zstBytes = readFileSync(resolve(artifactsDir, `kimi-code-${target}.zst`));
     expect(zstdDecompressSync(zstBytes).toString('utf-8')).toBe(binaryContent);
@@ -172,8 +174,8 @@ describe('native release artifacts', () => {
     });
   });
 
-  it('keeps the .exe suffix in Windows manifest filenames', async () => {
-    const releaseDir = await mkdtemp(join(tmpdir(), 'kimi-manifest-win32-'));
+  it('keeps the .exe suffix in Windows manifest filenames with Unicode archive and temporary paths', async () => {
+    const releaseDir = await mkdtemp(join(tmpdir(), 'kimi-manifest-win32 测-'));
     try {
       const binaryContent = Buffer.from('fake windows binary');
       const zip = new ZipFile();
@@ -188,7 +190,9 @@ describe('native release artifacts', () => {
         `${'b'.repeat(64)}  kimi-code-win32-x64.zip\n`,
       );
 
-      await execFileAsync(process.execPath, [manifestScript, releaseDir, 'v0.5.0']);
+      await execFileAsync(process.execPath, [manifestScript, releaseDir, 'v0.5.0'], {
+        env: { ...process.env, TMPDIR: releaseDir, TEMP: releaseDir, TMP: releaseDir },
+      });
 
       const manifest = JSON.parse(await readFile(join(releaseDir, 'manifest.json'), 'utf-8')) as {
         platforms: Record<
@@ -232,7 +236,7 @@ describe('native release artifacts', () => {
     try {
       await expect(
         execFileAsync(process.execPath, [manifestScript, releaseDir, 'v0.5.0']),
-      ).rejects.toThrow();
+      ).rejects.toThrow('No kimi-code-<target>.zip.sha256 files found');
     } finally {
       rmSync(releaseDir, { recursive: true, force: true });
     }

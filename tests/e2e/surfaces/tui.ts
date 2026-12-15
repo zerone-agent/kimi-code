@@ -62,7 +62,7 @@ import {
 } from '../support/verbs';
 import { CastRecorder, recordMode, REPLAY_TYPES, SECOND_TERMINAL_CAST, type Recording } from '../support/replay';
 import { productEnv } from './environment';
-import { lastEntryStopsTheTurn, mayRead, pinnedProvesSent, rowsSince, squash, TURN_STOPPED, WORKTREE_FORM_HINT, WORKTREE_FORM_TITLE, worktreeForm, worktreeLayer, worktreePanel, type WorktreeRow } from './tui-evidence';
+import { lastEntryStopsTheTurn, mayRead, mcpAuthorizationResult, pinnedProvesSent, rowsSince, squash, TURN_STOPPED, WORKTREE_FORM_HINT, WORKTREE_FORM_TITLE, worktreeForm, worktreeLayer, worktreePanel, type WorktreeRow } from './tui-evidence';
 import { offlineStubs } from './offline';
 import { approveAuthorizationPage, authorizationPageTitle, loadSignInPage, standInBrowser, type StandInBrowser } from './system-browser';
 import { lagged } from './terminal-lag';
@@ -2324,7 +2324,6 @@ class TuiDriver implements SurfaceDriver<'tui'> {
     const browser = this.browser;
     if (browser === undefined) throw this.failure(`${verb} needs the stand-in browser, which the driver sets up for scenarios with an OAuth MCP server or a Kimi account.`, await this.read());
     const asked = `Open this URL in your browser to authorize "${server}":`;
-    const failed = `OAuth flow for MCP server "${server}" did not complete`;
     const shown = await this.wait(`the terminal UI to ask the user to authorize ${server} in the browser`, (screen) => {
       if (approvalPanel(screen) !== undefined) return 'approval' as const;
       if (screen.viewport.some((row) => row.trim() === asked)) return 'asked' as const;
@@ -2347,13 +2346,12 @@ class TuiDriver implements SurfaceDriver<'tui'> {
     } catch (cause) {
       throw this.failure(`${verb} saw the terminal UI ask to authorize ${server}, but the browser opened no page titled ${JSON.stringify(title)}; it opened ${JSON.stringify(browser.opened())}: ${cause instanceof Error ? cause.message : String(cause)}`, await this.read());
     }
+    const before = rowsAfterLatestUserMessage(await this.read());
     await approveAuthorizationPage(url);
     this.answeredPages.add(url);
-    const reconnected = `Authorized — reconnecting ${server}…`;
-    const ended = await this.wait(`the terminal UI to say ${server} is authorized`, (screen) => {
-      if (screen.viewport.some((row) => row.includes(failed))) return 'failed' as const;
-      return screen.viewport.some((row) => row.trim() === reconnected) ? ('authorized' as const) : undefined;
-    });
+    const ended = await this.wait(`the terminal UI to say ${server} is authorized`, (screen) =>
+      mcpAuthorizationResult(server, before, rowsAfterLatestUserMessage(screen)),
+    );
     if (ended === 'failed') throw this.failure(`${verb} approved the authorization page of ${server}, but the terminal UI says the OAuth flow did not complete.`, await this.read());
   }
 

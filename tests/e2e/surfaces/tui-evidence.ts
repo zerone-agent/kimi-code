@@ -110,6 +110,18 @@ export function lastEntryStopsTheTurn(transcript: readonly string[]): boolean {
   return withoutFullscreenNotice(transcript).findLast((row) => row.trim() !== '')?.trimStart().startsWith(TURN_STOPPED) === true;
 }
 
+export function mcpAuthorizationResult(server: string, before: readonly string[], now: readonly string[]): 'failed' | 'authorized' | undefined {
+  const rows = rowsSince(before, now);
+  const failed = `OAuth flow for MCP server "${server}" did not complete`;
+  const reconnecting = `Authorized — reconnecting ${server}…`;
+  if (rows.some((row) => row.includes(failed))) return 'failed';
+  for (const row of rows) {
+    const line = row.trim();
+    if (line === reconnecting || /^MCP server "(.+)" connected · \d+ tools? \((?:http|sse)\)$/u.exec(line)?.[1] === server) return 'authorized';
+  }
+  return undefined;
+}
+
 function withoutFullscreenNotice(rows: readonly string[]): readonly string[] {
   const title = rows.findLastIndex((row) => row.trim() === FULLSCREEN_DEFAULT_NOTICE);
   if (title < 0) return rows;
