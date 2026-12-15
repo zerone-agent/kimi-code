@@ -51,6 +51,16 @@ describe('panelLauncherShortcutKeys', () => {
 });
 
 describe('panelLauncherItems', () => {
+  it('offers Changes in project sessions and Terminal only with native support', () => {
+    const project = { ...allOpen, diff: true, term: true };
+    expect(panelLauncherItems(project, t).map(item => item.type)).toEqual(['diff', 'files', 'dashboard', 'btw']);
+    vi.stubGlobal('kimiDesktop', {});
+    const items = panelLauncherItems(project, t);
+    expect(items.map(item => item.type)).toEqual(['diff', 'browser', 'term', 'files', 'dashboard', 'btw']);
+    expect(items.every(item => !item.disabled)).toBe(true);
+    expect(panelLauncherItems({ ...project, term: false }, t).some(item => item.type === 'term')).toBe(false);
+  });
+
   it('omits Changes and Terminal even in a bound desktop workbench', () => {
     vi.stubGlobal('kimiDesktop', {});
     const original = panelLauncherItems(allOpen, t);

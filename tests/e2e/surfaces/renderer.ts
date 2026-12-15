@@ -181,7 +181,6 @@ const TURN_FILE = 'button.tf-file';
 const TURN_FILE_STATS = '.tf-add, .tf-del';
 const TURN_DIFF_TAB = 'Turn Diff';
 const CHANGES_TAB = 'Changes';
-const CHANGES_SHORTCUT = 'Control+Shift+G';
 const CHANGES_LIST_MODE = 'List';
 const CHANGES_COUNT = '.dv-change-count';
 const CHANGES_ROW = 'button.ch-row';
@@ -921,6 +920,14 @@ export class RendererSurface implements DriverActionsOn<'desktop' | 'web'> {
     }
   }
 
+  private async addPanelTab(verb: string, panel: Locator, name: string): Promise<void> {
+    if (!(await panel.isVisible())) {
+      await this.press(verb, 'Open right panel', this.page.getByRole('button', { name: 'Open right panel', exact: true }));
+    }
+    await this.press(verb, 'New tab', panel.getByRole('button', { name: 'New tab', exact: true }));
+    await this.press(verb, name, (await this.menus()).getByRole('menuitem', { name, exact: true }));
+  }
+
   async expectGitChanges(files: GitChanges): Promise<void> {
     const verb = 'expectGitChanges()';
     const panel = this.page.getByRole('complementary', { name: DETAIL_PANEL });
@@ -928,8 +935,7 @@ export class RendererSurface implements DriverActionsOn<'desktop' | 'web'> {
     if ((await tab.count()) > 0) {
       throw new Error(`${verb} opens the Changes view itself to make it read the working tree again, but a Changes tab is already open.\n${await this.describe()}`);
     }
-    await this.focusComposer(verb);
-    await this.page.keyboard.press(CHANGES_SHORTCUT);
+    await this.addPanelTab(verb, panel, CHANGES_TAB);
     try {
       await this.wait('the Changes tab to open', async () => ((await panel.getByRole('tab', { name: CHANGES_TAB, exact: true, selected: true }).count()) > 0 ? true : undefined));
       const listMode = panel.getByRole('tab', { name: CHANGES_LIST_MODE, exact: true });
@@ -2822,9 +2828,18 @@ export class RendererSurface implements DriverActionsOn<'desktop' | 'web'> {
     }
     const tabs = this.terminalPanel().getByRole('tablist').getByRole('tab');
     if (!(await this.terminalPanel().isVisible())) {
-      const context = await this.openWorkContext(verb);
-      await this.press(verb, OPEN_TERMINAL, context.getByRole('button', { name: OPEN_TERMINAL, exact: true }));
-      await this.closeWorkContext(verb, context);
+      if (this.openSessionId()) {
+        const panel = this.page.getByRole('complementary', { name: DETAIL_PANEL });
+        await this.addPanelTab(verb, panel, TERMINAL_PANEL);
+        await panel.locator(TERMINAL_SCREEN).waitFor({ state: 'visible', timeout: TIMEOUTS.wait });
+        await panel.getByRole('tab', { selected: true }).click({ button: 'right', timeout: TIMEOUTS.wait });
+        const move = 'Move to Bottom Panel';
+        await this.press(verb, move, (await this.menus()).getByRole('menuitem', { name: move, exact: true }));
+      } else {
+        const context = await this.openWorkContext(verb);
+        await this.press(verb, OPEN_TERMINAL, context.getByRole('button', { name: OPEN_TERMINAL, exact: true }));
+        await this.closeWorkContext(verb, context);
+      }
       await this.wait('the terminal panel to open', async () => ((await this.terminalPanel().isVisible()) ? true : undefined));
     }
     if ((await tabs.count()) > 0) return;
