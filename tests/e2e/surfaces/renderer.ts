@@ -2510,6 +2510,8 @@ export class RendererSurface implements DriverActionsOn<'desktop' | 'web'> {
     await this.page.getByRole('button', { name: WORKSPACE_PICKER, exact: true })
       .getByText(this.workspaceName(), { exact: true })
       .or(this.projectWithActiveSession(this.workspaceName()))
+      .filter({ visible: true })
+      .first()
       .waitFor({ state: 'visible', timeout: TIMEOUTS.server });
   }
 
