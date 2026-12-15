@@ -90,7 +90,7 @@ How the two sides compare:
 | Session management | ✓ | ✓ | Web lets you archive less-used sessions away; the archive page sorts them by time and you can restore them anytime; the Open / Done / Workspaces tabs are a Lab experiment (off by default) — enable them on the settings Lab page |
 | Approvals | ✓ | ✓ | Web handles them with clicks in the UI — no commands needed |
 | Background tasks | ✓ | ✓ | Web shows live progress in the task panel |
-| Files and changes | ✓ | ✓ | Web has a changed-files summary card and per-file diffs |
+| Files and changes | ✓ | ✓ | Web has a changed-files summary card and per-file diffs. In a regular project session, click **+** in the right panel and choose **Changes** to see Git working tree changes. |
 | Settings | ✓ | ✓ | Web adds a settings UI (providers, account & usage, Lab experiments) |
 | Mobile layout | — | ✓ | With LAN sharing on (`--host`), it works in phone browsers on the same network |
 

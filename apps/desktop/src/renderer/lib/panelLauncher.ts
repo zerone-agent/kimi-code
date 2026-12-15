@@ -38,8 +38,8 @@ export function panelLauncherItems(
   const debug = isDebugModeEnabled();
   return panelLauncherOrder
     .filter((type) => type !== 'workbench' || canOpen.workbench)
-    .filter((type) => type !== 'diff' || (!desktop && canOpen.workbench))
-    .filter((type) => type !== 'term')
+    .filter((type) => type !== 'diff' || (canOpen.workbench ? !desktop : canOpen.diff))
+    .filter((type) => type !== 'term' || (desktop && !canOpen.workbench && canOpen.term))
     .filter((type) => desktop || type !== 'browser')
     .filter((type) => debug || type !== 'inspector')
     .map((type) => ({
