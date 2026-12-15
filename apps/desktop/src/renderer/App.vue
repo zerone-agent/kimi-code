@@ -55,7 +55,7 @@ import { hostedSessions, refreshHostedSessions } from './hostedChat/api';
 import { createHostedChatSetup } from './hostedChat/setup';
 import ReplyResults from './securities/ReplyResults.vue';
 import SecuritiesWorkbench from './securities/Workbench.vue';
-import { activeDesk as activeSecuritiesDesk, activeSession as activeSecuritiesSession, bindKimiSession, newSession as newSecuritiesSession, openSession as openSecuritiesSession, openWorkbenchBuilder, createDesk as createSecuritiesDesk, nextWorkbenchName, preferredWorkbench, restoreWorkbenchConversation, makeId as makeSecuritiesId, securities as workbenchState, type Desk as SecuritiesDesk, type Material as SecuritiesMaterial, type Role as SecuritiesRole, type Session as SecuritiesSession } from './securities/state';
+import { activeDesk as activeSecuritiesDesk, activeSession as activeSecuritiesSession, bindKimiSession, newSession as newSecuritiesSession, openSession as openSecuritiesSession, openWorkbenchBuilder, createDesk as createSecuritiesDesk, nextWorkbenchName, preferredWorkbench, restoreWorkbenchConversation, makeId as makeSecuritiesId, securities as workbenchState, WorkbenchModeKey, type Desk as SecuritiesDesk, type Material as SecuritiesMaterial, type Role as SecuritiesRole, type Session as SecuritiesSession } from './securities/state';
 import { marketEvidence } from './securities/market';
 import { prompts } from './securities/roleTasks';
 import { marketBriefPrompt } from './securities/recommendations';
@@ -640,6 +640,7 @@ const {
 watchStartupMilestones(initialized, bootStage);
 
 const isMobile = useIsMobile();
+provide(WorkbenchModeKey, computed(() => isMobile.value ? null : workbenchRef.value?.switchWorkbenchMode ?? null));
 
 const isFullscreen = useFullscreen();
 

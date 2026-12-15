@@ -1,12 +1,12 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue';
+import { computed, inject, ref, watch } from 'vue';
 import type { SessionDisplayStatus } from '@moonshot-ai/app-core/lib';
 import { useI18n } from 'vue-i18n';
 import { useConfirmDialog } from '@moonshot-ai/app-client/composables';
 import { formatTime } from '@moonshot-ai/app-client/stores';
 import { measureSidebarSessionTitle } from '@moonshot-ai/app-components/support';
-import { Button, Dialog, Icon, Input } from '@moonshot-ai/app-ui';
-import { activeSession, isWorkbenchNameTaken, newSession, openSession, workbenchSessionTitle, securities, setWorkbenchArchived, type Desk, type Session } from './state';
+import { Button, Dialog, Icon, Input, SegmentedControl } from '@moonshot-ai/app-ui';
+import { WorkbenchModeKey, activeDesk, activeSession, isWorkbenchNameTaken, newSession, openSession, workbenchSessionTitle, securities, setWorkbenchArchived, type Desk, type Session } from './state';
 import WorkbenchSessionRow from './WorkbenchSessionRow.vue';
 
 const props = withDefaults(defineProps<{ realStatuses?: Record<string, SessionDisplayStatus>; realTitles?: Record<string, string>; realTimes?: Record<string, string>; desktop?: boolean }>(), { realStatuses: () => ({}), realTitles: () => ({}), realTimes: () => ({}) });
@@ -18,13 +18,38 @@ function sessionTime(session: Session): string {
   return realTime ?? formatTime(t, new Date(session.updated).toISOString());
 }
 
+const switchCurrentMode = inject(WorkbenchModeKey, null);
 const showArchived = ref(false);
 const visibleWorkbenches = computed(() => securities.desks.filter(desk => !desk.archived));
-const building = computed(() => securities.active && securities.builder === true && !securities.selecting);
+const building = computed(() => securities.active && securities.builder === true);
 const builderSessions = computed(() => visibleWorkbenches.value.flatMap(desk => desk.sessions
-  .filter(session => !session.archived && (session.workbenchAuthoring || (desk.id === securities.deskId && session.id === securities.sessionId)))
+  .filter(session => !session.archived && (session.workbenchAuthoring || (building.value && !securities.selecting && desk.id === securities.deskId && session.id === securities.sessionId)))
   .map(session => ({ desk, session })))
   .toSorted((a, b) => b.session.updated - a.session.updated));
+function switchMode(mode: string): void {
+  const edit = mode === 'builder';
+  if (edit === building.value) return;
+  const desk = securities.active && !securities.selecting ? activeDesk() : undefined;
+  if (desk && switchCurrentMode?.value?.(edit)) return;
+  if (edit) {
+    const editors = builderSessions.value.filter(item => item.session.workbenchAuthoring);
+    const editor = editors.find(item => item.desk === desk) ?? (!desk ? editors[0] : undefined);
+    if (editor) {
+      openSession(editor.desk, editor.session);
+      return;
+    }
+  } else if (desk) {
+    const business = desk.sessions.find(item => !item.archived && !item.workbenchAuthoring && !item.customer);
+    if (business) {
+      openSession(desk, business);
+      return;
+    }
+  }
+  securities.active = true;
+  securities.selecting = true;
+  securities.builder = edit;
+}
+
 const { confirm } = useConfirmDialog();
 
 const renamingWorkbench = ref<Desk>();
@@ -130,6 +155,14 @@ function rename(session: Session): void {
 
 <template>
   <section class="securities-nav" :class="{ 'desktop-workbench-list': desktop }" aria-label="证券工作台">
+    <SegmentedControl
+      class="mode-switch"
+      aria-label="工作台模式切换"
+      size="sm"
+      :model-value="building ? 'builder' : 'business'"
+      :options="[{ value: 'business', label: '工作台模式' }, { value: 'builder', label: '构建者模式' }]"
+      @update:model-value="switchMode"
+    />
     <section v-if="building" aria-label="工作台构建者">
       <div class="nav-heading">
         <h2 class="nav-title">工作台构建者</h2>
@@ -143,7 +176,7 @@ function rename(session: Session): void {
           :status-label="session.workbenchAuthoring ? sessionStatusLabel(session) : '正在准备'"
           :desktop="desktop"
           :time="desktop ? sessionTime(session) : undefined"
-          :selected="securities.sessionId === session.id"
+          :selected="!securities.selecting && securities.sessionId === session.id"
           @open="session.workbenchAuthoring && openSession(desk, session)"
         />
       </div>
@@ -285,6 +318,10 @@ function rename(session: Session): void {
   padding: 0 16px 12px;
   color: var(--color-text-muted);
   font-size: 12px;
+}
+.mode-switch {
+  margin-bottom: var(--space-2);
+  width: 100%;
 }
 .nav-heading,
 .desk-line,

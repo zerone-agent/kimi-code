@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createApp, h, nextTick, ref, type App } from 'vue';
+import { computed, createApp, h, nextTick, ref, type App } from 'vue';
 import { initClientApi, resetClientApi } from '@moonshot-ai/app-client/client';
 import { appSession, createFakeKimiWebApi } from '@moonshot-ai/app-client/testing';
 import type { CustomWorkbenchAction, ProjectCustomWorkbench } from '@moonshot-ai/app-core/api';
@@ -11,6 +11,7 @@ import quotes from '../../src/renderer/securities/quotes.json';
 import WorkbenchNav from '../../src/renderer/securities/WorkbenchNav.vue';
 import { activateRealSession, formatMaterialQuote, workbenchDraftScope } from '../../src/renderer/securities/real-session';
 import {
+  WorkbenchModeKey,
   bindKimiSession,
   activeSession,
   findWorkbenchSession,
@@ -127,6 +128,24 @@ describe('证券工作台前端演示', () => {
     expect(createWorkbench).toHaveBeenCalledWith('advisor', '投资顾问工作台', false, true, undefined);
   });
 
+  it('首页可进入构建会话，未启用的草稿也能返回原工作台', async () => {
+    const desk = createDesk('advisor', '回访');
+    const business = desk.sessions[0]!;
+    const editor = newSession(desk);
+    editor.workbenchAuthoring = true;
+    securities.active = false;
+    app.unmount();
+    app = createApp(WorkbenchNav, { desktop: true }).use(createKimiI18n({ locale: 'zh' }));
+    app.mount(host);
+    await click('构建者模式');
+    expect(activeSession()?.id).toBe(editor.id);
+    expect(securities.builder).toBe(true);
+    await click('工作台模式');
+    expect(activeSession()?.id).toBe(business.id);
+    expect(securities.builder).toBe(false);
+    expect(desk.sessions).toHaveLength(2);
+  });
+
   it.each([false, true])('继续编辑并首次启用后，业务会话保留启用版，仅为已聊过的会话另开新对话（有历史 %s）', async used => {
     const project = createDesk('advisor', '我的回访', {
       workspaceId: 'my-project', workspaceRoot: '/test/advisor',
@@ -161,12 +180,13 @@ describe('证券工作台前端演示', () => {
     target.id = 'workbench-panel-target';
     document.body.append(target);
     const reply = ref('');
+    const workbench = ref<InstanceType<typeof Workbench> | null>(null);
     try {
       app = createApp({
-        render: () => h(Workbench, {
-          nativePanel: true, panelReady: true, panelVisible: true, finishedReplyId: reply.value,
-        }, { conversation: () => '' }),
-      });
+        render: () => [h(WorkbenchNav, { desktop: true }), h(Workbench, {
+          ref: workbench, nativePanel: true, panelReady: true, panelVisible: true, finishedReplyId: reply.value,
+        }, { conversation: () => '' })],
+      }).provide(WorkbenchModeKey, computed(() => workbench.value?.switchWorkbenchMode ?? null)).use(createKimiI18n({ locale: 'zh' }));
       app.mount(host);
       await vi.waitFor(() => expect(host.textContent).toContain('客户维护'));
       await click('继续编辑');
@@ -181,12 +201,19 @@ describe('证券工作台前端演示', () => {
       reply.value = 'second-answer';
       await vi.waitFor(() => expect(target.querySelector('.panel-head h2')?.textContent).toBe('新草稿'));
       expect(target.querySelector('.tabs .active')?.textContent).toContain('新通讯录');
-      button('打开业务工作台')!.click();
+      const mode = (label: string) => [...host.querySelectorAll<HTMLButtonElement>('.securities-nav > :first-child [role="tab"]')].find(item => item.textContent?.trim() === label);
+      expect(mode('构建者模式')?.getAttribute('aria-selected')).toBe('true');
+      expect(button('打开业务工作台')).toBeUndefined();
+      mode('工作台模式')!.click();
       await vi.waitFor(() => expect(target.querySelector('.panel-head h2')?.textContent).toBe('客户维护'));
       expect(activeSession()?.kimiSessionId).toBe(used ? 'fresh' : 'general');
       expect(target.querySelector('.tabs .active')?.textContent).toContain('沟通纪要');
       expect(target.textContent).not.toContain('新通讯录');
       expect(create).toHaveBeenCalledTimes(used ? 1 : 0);
+      expect(project.sessions).toHaveLength(used ? 3 : 2);
+      expect(mode('工作台模式')?.getAttribute('aria-selected')).toBe('true');
+      mode('构建者模式')!.click();
+      await vi.waitFor(() => expect(activeSession()?.kimiSessionId).toBe('builder'));
       expect(project.sessions).toHaveLength(used ? 3 : 2);
       expect(findWorkbenchSession('general')?.archived).toBe(false);
     } finally {
