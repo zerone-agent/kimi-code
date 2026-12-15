@@ -2911,13 +2911,17 @@ async function handleSubmit(payload: SubmitPayload): Promise<void> {
     if (workbenchDraftHome.value) {
       const origin = conversationPaneRef.value;
       const navigation = client.sessionNavigationGeneration();
+      const stillOnHome = () => workbenchDraftHome.value && client.sessionNavigationGeneration() === navigation && conversationPaneRef.value === origin;
+      if (client.chatGateVerdict.value === 'login') {
+        if (!(await passAuthGate(payload.text, payload.attachments, payload.restoreText, payload.restoreEntries, payload.snapshot, true)) || !stillOnHome()) return;
+      }
       const existing = draftWorkbench.value;
       const desk = existing ?? await createWorkbench('research', '默认工作台', undefined, true, true);
       if (!desk) {
         client.notify({ severity: 'warning', title: createWorkbenchError.value || '请先选择工作台' });
         return;
       }
-      if (!workbenchDraftHome.value || client.sessionNavigationGeneration() !== navigation || conversationPaneRef.value !== origin) return;
+      if (!stillOnHome()) return;
       const initial = existing ? undefined : desk.sessions.find(item => item.kimiSessionId === desk.binding?.anchorId && !item.archived);
       origin?.clearComposerAfterDispatch(payload.snapshot);
       const session = initial ?? newSecuritiesSession(desk);

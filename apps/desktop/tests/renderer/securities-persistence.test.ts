@@ -116,6 +116,27 @@ describe('按真实项目恢复证券工作台', () => {
     expect(securities.sessionId).toBe('');
   });
 
+  it('Windows 重启后恢复同一工作台，但不接纳相邻目录或不符的创建标记', async () => {
+    const { api, workspace, anchor, restore } = setup();
+    api.getFsHome = async () => ({ home: 'C:\\Users\\example', recentRoots: [] });
+    workspace.root = 'C:/Users/example/Kimi证券工作台副本/operation';
+    await restore();
+    expect(api.listSessions).not.toHaveBeenCalled();
+    workspace.root = 'C:/Users/example/Kimi证券工作台/operation';
+    anchor.cwd = workspace.root;
+    anchor.workbenchCreationId = 'other';
+    await restore();
+    expect(securities.desks).toHaveLength(0);
+    anchor.workbenchCreationId = 'operation';
+    await restore();
+    expect(securities.desks).toMatchObject([{ workspaceId: workspace.id, workspaceRoot: workspace.root }]);
+    const desk = securities.desks[0]!;
+    desk.workspaceRoot = workspace.root.replaceAll('/', '\\');
+    await restore();
+    expect(securities.desks).toHaveLength(1);
+    expect(desk.workspaceRoot).toBe(workspace.root);
+  });
+
   it('跳过普通项目、创建标记不符、归属不符以及未知岗位', async () => {
     const { api, workspace, anchor, restore } = setup();
     const root = workspace.root;

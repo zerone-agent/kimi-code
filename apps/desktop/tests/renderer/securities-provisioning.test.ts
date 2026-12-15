@@ -34,6 +34,30 @@ describe('工作台创建与恢复', () => {
     expect(readPendingProvision(localStorage)).toMatchObject({ stage: 'ready', sessionId: session.id });
   });
 
+  it('接受 Windows 项目返回的正斜杠目录并用它创建工作台会话', async () => {
+    const { port, api } = setup();
+    const home = 'C:/Users/example';
+    const serverRoot = `${home}/Kimi证券工作台/${input.id}`;
+    api.getFsHome.mockResolvedValue({ home, recentRoots: [] });
+    api.addWorkspace.mockResolvedValue({ ...workspace, root: serverRoot });
+    const result = await provisionWorkbench(port, input);
+    expect(result.root).toBe(serverRoot);
+    expect(api.createSession).toHaveBeenCalledWith(expect.objectContaining({ cwd: serverRoot }));
+    expect(readPendingProvision(localStorage)?.root).toBe(serverRoot);
+  });
+
+  it.each([
+    ['C:/Users/example', 'D:/Users/example/Kimi证券工作台/test-operation-1'],
+    ['/home/example', '/home/Example/Kimi证券工作台/test-operation-1'],
+  ])('工作台目录与注册结果不一致时停止创建会话 %s', async (home, otherRoot) => {
+    const { port, api } = setup();
+    api.getFsHome.mockResolvedValue({ home, recentRoots: [] });
+    api.addWorkspace.mockResolvedValue({ ...workspace, root: otherRoot });
+    await expect(provisionWorkbench(port, input)).rejects.toThrow('创建的项目目录与预期不一致');
+    expect(api.createSession).not.toHaveBeenCalled();
+    expect(readPendingProvision(localStorage)?.stage).toBe('project');
+  });
+
   it('保留服务端确认的投顾角色，即使初始会话创建需要恢复', async () => {
     const { port, api } = setup();
     api.addWorkspace.mockResolvedValue({ ...workspace, securitiesWorkbenchRole: 'advisor' });

@@ -1,8 +1,13 @@
 import { FS_ALREADY_EXISTS_CODE, isDaemonApiError, type AppSession, type AppWorkspace, type KimiWebApi } from '@moonshot-ai/app-core/api';
-import { attachmentDraftStorageKey, draftAttachmentsStorageKey, draftSnapshotStorageKey, draftStorageKey, resolveLocalPath } from '@moonshot-ai/app-core/lib';
+import { attachmentDraftStorageKey, draftAttachmentsStorageKey, draftSnapshotStorageKey, draftStorageKey, isWindowsPath, resolveLocalPath, workspaceRootKey } from '@moonshot-ai/app-core/lib';
 import type { Role } from './state';
 
 export const provisionKey = 'kimi-securities-workbench-provision-v1';
+
+export function workbenchRootKey(root: string): string {
+  return isWindowsPath(root) ? workspaceRootKey(root) : root;
+}
+
 export interface PendingProvision {
   id: string;
   role: Role;
@@ -67,7 +72,8 @@ export async function provisionWorkbench(port: ProvisionPort, input: { id: strin
   if (record.stage === 'project') {
     if (!record.root) throw new Error('工作台创建记录缺少目录。');
     const workspace = await port.api.addWorkspace({ root: record.root, name: record.name, idempotencyKey: record.id, securitiesWorkbenchRole: record.role });
-    if (workspace.root !== record.root) throw new Error('创建的项目目录与预期不一致，已保留项目供检查。');
+    if (workbenchRootKey(workspace.root) !== workbenchRootKey(record.root)) throw new Error('创建的项目目录与预期不一致，已保留项目供检查。');
+    record.root = workspace.root;
     record.workspaceId = workspace.id;
     record.advisorProjectReady = workspace.securitiesWorkbenchRole === 'advisor';
     port.onWorkspace(workspace);
