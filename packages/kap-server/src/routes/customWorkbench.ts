@@ -3,12 +3,18 @@ import {
   customWorkbenchLayout,
   customWorkbenchPresetSchema,
   ICustomWorkbench,
+  IPluginService,
+  IProjectInstanceManager,
   IProjectService,
   ISessionManager,
   isVisibleToClient,
   visibilityClientKind,
   type Scope,
 } from '@moonshot-ai/agent-core-v2';
+import { createDatasourceQuote } from '@moonshot-ai/agent-core-v2/app/dashboard/datasourceHistory';
+import { IDashboardMarketData } from '@moonshot-ai/agent-core-v2/app/dashboard/marketData';
+import { KimiDatasourceConnection } from '@moonshot-ai/agent-core-v2/app/marketCards/kimiDatasource';
+import { dashboardQuotesSchema } from './rest-dashboard';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { ErrorCode } from '../protocol/error-codes';
@@ -37,6 +43,21 @@ export function registerCustomWorkbenchRoutes(app: FastifyInstance, core: Scope)
     if (!project || !isVisibleToClient(project.visibility, visibility) || !await service().available(project.id)) return undefined;
     return { project, visibility };
   }
+
+  const quotes = dashboardQuotesSchema.pick({ symbols: true });
+  app.post(`${path}/quotes`, firstParty, async (request, reply) => {
+    const target = await resolveProject(request);
+    if (!target) return reply.code(404).send({ message: 'Custom workbench unavailable' });
+    const input = quotes.safeParse(request.body);
+    if (!input.success) return reply.code(400).send({ message: 'Invalid workbench symbols' });
+    const workspaceId = target.project.id;
+    const connection = new KimiDatasourceConnection(core.accessor.get(IPluginService), core.accessor.get(IProjectInstanceManager));
+    const market = core.accessor.get(IDashboardMarketData);
+    const items = await market.snapshots(input.data.symbols, undefined, {
+      workspaceId, read: createDatasourceQuote(connection, workspaceId),
+    });
+    return reply.send(okEnvelope(items, request.id));
+  });
 
   app.get(path, firstParty, async (request, reply) => {
     const target = await resolveProject(request);

@@ -1925,6 +1925,7 @@ export interface KimiWebApi {
   listWorkspaces(): Promise<AppWorkspace[]>;
   migrateAdvisorWorkbench(workspaceId: string, anchorId: string): Promise<AppWorkspace>;
   downloadAdvisorEvidence(workspaceId: string, roundId: string, evidenceId: string): Promise<Blob>;
+  getCustomWorkbenchQuotes(workspaceId: string, symbols: string[]): Promise<import('./dashboard').MarketSnapshot[]>;
   listCustomWorkbenchRecords(workspaceId: string, input: { session_id: string; revision: number; tool_id: string; write?: { request_id: string; values: Record<string, string> } }): Promise<{ id: string; collection: string; values: Record<string, string>; session_id: string }[]>;
   queryCustomWorkbench(workspaceId: string, input: { session_id: string; revision: number; tab_id: string; binding_id: string }): Promise<{
     source: string;

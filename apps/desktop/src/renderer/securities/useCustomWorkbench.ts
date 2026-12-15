@@ -213,6 +213,10 @@ export function useCustomWorkbench(props: Readonly<Options>) {
     }
   }
 
+  function readQuotes(symbols: string[]) {
+    return getClientApi().getCustomWorkbenchQuotes(props.workspaceId, symbols);
+  }
+
   function readRecords(toolId: string, version: number, write?: { request_id: string; values: Record<string, string> }) {
     const sessionId = props.sessionId;
     if (!sessionId) throw new Error('请在项目会话中稍后重试');
@@ -236,7 +240,7 @@ export function useCustomWorkbench(props: Readonly<Options>) {
     }
   }
 
-  return { workbench, available, editing, comparing, busy, bound, error, revision, load, saveLayout, restoreActive, enable, businessSession, readRecords, query, readAdvisorSource };
+  return { workbench, available, editing, comparing, busy, bound, error, revision, load, saveLayout, restoreActive, enable, businessSession, readQuotes, readRecords, query, readAdvisorSource };
 }
 
 export function useSavedWorkbenches(projectIds: () => readonly string[], visible: () => boolean) {
