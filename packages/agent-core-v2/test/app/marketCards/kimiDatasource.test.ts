@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { createTestHome, deferred, startFakeMcpHttpServer } from '@moonshot-ai/testkit/fixtures';
 import { expect, it, onTestFinished, vi } from 'vitest';
 import '#/index';
-import { bootstrap } from '#/app/bootstrap/bootstrap';
+import { bootstrap } from '#/app/composition/bootstrap';
 import { IProjectService } from '#/app/project/project';
 import { IProjectTrustStore } from '#/project/projectTrust/projectTrustStore';
 import { IMcpConfigStore } from '#/app/mcpConfig/configStore';

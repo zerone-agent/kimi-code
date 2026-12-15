@@ -1,3 +1,4 @@
+import { useWorkspaceViews } from '../composables/useWorkspaceViews';
 import { getClientApi } from './api';
 import type { AppSession, HostRoutingControls, ReadRequestOptions, TaskSessionSource } from '@moonshot-ai/app-core/api';
 import { taskSessionPages } from '../composables/useWorkspaceTasks';
@@ -256,11 +257,12 @@ export function createSessionSelection(deps: SessionSelectionDeps) {
     if (matches.length !== 1) return;
     const session = matches[0]!;
     const workspaces = workspacesStore();
+    const { workspaceById } = useWorkspaceViews();
     const workspaceId = workspaces.workspaceIdForSession(session);
-    let workspace = workspaces.workspaceById.get(workspaceId);
+    let workspace = workspaceById.value.get(workspaceId);
     if (session.workspaceId === undefined && workspace?.hostId !== session.hostId) {
       const root = workspaceRootKey(session.cwd);
-      const candidates = [...workspaces.workspaceById.values()].filter(project =>
+      const candidates = [...workspaceById.value.values()].filter(project =>
         project.hostId === session.hostId && workspaceRootKey(project.root) === root,
       );
       if (candidates.length !== 1) return;

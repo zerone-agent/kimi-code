@@ -38,7 +38,7 @@
 
 .advisor-card-grid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 270px), 1fr)); }
 .advisor-page .empty { padding: 20px 16px; color: var(--muted); border: 1px dashed var(--line); border-radius: 8px; text-align: center; }
-.advisor-page [role="alert"] { padding: 8px 12px; border-radius: 6px; color: #a03832; background: #fff1ef; }
+.advisor-page [role="alert"] { padding: 8px 12px; border-radius: 6px; color: var(--color-yanxu-error-strong); background: var(--color-yanxu-alert-soft); }
 .advisor-page [role="status"] { color: var(--muted); font-size: 12px; }
 .advisor-connector { display: flex; padding: 10px 14px; }
 .advisor-connector span { background: var(--tint); color: var(--accent); border-radius: 5px; padding: 2px 8px; font-size: 11px; }

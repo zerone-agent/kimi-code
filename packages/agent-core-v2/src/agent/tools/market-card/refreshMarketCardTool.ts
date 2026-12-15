@@ -1,4 +1,4 @@
-import { registerAgentToolService } from '#/agent/toolRegistry/toolContribution';
+import type { AgentToolContribution } from '#/agent/toolRegistry/toolContribution';
 import { marketDataErrorMessage } from '#/app/marketCards/kimiDatasource';
 import { IMarketCardService } from '#/app/marketCards/marketCardService';
 import { ISessionContext } from '#/session/sessionContext/sessionContext';
@@ -48,4 +48,4 @@ export class RefreshMarketCardTool implements IRefreshMarketCardTool {
   }
 }
 
-registerAgentToolService(IRefreshMarketCardTool, RefreshMarketCardTool, { name: 'RefreshMarketCard', domain: 'marketCard' });
+export const refreshMarketCardToolContribution: AgentToolContribution = { id: IRefreshMarketCardTool, ctor: RefreshMarketCardTool, options: { name: 'RefreshMarketCard', domain: 'marketCard' } };

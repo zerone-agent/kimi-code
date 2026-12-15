@@ -489,7 +489,7 @@ onMounted(() => {
 .mt-pager button:disabled { opacity: 0.45; cursor: default; }
 .mt-muted { font-size: 12px; color: var(--color-text-muted); }
 .mt-workspace { display: flex; flex-direction: column; min-width: 0; min-height: 0; position: relative; }
-.mt-sync-banner { margin: 0; padding: 8px 14px; border-bottom: 1px solid var(--color-line); background: color-mix(in srgb, var(--color-warning) 12%, var(--color-bg)); color: var(--color-text-2); font-size: 11px; }
+.mt-sync-banner { margin: 0; padding: 8px 14px; border-bottom: 1px solid var(--color-line); background: color-mix(in srgb, var(--color-warning) 12%, var(--color-bg)); color: var(--color-text-muted); font-size: 11px; }
 .mt-status { color: var(--color-accent); font-size: 11px; padding: 2px 6px; border-radius: 4px; background: var(--color-accent-soft); }
 .mt-preview-tabs { padding: 6px 16px; border-bottom: 1px solid var(--color-line); flex: none; }
 .mt-document-scroll { background: var(--color-bg); overflow: auto; min-height: 0; flex: 1; }

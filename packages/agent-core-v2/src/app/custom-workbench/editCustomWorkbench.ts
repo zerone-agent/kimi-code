@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { createDecorator } from '#/_base/di/instantiation';
 import { IAgentToolPolicyService } from '#/agent/toolPolicy/toolPolicy';
 import { IAgentToolRegistryService } from '#/agent/toolRegistry/toolRegistry';
-import { registerAgentToolService } from '#/agent/toolRegistry/toolContribution';
+import type { AgentToolContribution } from '#/agent/toolRegistry/toolContribution';
 import { ISessionContext } from '#/session/sessionContext/sessionContext';
 import { toInputJsonSchema } from '#/tool/input-schema';
 import { literalRulePattern } from '#/tool/rule-match';
@@ -98,7 +98,7 @@ class EditCustomWorkbench implements AgentTool<z.infer<typeof input>> {
   }
 }
 
-registerAgentToolService(IEditCustomWorkbench, EditCustomWorkbench, {
+export const editCustomWorkbenchContribution: AgentToolContribution = { id: IEditCustomWorkbench, ctor: EditCustomWorkbench, options: {
   name: 'EditCustomWorkbench',
   domain: 'advisorWorkbench',
   reconcileOnFlagChange: true,
@@ -107,7 +107,7 @@ registerAgentToolService(IEditCustomWorkbench, EditCustomWorkbench, {
     return session.securitiesWorkbenchRole !== undefined &&
       accessor.get(ICustomWorkbench).canEdit(session.workspaceId, session.sessionId);
   },
-});
+} };
 
 
 const IRunCustomWorkbench = createDecorator<AgentTool<z.infer<typeof runtimeInput>>>('runCustomWorkbench');
@@ -162,7 +162,7 @@ class RunCustomWorkbench implements AgentTool<z.infer<typeof runtimeInput>> {
   }
 }
 
-registerAgentToolService(IRunCustomWorkbench, RunCustomWorkbench, {
+export const runCustomWorkbenchContribution: AgentToolContribution = { id: IRunCustomWorkbench, ctor: RunCustomWorkbench, options: {
   name: 'RunCustomWorkbench',
   domain: 'advisorWorkbench',
   reconcileOnFlagChange: true,
@@ -171,4 +171,4 @@ registerAgentToolService(IRunCustomWorkbench, RunCustomWorkbench, {
     return session.securitiesWorkbenchRole !== undefined &&
       accessor.get(ICustomWorkbench).hasActive(session.workspaceId);
   },
-});
+} };

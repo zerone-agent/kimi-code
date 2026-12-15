@@ -4,7 +4,7 @@ import { createTestHome, deferred } from '@moonshot-ai/testkit/fixtures';
 import { expect, it, onTestFinished, vi } from 'vitest';
 import '#/index';
 import { logSeed, resolveLoggingConfig } from '#/_base/log/logConfig';
-import { bootstrap } from '#/app/bootstrap/bootstrap';
+import { bootstrap } from '#/app/composition/bootstrap';
 import { KimiDatasourceConnection, MarketSourceError } from '#/app/marketCards/kimiDatasource';
 import { IMarketDataSource } from '#/app/marketCards/marketCardService';
 import { validateMarketQuote } from '#/app/marketCards/marketCardData';

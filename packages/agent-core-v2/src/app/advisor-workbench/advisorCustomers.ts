@@ -2,9 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 
 import { createDecorator } from '#/_base/di/instantiation';
-import { registerScopedService, ScopeActivation } from '#/_base/di/scope';
 import { IProjectService } from '#/app/project/project';
-import { LifecycleScope } from '#/app/scopes';
 import { IAtomicDocumentStore } from '#/persistence/interface/atomicDocumentStore';
 
 export const createAdvisorCustomerSchema = z.strictObject({
@@ -60,5 +58,3 @@ export class AdvisorCustomers {
     }
   }
 }
-
-registerScopedService(LifecycleScope.App, IAdvisorCustomers, AdvisorCustomers, ScopeActivation.OnDemand, 'advisorWorkbench');

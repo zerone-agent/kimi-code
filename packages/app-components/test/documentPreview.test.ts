@@ -84,8 +84,10 @@ vi.mock('@open-file-viewer/core', () => {
 });
 
 vi.mock('@moonshot-ai/app-markdown', () => ({ Markdown: { props: ['text'], setup: (props: { text: string }) => () => h('div', props.text) } }));
+vi.mock('@moonshot-ai/app-client/composables', () => ({
+  useWorkspaceViews: () => ({ isLocalWorkspace: { value: runtime.localWorkspace } }),
+}));
 vi.mock('@moonshot-ai/app-client/stores', () => ({
-  workspacesStore: () => ({ isLocalWorkspace: runtime.localWorkspace }),
   useWarningsStore: () => ({ pushWarning: runtime.pushWarning }),
 }));
 

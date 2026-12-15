@@ -7,7 +7,7 @@ import { logSeed, resolveLoggingConfig } from '#/_base/log/logConfig';
 import { expect, test as base, vi } from 'vitest';
 
 import '#/index';
-import { bootstrap } from '#/app/bootstrap/bootstrap';
+import { bootstrap } from '#/app/composition/bootstrap';
 import type { VisibilityClientKind } from '#/app/clientKind/clientKind';
 import { IConfigService, ConfigTarget } from '#/app/config/config';
 import { IProjectService } from '#/app/project/project';

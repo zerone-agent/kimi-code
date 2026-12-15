@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useWorkspaceViews } from '@moonshot-ai/app-client/composables';
 import { computed, reactive } from 'vue';
 import type { TaskSessionSource } from '@moonshot-ai/app-core/api';
 import { isMacosDesktop } from '@moonshot-ai/app-core/lib';
@@ -14,12 +15,12 @@ const emit = defineEmits<{
   addWorkspace: [];
 }>();
 const client = useKimiWebClient();
-const projects = workspacesStore();
+const { workspacesView, workspaceById } = useWorkspaceViews();
 const { t } = useKimiI18n();
 const target = client.taskCenterTarget;
-const missing = computed(() => target.value && 'workspaceId' in target.value && !projects.workspaceById.has(target.value.workspaceId));
+const missing = computed(() => target.value && 'workspaceId' in target.value && !workspaceById.value.has(target.value.workspaceId));
 const emptyProjects = reactive(new Set<string>());
-const allProjectsEmpty = computed(() => projects.workspacesView.every(project => emptyProjects.has(project.id)));
+const allProjectsEmpty = computed(() => workspacesView.value.every(project => emptyProjects.has(project.id)));
 function updateProjectEmpty(id: string, empty: boolean): void {
   if (empty) emptyProjects.add(id);
   else emptyProjects.delete(id);
@@ -38,14 +39,14 @@ function updateProjectEmpty(id: string, empty: boolean): void {
         <p v-if="!target" class="page-message" role="alert">{{ t('workspace.taskCenter.invalid') }}</p>
         <template v-else>
           <p v-if="missing" class="page-message" role="alert">{{ t('workspace.taskCenter.missing') }} <Button variant="text" @click="client.openTaskCenter()">{{ t('workspace.taskCenter.back') }}</Button></p>
-          <div v-if="!projects.workspacesView.length" class="empty-projects">
+          <div v-if="!workspacesView.length" class="empty-projects">
             <Icon name="folder-tree" size="lg" />
             <h2>{{ t('workspace.taskCenter.noProjects') }}</h2>
             <p>{{ t('workspace.taskCenter.addProjectHint') }}</p>
             <Button icon="plus" @click="emit('addWorkspace')">{{ t('workspace.taskCenter.addProject') }}</Button>
           </div>
           <div v-else class="task-projects">
-            <WorkspaceTaskProject v-for="project in projects.workspacesView" :key="JSON.stringify([project.id, project.hostId ?? null])" :workspace-id="project.id" @empty-change="updateProjectEmpty(project.id, $event)" @conversation="(source, anchor) => emit('conversation', source, anchor)" />
+            <WorkspaceTaskProject v-for="project in workspacesView" :key="JSON.stringify([project.id, project.hostId ?? null])" :workspace-id="project.id" @empty-change="updateProjectEmpty(project.id, $event)" @conversation="(source, anchor) => emit('conversation', source, anchor)" />
             <div v-if="allProjectsEmpty && !missing" class="empty-projects" role="status">
               <h2>{{ t('workspace.taskCenter.empty') }}</h2>
               <p>{{ t('workspace.taskCenter.emptyHint') }}</p>

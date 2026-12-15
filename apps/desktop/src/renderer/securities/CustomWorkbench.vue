@@ -98,6 +98,6 @@ details { min-width: 0; }
 summary, .restore, .failure + p button { color: var(--accent); cursor: pointer; }
 summary { display: list-item; }
 details[open] p { margin: 8px 0; }
-.failure { color: var(--color-error, #b6392c); }
+.failure { color: var(--color-danger, var(--color-yanxu-critical)); }
 .restore { margin-left: auto; }
 </style>

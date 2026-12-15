@@ -118,8 +118,8 @@ function bindingSaved(board: Dashboard) {
 <style scoped>
 .html-widget { display: flex; flex-direction: column; min-height: 0; height: 100%; }
 iframe { border: 0; width: 100%; flex: 1; min-height: 100px; background: white; }
-.html-error { margin: 0; padding: 8px 12px; color: var(--color-danger, #b42318); background: var(--color-bg-secondary, #fff3f1); font-size: 12px; }
+.html-error { margin: 0; padding: 8px 12px; color: var(--color-danger, var(--color-yanxu-alert)); background: var(--color-surface, var(--color-yanxu-coral-soft)); font-size: 12px; }
 footer { display: flex; justify-content: end; padding: 4px 10px; border-top: 1px solid var(--color-line); }
 button { font: inherit; color: var(--color-text-muted); background: transparent; border: 1px solid var(--color-line); border-radius: 6px; padding: 4px 8px; cursor: pointer; font-size: 12px; }
-.run-confirm { padding: 12px; background: var(--color-bg-secondary); font-size: 13px; }.run-confirm p { margin: 0 0 8px; }.run-confirm button + button { margin-left: 8px; }
+.run-confirm { padding: 12px; background: var(--color-surface); font-size: 13px; }.run-confirm p { margin: 0 0 8px; }.run-confirm button + button { margin-left: 8px; }
 </style>

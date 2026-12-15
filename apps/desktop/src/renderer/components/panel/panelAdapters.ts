@@ -21,7 +21,7 @@ import type {
 import type { PromptAttachment, SideChatTurnError } from '@moonshot-ai/app-client/client';
 import type { OpenMediaRequest } from '../../types';
 import { pathRelativeTo, resolveLocalPath } from '@moonshot-ai/app-core/lib';
-import { useWorkspaceTrust } from '@moonshot-ai/app-client/composables';
+import { useWorkspaceTrust, useWorkspaceViews } from '@moonshot-ai/app-client/composables';
 import { filesStore, workspacesStore } from '@moonshot-ai/app-client/stores';
 import { focusAfterTabClose } from './tabCloseFocus';
 
@@ -65,6 +65,7 @@ export interface FilePanelAdapterCtx extends Pick<PanelAdapterCtx, 'panel' | 'cl
 
 export function filePreviewPanelProps(tab: PanelTab, ctx: FilePanelAdapterCtx) {
   const { panel, client, filePreview } = ctx;
+  const { activePanelRoots } = useWorkspaceViews();
   const closeThis = () => {
     panel.closeTab(tab.id);
     focusAfterTabClose();
@@ -72,7 +73,7 @@ export function filePreviewPanelProps(tab: PanelTab, ctx: FilePanelAdapterCtx) {
   const payload = tab.payload as FileTabPayload;
   const sessionId = client.activeSessionId.value || null;
   const workspaceId = client.activeWorkspaceId.value;
-  const { root: panelRoot, roots } = workspacesStore().activePanelRoots;
+  const { root: panelRoot, roots } = activePanelRoots.value;
   const root = filesStore().resolveFileTreeRoot(workspaceId, roots, panelRoot);
   return {
     preview: {
@@ -117,6 +118,7 @@ export function filePreviewPanelProps(tab: PanelTab, ctx: FilePanelAdapterCtx) {
 
 export function panelTabProps(tab: PanelTab, ctx: PanelAdapterCtx): Record<string, unknown> | null {
   const { panel, client } = ctx;
+  const { activePanelRoots, visibleWorkspaceIds } = useWorkspaceViews();
   const closeThis = () => {
     panel.closeTab(tab.id);
     focusAfterTabClose();
@@ -129,7 +131,7 @@ export function panelTabProps(tab: PanelTab, ctx: PanelAdapterCtx): Record<strin
       return {
         project: { workspaceId, ...(payload?.workspaceId === workspaceId && payload.cardId ? { cardId: payload.cardId } : {}) },
         onSelectCard: (cardId?: string) => {
-          if (!workspaceId || client.activeWorkspaceId.value !== workspaceId || !workspacesStore().visibleWorkspaceIds.has(workspaceId)) return;
+          if (!workspaceId || client.activeWorkspaceId.value !== workspaceId || !visibleWorkspaceIds.value.has(workspaceId)) return;
           panel.updateTabPayload(tab.id, { workspaceId, ...(cardId ? { cardId } : {}) });
         },
       };
@@ -139,7 +141,7 @@ export function panelTabProps(tab: PanelTab, ctx: PanelAdapterCtx): Record<strin
     case 'diff': {
       const root = (tab.payload as DiffTabPayload | undefined)?.root;
       const sessionId = client.activeSessionId.value;
-      const { root: panelRoot, roots } = workspacesStore().activePanelRoots;
+      const { root: panelRoot, roots } = activePanelRoots.value;
       const status = root === undefined || sessionId === null ? undefined : filesStore().gitStatusForRoot(sessionId, root);
       const changes = root === undefined
         ? client.changes.value

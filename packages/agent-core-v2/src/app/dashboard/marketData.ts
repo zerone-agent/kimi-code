@@ -1,10 +1,8 @@
 import type { ReadableStreamReadResult } from 'node:stream/web';
 import { z } from 'zod';
 import { createDecorator, type ServiceIdentifier } from '#/_base/di/instantiation';
-import { registerScopedService, ScopeActivation } from '#/_base/di/scope';
 import { abortable } from '#/_base/utils/abort';
 import { validMarketDate } from '#/app/marketCards/marketCardData';
-import { LifecycleScope } from '#/app/scopes';
 import { securitySymbolSchema } from './dashboard';
 
 export interface Security {
@@ -362,5 +360,3 @@ export class DashboardMarketData {
     }, signal);
   }
 }
-
-registerScopedService(LifecycleScope.App, IDashboardMarketData, DashboardMarketData, ScopeActivation.OnDemand, 'dashboardMarketData');

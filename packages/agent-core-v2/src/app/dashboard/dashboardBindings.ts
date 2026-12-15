@@ -4,11 +4,9 @@ import { join } from 'node:path';
 import lockfile from 'proper-lockfile';
 import { z } from 'zod';
 import { createDecorator, type ServiceIdentifier } from '#/_base/di/instantiation';
-import { registerScopedService, ScopeActivation } from '#/_base/di/scope';
 import { IBootstrapService } from '#/app/bootstrap/bootstrap';
 import { isVisibleToClient, type VisibilityClientKind } from '#/app/clientKind/clientKind';
 import { IProjectService, type Project } from '#/app/project/project';
-import { LifecycleScope } from '#/app/scopes';
 import { ISessionManager } from '#/app/sessionManager/sessionManager';
 import { ICronReadModel, type CronTaskRef, type CronTaskView } from '#/features/cron/cronReadModel';
 import { IAgentCronService } from '#/features/cron/cronService';
@@ -242,5 +240,3 @@ export class DashboardBindingService implements IDashboardBindingService {
     return task;
   }
 }
-
-registerScopedService(LifecycleScope.App, IDashboardBindingService, DashboardBindingService, ScopeActivation.OnDemand, 'dashboardBindings');

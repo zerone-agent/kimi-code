@@ -503,7 +503,7 @@ export function toWirePromptSubmission(input: PromptSubmission): WirePromptSubmi
     plan_mode: input.planMode,
     swarm_mode: input.swarmMode,
     goal_objective: input.goalObjective,
-    goal_control: input.goalControl,
+    goal_control: input.goalControl === 'edit' ? undefined : input.goalControl,
     skills: input.skills,
   };
 }
@@ -678,6 +678,7 @@ export function toAppAgentState(state: WireAgentState): AppAgentState {
   return {
     status: state.status,
     compacting: state.compacting,
+    ...(state.compacting_started_at === undefined ? {} : { compactingStartedAt: Date.parse(state.compacting_started_at) }),
     model: state.model,
     thinking: state.thinking,
     permissionMode: state.permission_mode,

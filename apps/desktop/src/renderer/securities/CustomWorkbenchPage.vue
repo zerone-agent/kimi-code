@@ -82,11 +82,11 @@ async function refreshPage(): Promise<void> {
 const theme = computed(() => {
   const color = getComputedStyle(document.documentElement);
   const tokens = [
-    ['background', '--color-bg', '#fff'], ['surface', '--color-surface', '#f5f6fa'],
-    ['text', '--color-text', '#1d2839'], ['muted', '--color-text-muted', '#59677c'],
-    ['border', '--color-line', '#dbe2ed'], ['accent', '--accent', '#283991'],
+    ['background', '--color-bg', '--color-yanxu-paper'], ['surface', '--color-surface', '--color-yanxu-page-surface'],
+    ['text', '--color-text', '--color-yanxu-page-text'], ['muted', '--color-text-muted', '--color-yanxu-page-muted'],
+    ['border', '--color-line', '--color-yanxu-page-border'], ['accent', '--accent', '--color-yanxu-page-accent'],
   ];
-  const values = tokens.map(([name, property, fallback]) => `--wb-${name}:${color.getPropertyValue(property ?? '').trim() || fallback}`).join(';');
+  const values = tokens.map(([name, property, fallback]) => `--wb-${name}:${color.getPropertyValue(property ?? '').trim() || color.getPropertyValue(fallback ?? '').trim()}`).join(';');
   return `<style>
     :root{${values}}
     body{margin:0;background:var(--wb-background);color:var(--wb-text);font:14px/1.55 system-ui,sans-serif}
@@ -278,7 +278,7 @@ onUnmounted(() => {
 .custom-page { display: flex; flex-direction: column; gap: 10px; height: 100%; }
 iframe { width: 100%; min-height: 220px; flex: 1; border: 1px solid var(--line); border-radius: 8px; background: var(--paper); }
 .page-feedback { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 13px; overflow-wrap: anywhere; }
-.page-feedback [role='alert'] { color: var(--color-danger, #b42318); }
+.page-feedback [role='alert'] { color: var(--color-danger, var(--color-yanxu-alert)); }
 dl { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 10px; overflow-wrap: anywhere; }
 dd { margin: 0; white-space: pre-wrap; }
 .confirm-detail { white-space: pre-wrap; overflow-wrap: anywhere; }

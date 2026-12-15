@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { IConfigService } from '@moonshot-ai/agent-core-v2';
-import { ZERONE_ROUTER_BASE_URL } from '@moonshot-ai/kimi-code-oauth/zerone-router';
+import { ZERONE_ROUTER_BASE_URL } from '@moonshot-ai/kimi-code-account/zerone-router';
 import { createModelCatalog, type ModelCatalog } from '@moonshot-ai/testkit/services';
 import { parse as parseToml } from 'smol-toml';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';

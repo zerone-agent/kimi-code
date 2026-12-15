@@ -25,6 +25,7 @@ import {
 } from '@moonshot-ai/app-core/lib';
 import { useSidebarTabs, useAppearance } from '@moonshot-ai/app-core/composables';
 import { SESSIONS_EXPAND_BATCH, useKimiWebClient } from '@moonshot-ai/app-client/client';
+import { useSessionViews, useWorkspaceViews } from '@moonshot-ai/app-client/composables';
 import { cliSessionImportStore, hostsStore, sessionViewsStore, sessionsStore, workspacesStore } from '@moonshot-ai/app-client/stores';
 import WorkspaceIcon from '../WorkspaceIcon.vue';
 import { track } from '@moonshot-ai/app-client/contracts';
@@ -76,6 +77,8 @@ const sessionViews = sessionViewsStore();
 const workspaces = workspacesStore();
 const sessionStore = sessionsStore();
 
+const { workspaceGroups, unpinnedWorkspaceGroups, pinnedWorkspaceGroups: pinnedGroups, pinnedSessions: pinnedRows, pinnedEntries: viewEntries, pendingBySession } = useSessionViews();
+const { activeWorkspaceId: workspaceIdForView } = useWorkspaceViews();
 function includeGroup(group: { workspace: WorkspaceView }): boolean {
   return !props.excludedWorkspaceIds?.has(group.workspace.id);
 }
@@ -84,14 +87,14 @@ function includeSession(session: { workspaceId?: string }): boolean {
   return !session.workspaceId || !props.excludedWorkspaceIds?.has(session.workspaceId);
 }
 
-const allGroups = computed(() => sessionViews.workspaceGroups.filter(includeGroup));
-const groups = computed(() => sessionViews.unpinnedWorkspaceGroups.filter(includeGroup));
-const pinnedWorkspaceGroups = computed(() => sessionViews.pinnedWorkspaceGroups.filter(includeGroup));
-const pinnedSessions = computed(() => sessionViews.pinnedSessions.filter(includeSession));
+const allGroups = computed(() => workspaceGroups.value.filter(includeGroup));
+const groups = computed(() => unpinnedWorkspaceGroups.value.filter(includeGroup));
+const pinnedWorkspaceGroups = computed(() => pinnedGroups.value.filter(includeGroup));
+const pinnedSessions = computed(() => pinnedRows.value.filter(includeSession));
 const pinnedWorkspaceIds = computed(() => workspaces.pinnedWorkspaceIds);
 const pinnedWorkspaceIdsSet = computed(() => new Set(pinnedWorkspaceIds.value));
 const pinnedEntries = computed<PinnedEntry[]>(() => {
-  if (sessionViews.pinnedEntries) return sessionViews.pinnedEntries.filter(entry =>
+  if (viewEntries.value) return viewEntries.value.filter(entry =>
     entry.kind === 'workspace' ? includeGroup(entry.group) : includeSession(entry.session),
   );
   return [
@@ -107,10 +110,9 @@ const pinnedEntries = computed<PinnedEntry[]>(() => {
     })),
   ];
 });
-const pendingBySession = computed(() => sessionViews.pendingBySession);
 const unreadBySession = computed(() => sessionViews.unreadBySession);
 const showActiveSelection = computed(() => client.mainView.value !== 'dashboard' && client.mainView.value !== 'taskCenter');
-const activeWorkspaceId = computed(() => showActiveSelection.value ? workspaces.activeWorkspaceId : null);
+const activeWorkspaceId = computed(() => showActiveSelection.value ? workspaceIdForView.value : null);
 const workspaceSortMode = computed(() => workspaces.workspaceSortMode);
 const activeId = computed(() => showActiveSelection.value ? sessionStore.activeSessionId ?? '' : '');
 const flatSessions = computed(() => {
@@ -435,7 +437,7 @@ function expandGroupIfCollapsed(wsId: string | null, sessionId?: string): void {
 }
 
 const openGroups = computed(() =>
-  visibleOpenGroups(groups.value, workspaces.activeWorkspaceId, sidebarTabs.value),
+  visibleOpenGroups(groups.value, workspaceIdForView.value, sidebarTabs.value),
 );
 
 const displayedOpenGroups = computed(() => [...pinnedWorkspaceGroups.value, ...openGroups.value]);

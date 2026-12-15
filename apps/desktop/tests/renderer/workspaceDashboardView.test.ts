@@ -20,6 +20,10 @@ const client = {
   },
 };
 vi.mock('../../../../packages/app-client/src/client/api', () => ({ getClientApi: () => api, getDeviceApi: () => api }));
+vi.mock('@moonshot-ai/app-client/composables', async (importOriginal) => ({
+  ...await importOriginal<typeof import('@moonshot-ai/app-client/composables')>(),
+  useWorkspaceViews: () => ({ workspacesView: projectRows, visibleWorkspaceIds: available }),
+}));
 vi.mock('@moonshot-ai/app-client/client', () => ({ useKimiWebClient: () => client }));
 vi.mock('@moonshot-ai/app-client/stores', () => ({ workspacesStore: () => ({
   get visibleWorkspaceIds() { return available.value; },

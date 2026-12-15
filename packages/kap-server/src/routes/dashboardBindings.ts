@@ -5,8 +5,8 @@ import { errEnvelope, okEnvelope } from '../envelope';
 import { callerClientKind } from '../lib/requestClientKind';
 import { defineRoute, registerRouteGroup, type GetRouteHost, type PostRouteHost } from '../middleware/defineRoute';
 import { ErrorCode } from '../protocol/error-codes';
-import { authorizeDashboardSlotSchema, dashboardSlotDataSchema, dashboardSlotParams, submitDashboardSlotSchema } from '../protocol/rest-dashboard-bindings';
-import { toWireWorkspaceTask } from '../protocol/workspace-task';
+import { authorizeDashboardSlotSchema, dashboardSlotDataSchema, dashboardSlotParams, submitDashboardSlotSchema } from './rest-dashboard-bindings';
+import { toWireWorkspaceTask } from './workspace-task';
 import { dashboardErrorEnvelope } from './dashboard';
 
 export function registerDashboardBindingRoutes(app: GetRouteHost & PostRouteHost, core: Scope): void {

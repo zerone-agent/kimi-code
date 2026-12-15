@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 import { createDecorator, type ServicesAccessor } from '#/_base/di/instantiation';
-import { registerAgentToolService } from '#/agent/toolRegistry/toolContribution';
+import type { AgentToolContribution } from '#/agent/toolRegistry/toolContribution';
 import {
   IAdvisorRecords, AdvisorRecordError, archiveAdvisorVisitSchema, submitAdvisorRecapSchema, updateAdvisorTaskSchema,
   type AdvisorRecords,
@@ -130,7 +130,7 @@ class UpdateAdvisorTask extends AdvisorVisitTool<typeof updateInput> {
 
 const when = (accessor: ServicesAccessor) =>
   accessor.get(ISessionContext).securitiesWorkbenchRole === 'advisor';
-registerAgentToolService(IFindAdvisorVisits, FindAdvisorVisits, { name: 'FindAdvisorVisits', domain: 'advisorWorkbench', when });
-registerAgentToolService(ISubmitAdvisorRecap, SubmitAdvisorRecap, { name: 'SubmitAdvisorRecap', domain: 'advisorWorkbench', when });
-registerAgentToolService(IArchiveAdvisorVisit, ArchiveAdvisorVisit, { name: 'ArchiveAdvisorVisit', domain: 'advisorWorkbench', when });
-registerAgentToolService(IUpdateAdvisorTask, UpdateAdvisorTask, { name: 'UpdateAdvisorTask', domain: 'advisorWorkbench', when });
+export const findAdvisorVisitsContribution: AgentToolContribution = { id: IFindAdvisorVisits, ctor: FindAdvisorVisits, options: { name: 'FindAdvisorVisits', domain: 'advisorWorkbench', when } };
+export const submitAdvisorRecapContribution: AgentToolContribution = { id: ISubmitAdvisorRecap, ctor: SubmitAdvisorRecap, options: { name: 'SubmitAdvisorRecap', domain: 'advisorWorkbench', when } };
+export const archiveAdvisorVisitContribution: AgentToolContribution = { id: IArchiveAdvisorVisit, ctor: ArchiveAdvisorVisit, options: { name: 'ArchiveAdvisorVisit', domain: 'advisorWorkbench', when } };
+export const updateAdvisorTaskContribution: AgentToolContribution = { id: IUpdateAdvisorTask, ctor: UpdateAdvisorTask, options: { name: 'UpdateAdvisorTask', domain: 'advisorWorkbench', when } };

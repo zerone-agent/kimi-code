@@ -5,9 +5,7 @@ import lockfile from 'proper-lockfile';
 import { z } from 'zod';
 
 import { createDecorator } from '#/_base/di/instantiation';
-import { registerScopedService, ScopeActivation } from '#/_base/di/scope';
 import { FILE_ID_REGEX, IFileService } from '#/app/file/fileService';
-import { LifecycleScope } from '#/app/scopes';
 import { IAtomicDocumentStore } from '#/persistence/interface/atomicDocumentStore';
 import { IFileSystemStorageService } from '#/persistence/interface/storage';
 import { IAdvisorCustomers, type AdvisorCustomers } from './advisorCustomers';
@@ -324,5 +322,3 @@ export class AdvisorRecords {
     }
   }
 }
-
-registerScopedService(LifecycleScope.App, IAdvisorRecords, AdvisorRecords, ScopeActivation.OnDemand, 'advisorWorkbench');

@@ -152,7 +152,7 @@ import { OpenShortcutSettingsKey } from './lib/shortcutSettings';
 import type { ShortcutActionId } from '../shared/action-ids';
 import { useAppDialogs, useCliSessionImportNotice, useDebugContextOverlay, useWorkspaceFolderPicker } from '@moonshot-ai/app-client/composables';
 import { useWorkspaceTrust } from '@moonshot-ai/app-client/composables';
-import { useDeviceFs } from '@moonshot-ai/app-client/composables';
+import { useDeviceFs, useSessionViews, useWorkspaceViews } from '@moonshot-ai/app-client/composables';
 import { isHistoryNavigationAction, shortcutActionById } from './lib/keymap';
 import {
   canOpenInNative,
@@ -515,7 +515,7 @@ async function activateWorkbenchConversation(visible: boolean, deskId: string, s
       }
       workspaces.upsertWorkspacePreserveOrder(workspace);
     }
-    if (desk?.workspaceId && !workspaces.visibleWorkspaceIds.has(desk.workspaceId)) {
+    if (desk?.workspaceId && !visibleWorkspaceIds.value.has(desk.workspaceId)) {
       const available = await workbenchProjects.getWorkspaces();
       if (!current()) return;
       const workspace = available.find((item) => item.id === desk.workspaceId);
@@ -546,7 +546,7 @@ async function activateWorkbenchConversation(visible: boolean, deskId: string, s
     }
     const ready = await activateRealSession(session, {
       select: async (id) => { await client.selectSession(id, { source: 'sidebar' }); },
-      openDraft: () => desk?.workspaceId ? workspaces.openWorkspaceDraft(desk.workspaceId, { entry: 'newChat' }) : workspaces.openNewSessionDraft(),
+      openDraft: () => desk?.workspaceId ? client.openWorkspaceDraft(desk.workspaceId, { entry: 'newChat' }) : client.openNewSessionDraft(),
       activeId: () => client.activeSessionId.value,
       current,
     });
@@ -560,16 +560,30 @@ async function activateWorkbenchConversation(visible: boolean, deskId: string, s
 }
 
 provide(OpenMarketCardKey, (workspaceId, cardId) => {
-  if (!workspaces.visibleWorkspaceIds.has(workspaceId) || client.activeWorkspaceId.value !== workspaceId) {
+  if (!visibleWorkspaceIds.value.has(workspaceId) || client.activeWorkspaceId.value !== workspaceId) {
     client.notify({ severity: 'warning', title: t('workspace.market.unavailable') });
     return;
   }
   panel.openTab('dashboard', { workspaceId, cardId });
 });
-const { visibleWorkspace, activeWorkspaceId } = storeToRefs(workspaces);
+const {
+  activeWorkspaceId,
+  visibleWorkspace,
+  visibleWorkspaceIds,
+  activePanelRoot,
+  isLocalWorkspace,
+  defaultCreateHostId,
+  removeWorkspaceMessage,
+} = useWorkspaceViews();
 const { browseFs, searchFs, getFsHome, mkdirFs, fetchWorkspaceProjectConfigDirs } = useDeviceFs();
-const { mobileWorkspaceGroups, pinnedSessions, attentionBySession, attentionByWorkspace } =
-  storeToRefs(sessionViews);
+const {
+  mobileWorkspaceGroups,
+  pinnedSessions,
+  attentionBySession,
+  attentionByWorkspace,
+  activeLastTurnReason,
+  activeSessionTitle,
+} = useSessionViews();
 const { models, activeModels } = storeToRefs(modelsStore());
 const { pending: modelSwitchConfirmPending } = storeToRefs(modelSwitchConfirmStore());
 const { pending: effortSwitchConfirmPending } = storeToRefs(effortSwitchStore());
@@ -619,6 +633,8 @@ const {
   loadMoreFlatSessions,
   createWorkspace,
   saveWorkspace,
+  openNewSessionDraft,
+  openMostRecentWorkspaceByRoot,
   getUsage,
 } = client;
 watchStartupMilestones(initialized, bootStage);
@@ -635,7 +651,7 @@ const terminalEverOpened = ref(terminalOpen.value);
 watch(terminalOpen, (isOpen) => {
   if (isOpen) terminalEverOpened.value = true;
 });
-const terminalCwd = computed(() => workspaces.activePanelRoot);
+const terminalCwd = computed(() => activePanelRoot.value);
 function terminalBucketKey(sessionId: string, workspaceId: string | null): string {
   return sessionId === '' ? nativeTerminalDraftKey(workspaceId) : sessionId;
 }
@@ -680,7 +696,7 @@ useJumpList(client, (payload) => {
     questionCount: client.questions.value.length,
     approvalCount: client.pendingApprovals.value.length,
     pendingInteraction: session?.pendingInteraction,
-    lastTurnReason: sessionViews.activeLastTurnReason ?? undefined,
+    lastTurnReason: activeLastTurnReason.value ?? undefined,
   });
 });
 
@@ -728,7 +744,6 @@ onMounted(() => {
   window.addEventListener('storage', refreshSecurities);
   window.addEventListener('resize', syncAppHeight);
   window.addEventListener('resize', onTerminalWindowResize);
-  installImeCompositionLatch();
   window.addEventListener('keydown', onShortcutKeydown);
   window.addEventListener('mouseup', onHistoryMouseButton);
   offMenuAction =
@@ -903,7 +918,7 @@ const openInService: OpenInService = {
 provide(OpenInServiceKey, openInService);
 
 async function openWorkspaceInDefaultApp(): Promise<void> {
-  const root = workspaces.activePanelRoot;
+  const root = activePanelRoot.value;
   if (!root) return;
   const apps = await openInService.catalog();
   const target = resolveOpenInTarget(
@@ -974,7 +989,7 @@ function runShortcutAction(id: AppActionId, source: 'shortcut' | 'menu' | 'butto
       }
       if (
         !anyOverlayOpen.value &&
-        (mainView.value === 'sessionAdmin' || client.activeSessionId.value)
+        (mainView.value !== 'chat' || client.activeSessionId.value)
       ) {
         handleCreateSession();
       } else {
@@ -1143,7 +1158,7 @@ const { viewportWidth } = useViewportWidth();
 const browserPersistenceBridge = getNativeBrowserBridge();
 const panel = usePanelTabs({
   client,
-  fileRoot: computed(() => workspaces.activePanelRoots.root),
+  fileRoot: computed(() => activePanelRoot.value),
   sideWidth: sidebarOccupiedWidth,
   browserPersistence: browserPersistenceBridge === null ? undefined : {
     load: () => browserPersistenceBridge.browserGetSessions(),
@@ -1502,7 +1517,7 @@ const canOpenBrowserTab = computed(() => canUseNativeBrowser() && !isMobile.valu
 const localPagesCapability = createLocalPagesCapability(() => getLocalFileBrowserBridge()?.browserLocalPagesAllowed() ?? Promise.resolve(false));
 const localHtmlOpener = createLocalHtmlOpener({
   bridge: getLocalFileBrowserBridge(),
-  enabled: () => canOpenBrowserTab.value && workspaces.isLocalWorkspace,
+  enabled: () => canOpenBrowserTab.value && isLocalWorkspace.value,
   context: () => ({ sessionId: client.activeSessionId.value, workspaceId: client.activeWorkspaceId.value }),
   draftPromotion: () => client.getDraftPromotion(),
   interactionVersion: () => panel.panelInteractionVersion.value,
@@ -1841,7 +1856,7 @@ async function openSecuritiesTask(skill: SecuritiesSkill | undefined, text: stri
 function returnFromCapabilities(): void {
   const sessionId = client.activeSessionId.value;
   if (sessionId) void client.selectSession(sessionId);
-  else workspaces.openNewSessionDraft();
+  else client.openNewSessionDraft();
 }
 
 const panelTabsRef = ref<InstanceType<typeof PanelTabs> | null>(null);
@@ -2224,7 +2239,7 @@ async function confirmDeleteWorkspace(id: string): Promise<void> {
     .map((s) => s.id);
   const confirmed = await confirm({
     title: t('sidebar.removeWorkspace'),
-    message: workspaces.removeWorkspaceMessage(id, t),
+    message: removeWorkspaceMessage(id, t),
     confirmLabel: t('workspace.removeAction'),
     variant: 'danger',
     action: async () => {
@@ -3052,7 +3067,7 @@ const {
 } = useWorkspaceFolderPicker();
 
 function requestWorkspaceDialog(hostId?: string): void {
-  workspaceDialog.value = { mode: 'create', dirs: [], hostId: hostId ?? workspaces.defaultCreateHostId() };
+  workspaceDialog.value = { mode: 'create', dirs: [], hostId: hostId ?? defaultCreateHostId() };
 }
 
 function openWorkspaceEditor(ws: WorkspaceView): void {
@@ -3148,7 +3163,7 @@ async function openWorkspaceByRoot(root: string, newChat = false): Promise<void>
     handleCloseAddWorkspace();
     await nextTick();
   }
-  const existing = workspaces.openMostRecentWorkspaceByRoot(root, newChat);
+  const existing = openMostRecentWorkspaceByRoot(root, newChat);
   if (existing) {
     if (!workbenchWorkspaceIds.value.has(existing.id)) workbenchState.active = false;
     if (newChat) focusComposerAfterDraft();
@@ -3479,7 +3494,7 @@ function handleCreateSession(): void {
   const id = client.activeWorkspaceId.value;
   const opened = projectConversation.value && id
     ? client.openWorkspaceDraft(id, { entry: 'workspace' })
-    : workspaces.openNewSessionDraft();
+    : client.openNewSessionDraft();
   if (opened) focusComposerAfterDraft();
 }
 
@@ -3616,7 +3631,7 @@ const conversationPaneBindings = computed(() => ({
       v-else
       :workspace="showChatPanels ? visibleWorkspace : null"
       :label="mobileViewLabel"
-      :session-title="showChatPanels ? sessionViews.activeSessionTitle : ''"
+      :session-title="showChatPanels ? activeSessionTitle : ''"
       :status="showChatPanels ? activeDisplayStatus : 'idle'"
       @open-switcher="showMobileSwitcher = true"
       @open-settings="runShortcutAction('openSettings', 'button')"
@@ -4154,16 +4169,16 @@ const conversationPaneBindings = computed(() => ({
 <style scoped src="./components/chat/conversation-layout.css"></style>
 <style scoped>
 .advisor-chat-action {
-  border: 1px solid var(--yanxu-border, #e0e5ee);
+  border: 1px solid var(--yanxu-border, var(--color-yanxu-line));
   border-radius: 6px;
   background: var(--yanxu-surface, #fff);
-  color: var(--yanxu-primary, #2b3f94);
+  color: var(--yanxu-primary, var(--color-yanxu-accent));
   padding: 4px 9px;
   font: inherit;
   font-size: 12px;
   cursor: pointer;
 }
-.advisor-chat-action:hover { background: var(--yanxu-primary-soft, #eef1fb); }
+.advisor-chat-action:hover { background: var(--yanxu-primary-soft, var(--color-yanxu-accent-soft)); }
 
 .gload-fade-leave-active { transition: opacity 0.28s ease; }
 .gload-fade-leave-to { opacity: 0; }

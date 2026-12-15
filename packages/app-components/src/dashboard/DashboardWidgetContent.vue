@@ -67,7 +67,7 @@ const heatmap = computed(() => {
 function heatColor(value: number | null) {
   if (value === null || value === undefined || value === 0) return 'color-mix(in srgb, var(--color-text) 12%, var(--color-bg))';
   const strength = Math.min(78, 20 + Math.abs(value) * 10);
-  return `color-mix(in srgb, ${value > 0 ? '#d64d3d' : '#26825b'} ${strength}%, var(--color-bg))`;
+  return `color-mix(in srgb, ${value > 0 ? 'var(--color-yanxu-heat-up)' : 'var(--color-yanxu-candle-down)'} ${strength}%, var(--color-bg))`;
 }
 function updateNote() { emit('update', { ...props.widget, config: { ...props.widget.config, text: note.value } }); }
 function toggleTask(id: string) { emit('update', { ...props.widget, config: { ...props.widget.config, tasks: props.widget.config.tasks.map(item => item.id === id ? { ...item, done: !item.done } : item) } }); }
@@ -137,7 +137,7 @@ button { cursor: pointer; border: 0; background: transparent; }
 button:hover { color: var(--color-accent); }
 small, .empty { color: var(--color-text-muted); font-size: 10px; }
 .empty { flex: 1; display: grid; place-content: center; margin: 12px; font-size: 12px; }
-.positive { color: #c94d3f; }.negative { color: #26825b; }
+.positive { color: var(--color-yanxu-signal); }.negative { color: var(--color-yanxu-candle-down); }
 .index-strip { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); flex: 1; gap: 10px; }
 .index-quote { display: grid; grid-template-columns: 1fr auto; gap: 3px 8px; padding: 2px 14px 2px 0; border-right: 1px solid var(--color-line); }
 .index-quote > span:first-child { grid-column: 1 / -1; font-size: 11px; color: var(--color-text-muted); }
@@ -188,12 +188,12 @@ small, .empty { color: var(--color-text-muted); font-size: 10px; }
   .heat-change { display: none; }
 }
 .heat-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; color: var(--color-text-muted); font-size: 9px; }
-.heat-scale { width: 48px; height: 5px; background: linear-gradient(90deg, #26825b, #e7e7e5, #d64d3d); }
+.heat-scale { width: 48px; height: 5px; background: linear-gradient(90deg, var(--color-yanxu-candle-down), var(--color-yanxu-stone), var(--color-yanxu-heat-up)); }
 .clock-list { flex: 1; display: grid; align-content: space-between; gap: 14px; }
 .market-clock > div { display: flex; align-items: baseline; gap: 8px; }
 .market-clock strong { font-size: 12px; font-weight: 550; }
 .market-clock time { display: block; font-size: clamp(21px, 2.5vw, 31px); line-height: 1.1; letter-spacing: -.03em; margin: 3px 0; font-family: var(--font-mono, monospace); }
-.clock-status { margin-left: auto; font-size: 9px; color: var(--color-text-muted); }.clock-status.trading { color: #26825b; }
+.clock-status { margin-left: auto; font-size: 9px; color: var(--color-text-muted); }.clock-status.trading { color: var(--color-yanxu-candle-down); }
 .clock-disclaimer { font-size: 9px; }
 .note-text { resize: none; flex: 1; width: 100%; min-height: 80px; border: 0; outline-offset: 3px; background: transparent; line-height: 1.8; font-size: 14px; }
 .save-note { align-self: end; border-radius: 6px; background: var(--color-text); color: var(--color-bg); padding: 6px 12px; font-size: 12px; }
@@ -202,5 +202,5 @@ small, .empty { color: var(--color-text-muted); font-size: 10px; }
 .todo-list label { display: flex; gap: 9px; flex: 1; font-size: 13px; }.todo-list .done span { text-decoration: line-through; color: var(--color-text-muted); }.todo-list input { accent-color: var(--color-text); }
 .todo-add { display: flex; gap: 8px; border-top: 1px solid var(--color-line); padding-top: 8px; }.todo-add input { flex: 1; min-width: 0; border: 0; background: transparent; font-size: 12px; padding: 7px; }.todo-add button { padding: 5px 10px; }
 .data-source { margin-top: auto; display: flex; justify-content: space-between; gap: 7px; color: var(--color-text-muted); font-size: 9px; line-height: 1.4; }
-.data-source.stale { color: #9d6a2e; }.market-error { margin: 0; font-size: 10px; color: #b45435; overflow-wrap: anywhere; }
+.data-source.stale { color: var(--color-yanxu-amber); }.market-error { margin: 0; font-size: 10px; color: var(--color-yanxu-rust); overflow-wrap: anywhere; }
 </style>

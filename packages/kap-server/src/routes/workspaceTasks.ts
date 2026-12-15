@@ -10,7 +10,7 @@ import { defineRoute, registerRouteGroup, type GetRouteHost, type PostRouteHost 
 import { ErrorCode } from '../protocol/error-codes';
 import { workspaceIdParamSchema } from '../protocol/rest-workspace';
 import { taskPage, taskQuery, workspaceTaskRunSchema, workspaceTaskSchema } from '../protocol/rest-workspace-task';
-import { toWireWorkspaceTask, toWireWorkspaceTaskRun } from '../protocol/workspace-task';
+import { toWireWorkspaceTask, toWireWorkspaceTaskRun } from './workspace-task';
 import { loadWorkspaceVisibility } from '../services/workspaceVisibility';
 
 class TaskResourceError extends Error {

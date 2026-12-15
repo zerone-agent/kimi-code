@@ -1,5 +1,5 @@
 import { createTestHome, deferred } from '@moonshot-ai/testkit/fixtures';
-import { AgentRunsSsoManager, type TokenInfo, type TokenStorage } from '@moonshot-ai/kimi-code-oauth';
+import { AgentRunsSsoManager, type TokenInfo, type TokenStorage } from '@moonshot-ai/kimi-code-account';
 import { describe, expect, it, vi } from 'vitest';
 
 import { startServer } from '../src/start';

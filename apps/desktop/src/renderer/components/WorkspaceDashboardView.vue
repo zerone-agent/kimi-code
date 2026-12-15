@@ -3,7 +3,7 @@ import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import type { AppMarketArtifactKind } from '@moonshot-ai/app-core/api';
 import { isMacosDesktop, type DashboardTarget } from '@moonshot-ai/app-core/lib';
 import { useKimiWebClient } from '@moonshot-ai/app-client/client';
-import { useDashboardHost, useMarketDashboard } from '@moonshot-ai/app-client/composables';
+import { useWorkspaceViews, useDashboardHost, useMarketDashboard } from '@moonshot-ai/app-client/composables';
 import { workspacesStore } from '@moonshot-ai/app-client/stores';
 import { CustomDashboard, DashboardHtmlWidget, MarketCardDetail, WorkspaceDashboard } from '@moonshot-ai/app-components';
 import { useKimiI18n } from '@moonshot-ai/app-i18n';
@@ -12,6 +12,7 @@ const props = defineProps<{ mobile?: boolean; project?: { workspaceId: string | 
 const emit = defineEmits<{ selectCard: [cardId?: string] }>();
 const client = useKimiWebClient();
 const workspaces = workspacesStore();
+const { workspacesView, visibleWorkspaceIds } = useWorkspaceViews();
 const { t } = useKimiI18n();
 const projectMode = computed(() => props.project !== undefined);
 const active = computed(() => projectMode.value ? (client.mainView.value !== 'dashboard' && client.mainView.value !== 'taskCenter') : client.mainView.value === 'dashboard');
@@ -40,12 +41,12 @@ onMounted(() => document.addEventListener('visibilitychange', updateVisibility))
 onUnmounted(() => document.removeEventListener('visibilitychange', updateVisibility));
 
 const scopedProjects = computed(() => projectMode.value
-  ? workspaces.workspacesView.filter(workspace => workspace.id === props.project?.workspaceId)
-  : workspaces.workspacesView);
+  ? workspacesView.value.filter(workspace => workspace.id === props.project?.workspaceId)
+  : workspacesView.value);
 const projectMissing = computed(() => projectMode.value && scopedProjects.value.length === 0);
 const projects = computed(() => !visible.value || !target.value ? [] : scopedProjects.value.map(workspace => ({
   ...workspace,
-  available: workspaces.visibleWorkspaceIds.has(workspace.id),
+  available: visibleWorkspaceIds.value.has(workspace.id),
 })));
 const data = useMarketDashboard(projects);
 const { cards } = data;
@@ -158,7 +159,7 @@ const attempts = new Map<string, { address: CardAddress; count: number }>();
 const limits = { interval: 3000, attempts: 60 };
 const runKey = (cardKey: string, runId?: string) => JSON.stringify([cardKey, runId]);
 const projectOwners = computed(() => new Map(
-  [...workspaces.workspacesView, ...workspaces.workspaces].map(project => [project.id, project.hostId]),
+  [...workspacesView.value, ...workspaces.workspaces].map(project => [project.id, project.hostId]),
 ));
 
 const running = computed(() => {
@@ -292,5 +293,5 @@ async function retryCard(workspaceId: string, cardId: string) {
 .yanxu-theme :deep(.candle-chart .legend-ma5) { color: var(--color-warning); }
 .yanxu-theme :deep(.candle-chart .legend-ma20) { color: var(--yanxu-chart-secondary); }
 .detail-fallback { padding: clamp(18px, 4vw, 56px); }
-.custom-error { padding: 12px 24px; color: var(--color-danger, #b42318); }
+.custom-error { padding: 12px 24px; color: var(--color-danger, var(--color-yanxu-alert)); }
 </style>

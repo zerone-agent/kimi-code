@@ -98,5 +98,5 @@ small { font-size: 11px; margin-top: 3px; }
 .selected-list li { display: flex; align-items: center; gap: 4px; border-bottom: 1px solid var(--color-line); padding: 8px 0; }
 .selected-list li > span { flex: 1; }
 p { font-size: 12px; margin: 4px 0; }
-[role=alert] { color: var(--color-danger, #b64432); }
+[role=alert] { color: var(--color-danger, var(--color-yanxu-picker-alert)); }
 </style>

@@ -1,9 +1,7 @@
 import { createDecorator, type ServiceIdentifier } from '#/_base/di/instantiation';
-import { registerScopedService, ScopeActivation } from '#/_base/di/scope';
 import { IBootstrapService } from '#/app/bootstrap/bootstrap';
 import { isVisibleToClient, visibilityClientKind, type VisibilityClientKind } from '#/app/clientKind/clientKind';
 import { IProjectService } from '#/app/project/project';
-import { LifecycleScope } from '#/app/scopes';
 import { ISessionManager } from '#/app/sessionManager/sessionManager';
 import { IAtomicDocumentStore } from '#/persistence/interface/atomicDocumentStore';
 import { IProjectTrustStore } from '#/project/projectTrust/projectTrustStore';
@@ -151,5 +149,3 @@ export class DashboardService implements IDashboardService {
   }
 
 }
-
-registerScopedService(LifecycleScope.App, IDashboardService, DashboardService, ScopeActivation.OnDemand, 'dashboard');

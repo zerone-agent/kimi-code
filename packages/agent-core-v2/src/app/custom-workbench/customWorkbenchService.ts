@@ -6,14 +6,12 @@ import { z } from 'zod';
 
 import { Emitter } from '#/_base/event';
 import { createDecorator } from '#/_base/di/instantiation';
-import { registerScopedService, ScopeActivation } from '#/_base/di/scope';
 import { KIMI_PLUGIN_ROOT_PATH, parseManifest } from '#/app/plugin/manifest';
 import { IPluginService } from '#/app/plugin/plugin';
 import { IProjectInstanceManager } from '#/project/projectInstance/projectInstanceManager';
 import { KimiDatasourceConnection, marketDataErrorMessage } from '#/app/marketCards/kimiDatasource';
 import { readWorkbenchQuery } from './workbenchQueries';
 import { IProjectService } from '#/app/project/project';
-import { LifecycleScope } from '#/app/scopes';
 import { ISessionManager } from '#/app/sessionManager/sessionManager';
 import { IAtomicDocumentStore } from '#/persistence/interface/atomicDocumentStore';
 import { IFileSystemStorageService } from '#/persistence/interface/storage';
@@ -457,5 +455,3 @@ export class CustomWorkbenchService {
     }
   }
 }
-
-registerScopedService(LifecycleScope.App, ICustomWorkbench, CustomWorkbenchService, ScopeActivation.OnDemand, 'customWorkbench');

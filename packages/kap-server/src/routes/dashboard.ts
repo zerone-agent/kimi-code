@@ -13,7 +13,7 @@ import {
   createDashboardSchema, dashboardParams, dashboardQuotesSchema, dashboardRevisionSchema, dashboardSchema,
   dashboardSecuritySchema, dashboardSeriesQuerySchema, dashboardSeriesSchema, dashboardSnapshotSchema,
   dashboardWidgetParams, grantDashboardSchema, saveDashboardSchema, saveDashboardStateSchema,
-} from '../protocol/rest-dashboard';
+} from './rest-dashboard';
 
 const dashboardErrors = {
   disabled: ErrorCode.DASHBOARD_DISABLED,

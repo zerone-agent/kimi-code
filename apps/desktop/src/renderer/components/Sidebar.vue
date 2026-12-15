@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useSessionViews } from '@moonshot-ai/app-client/composables';
 import { computed, onMounted, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { serverEndpointLabel } from '../api/config';
@@ -113,8 +114,8 @@ const sessionViews = sessionViewsStore();
 const workspaces = workspacesStore();
 const sessionStore = sessionsStore();
 
-const sessions = computed(() => sessionViews.sessionsForView);
-const pendingBySession = computed(() => sessionViews.pendingBySession);
+const { sessionsForView: sessions, pendingBySession, workspaceGroups } = useSessionViews();
+
 const unreadBySession = computed(() => sessionViews.unreadBySession);
 const workbenchRealTimes = computed(() => Object.fromEntries(sessions.value.map((session) => [session.id, session.time])));
 const workbenchRealTitles = computed(() => Object.fromEntries(client.sessions.value.map((session) => [session.id, session.title])));
@@ -162,7 +163,7 @@ function onSearchButtonClick(): void {
   openSearch();
 }
 
-const searchWorkspaces = computed(() => sessionViews.workspaceGroups.map((g) => g.workspace));
+const searchWorkspaces = computed(() => workspaceGroups.value.map((g) => g.workspace));
 const hasProjects = computed(() => searchWorkspaces.value.some(ws => !props.workbenchWorkspaceIds?.has(ws.id)));
 
 function onSearchSelectSession(sessionId: string): void {
@@ -170,7 +171,7 @@ function onSearchSelectSession(sessionId: string): void {
 }
 
 function onSearchSelectWorkspace(workspaceId: string): void {
-  workspaces.openWorkspace(workspaceId);
+  client.openWorkspace(workspaceId);
 }
 
 defineExpose({ openSearch, toggleSearch, isSearchOpen: () => showSearch.value });

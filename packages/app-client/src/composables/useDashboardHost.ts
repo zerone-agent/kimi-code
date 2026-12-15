@@ -2,23 +2,23 @@ import { computed, ref, type Ref } from 'vue';
 import type { Dashboard, DashboardEditTarget } from '@moonshot-ai/app-core/api';
 import { getClientApi, getDeviceApi } from '../client/api';
 import type { useKimiWebClient } from '../client/useKimiWebClient';
-import { workspacesStore } from '../stores/workspaces';
+import { useWorkspaceViews } from './useWorkspaceViews';
 import { useComposerDraft } from './useComposerDraft';
 
 type DashboardConversationClient = Pick<ReturnType<typeof useKimiWebClient>, 'openSessionLink'>;
 
 export function useDashboardHost(projectWorkspaceId: Readonly<Ref<string | null | undefined>>, client: DashboardConversationClient) {
-  const workspaces = workspacesStore();
+  const { workspacesView, visibleWorkspaceIds } = useWorkspaceViews();
   const customError = ref('');
   const openingConversation = ref(false);
   const drafts = useComposerDraft({ sessionId: () => undefined });
-  const customHost = computed(() => projectWorkspaceId.value ? workspaces.workspacesView.find(item => item.id === projectWorkspaceId.value)?.hostId : undefined);
+  const customHost = computed(() => projectWorkspaceId.value ? workspacesView.value.find(item => item.id === projectWorkspaceId.value)?.hostId : undefined);
   const customApi = computed(() => {
     try { return getDeviceApi(customHost.value).getDashboardApi?.(); }
     catch { return undefined; }
   });
   const customizable = computed(() => !!customApi.value);
-  const executionWorkspaces = computed(() => workspaces.workspacesView.filter(item => item.hostId === customHost.value && workspaces.visibleWorkspaceIds.has(item.id)).map(item => ({ id: item.id, name: item.name })));
+  const executionWorkspaces = computed(() => workspacesView.value.filter(item => item.hostId === customHost.value && visibleWorkspaceIds.value.has(item.id)).map(item => ({ id: item.id, name: item.name })));
   async function modifyDashboard(input: { board: Dashboard; target: DashboardEditTarget }) {
     if (openingConversation.value) return;
     customError.value = '';

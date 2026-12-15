@@ -3,7 +3,7 @@ import { IBootstrapService, IConfigService, ITelemetryService, type Scope } from
 import { FiberState } from '@moonshot-ai/agent-core-v2/_base/di/fiber';
 import { IFeatureManager } from '@moonshot-ai/agent-core-v2/app/feature/featureManager';
 import { IFlagService } from '@moonshot-ai/agent-core-v2/app/flag/flag';
-import type { KimiHostIdentity } from '@moonshot-ai/kimi-code-oauth';
+import type { KimiHostIdentity } from '@moonshot-ai/kimi-code-account';
 import type { SessionRatingHost } from '@moonshot-ai/kimi-code-product/session-rating/node';
 import { ulid } from 'ulid';
 
@@ -23,7 +23,6 @@ import { registerFileHistoryRoutes } from './fileHistory';
 import { registerFilesRoutes } from './files';
 import { registerFsRoutes } from './fs';
 import { registerInteractionsRoutes } from './interactions';
-import { registerDebugRoutes } from '../transport/registerDebugRoutes';
 import { registerWorkspaceTaskRoutes } from './workspaceTasks';
 import { registerMarketCardRoutes } from './marketCards';
 import { registerDashboardRoutes } from './dashboard';
@@ -32,6 +31,7 @@ import { registerMeetingServiceRoutes } from './meetingService';
 import { registerKnowledgeStoreRoutes } from './knowledgeStore';
 import { registerMetaRoute } from './meta';
 import { registerMcpRoutes } from './mcp';
+import { registerMcpEntriesRoutes } from './mcpEntries';
 import { registerModelCatalogRoutes } from './modelCatalog';
 import { registerOAuthRoutes } from './oauth';
 import { registerPluginsRoutes } from './plugins';
@@ -78,7 +78,6 @@ export interface RegisterApiV1RoutesOptions {
   readonly serverId?: string;
   readonly serverVersion: string;
   readonly hostIdentity: KimiHostIdentity;
-  readonly debugEndpoints?: boolean;
   readonly enableShutdown?: boolean;
   readonly onShutdown: () => void;
   readonly drainIdleSessions: () => Promise<boolean>;
@@ -102,10 +101,6 @@ export async function registerApiV1Routes(
   await app.register(
     async (apiV1) => {
       registerHealthRoute(apiV1);
-
-      if (opts.debugEndpoints === true) {
-        registerDebugRoutes(apiV1 as unknown as Parameters<typeof registerDebugRoutes>[0], core);
-      }
 
       registerMetaRoute(apiV1, {
         serverVersion: opts.serverVersion,
@@ -282,6 +277,7 @@ export async function registerApiV1Routes(
       );
       registerToolsRoutes(apiV1 as unknown as Parameters<typeof registerToolsRoutes>[0], core);
       registerMcpRoutes(apiV1 as unknown as Parameters<typeof registerMcpRoutes>[0], core);
+      registerMcpEntriesRoutes(apiV1 as unknown as Parameters<typeof registerMcpEntriesRoutes>[0], core);
       registerFileHistoryRoutes(
         apiV1 as unknown as Parameters<typeof registerFileHistoryRoutes>[0],
         core,

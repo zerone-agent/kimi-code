@@ -1,13 +1,15 @@
 import { z } from 'zod';
 
-import { CLIENT_KINDS, SECURITIES_WORKBENCH_ROLES, IMPORTABLE_CLIENT_KINDS, VISIBILITY_CLIENT_KINDS } from '@moonshot-ai/agent-core-v2';
-import { isoDateTimeSchema } from '@moonshot-ai/agent-core-v2/_base/utils/isoDateTime';
+import {
+  clientKindSchema,
+  importableClientKindSchema,
+  isoDateTimeSchema,
+  visibilityClientKindSchema,
+} from './primitives';
 
-export const clientKindSchema = z.enum(CLIENT_KINDS);
+export { clientKindSchema, importableClientKindSchema, visibilityClientKindSchema };
 
-export const visibilityClientKindSchema = z.enum(VISIBILITY_CLIENT_KINDS);
-
-export const importableClientKindSchema = z.enum(IMPORTABLE_CLIENT_KINDS);
+const securitiesWorkbenchRoleSchema = z.enum(['research', 'advisor', 'banking', 'sales']);
 
 export const workspaceIdSchema = z
   .string()
@@ -25,7 +27,7 @@ export const workspaceSchema = z.object({
   additional_dirs: z.array(z.string()),
   created_at: isoDateTimeSchema,
   last_opened_at: isoDateTimeSchema,
-  securities_workbench_role: z.enum(SECURITIES_WORKBENCH_ROLES).optional(),
+  securities_workbench_role: securitiesWorkbenchRoleSchema.optional(),
   session_count: z.number().int().nonnegative(),
   client_kind: clientKindSchema.optional(),
   visibility: z.array(visibilityClientKindSchema).optional(),
@@ -37,7 +39,7 @@ export const workspaceCreateSchema = z.object({
   root: z.string().min(1),
   name: z.string().min(1).max(100).optional(),
   additional_dirs: z.array(z.string().min(1)).max(64).optional(),
-  securities_workbench_role: z.enum(SECURITIES_WORKBENCH_ROLES).optional(),
+  securities_workbench_role: securitiesWorkbenchRoleSchema.optional(),
   idempotency_key: z.string().min(1).max(200).optional(),
 });
 

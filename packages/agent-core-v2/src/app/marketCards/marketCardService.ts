@@ -2,14 +2,12 @@ import { Error2, ErrorCodes } from '#/errors';
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { createDecorator, IInstantiationService, type ServiceIdentifier } from '#/_base/di/instantiation';
-import { ScopeActivation, registerScopedService } from '#/_base/di/scope';
 import { ILogService } from '#/_base/log/log';
 import { abortable } from '#/_base/utils/abort';
 import { IBootstrapService } from '#/app/bootstrap/bootstrap';
 import { IEventService } from '#/app/event/event';
 import { ProjectDeleted, ProjectUpdated } from '#/app/project/projectEvents';
 import { IProjectService } from '#/app/project/project';
-import { LifecycleScope } from '#/app/scopes';
 import { IHostClock } from '#/os/interface/hostClock';
 import { IProjectTrustStore } from '#/project/projectTrust/projectTrustStore';
 import { FileMarketCardStore, MarketCardBusyError, MarketCardConflictError, MarketCardDirectoryUnavailableError, type MarketCardAdmission, type MarketPublicationGuard, type MarketCardTransaction } from './fileMarketCardStore';
@@ -339,5 +337,3 @@ export class MarketCardService implements IMarketCardService {
     ]), AbortSignal.timeout(10_000));
   }
 }
-
-registerScopedService(LifecycleScope.App, IMarketCardService, MarketCardService, ScopeActivation.OnDemand, 'marketCards');

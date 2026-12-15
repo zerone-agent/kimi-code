@@ -1,7 +1,7 @@
 import { v4 as uuid } from 'uuid';
 import { z } from 'zod';
 import { createDecorator } from '#/_base/di/instantiation';
-import { registerAgentToolService } from '#/agent/toolRegistry/toolContribution';
+import type { AgentToolContribution } from '#/agent/toolRegistry/toolContribution';
 import { createDashboardWidget, dashboardIdSchema, widgetConfigSchema, widgetKindSchema } from '#/app/dashboard/dashboard';
 import { IDashboardService } from '#/app/dashboard/dashboardService';
 import { ISessionContext } from '#/session/sessionContext/sessionContext';
@@ -104,10 +104,10 @@ export class EditDashboardTool implements AgentTool<EditDashboardInput> {
   }
 }
 
-registerAgentToolService(IEditDashboardTool, EditDashboardTool, {
+export const editDashboardToolContribution: AgentToolContribution = { id: IEditDashboardTool, ctor: EditDashboardTool, options: {
   name: 'EditDashboard', domain: 'dashboard',
   when: accessor => {
     const kind = accessor.get(ISessionContext).clientKind;
     return kind === 'desktop' || kind === 'desktop/rc' || kind === 'cli/web' || kind === 'cli/rc';
   },
-});
+} };

@@ -8,18 +8,21 @@ import {
   type TaskCenterPage,
   readDashboardTargetFromLocation,
   isSessionAdminLocation,
-  readSessionIdFromLocation,
   SESSION_ADMIN_PATH,
+  mainViewPath,
+  readSessionIdFromLocation,
   sessionUrl,
   stripRcDevicePrefix,
   withRcQuery,
   type DashboardTarget,
   type HostedChatSection,
   type SessionUrlMode,
+  type StandaloneMainView,
 } from '@moonshot-ai/app-core/lib';
 import type { TaskSessionSource } from '@moonshot-ai/app-core/api';
 import { v4 as randomUUID } from 'uuid';
 import { createRouter, createWebHistory, parseQuery, type RouteLocationNormalized, type Router } from 'vue-router';
+import { useWorkspaceViews } from '../composables/useWorkspaceViews';
 import { filesStore } from '../stores/files';
 import { hostsStore } from '../stores/hosts';
 import { promptStore } from '../stores/prompt';
@@ -37,7 +40,8 @@ interface DraftHistoryState {
 }
 
 function currentDraftState(): DraftHistoryState | undefined {
-  const workspaceId = workspacesStore().activeWorkspaceId;
+  const { activeWorkspaceId } = useWorkspaceViews();
+  const workspaceId = activeWorkspaceId.value;
   return typeof workspaceId === 'string'
     ? { draftWorkspaceId: workspaceId, draftEntry: promptStore().draftEntry, draftKey: randomUUID() }
     : undefined;
@@ -268,8 +272,9 @@ export function createSessionRoute(rawState: ExtendedState, deps: SessionRouteDe
   function restoreDraft(): void {
     const { draftWorkspaceId, draftEntry } = landedDraftState();
     if (draftWorkspaceId === undefined) return;
-    if (draftWorkspaceId !== workspacesStore().activeWorkspaceId) {
-      const workspace = workspacesStore().mergedWorkspaces.find((candidate) => candidate.id === draftWorkspaceId);
+    const { activeWorkspaceId, mergedWorkspaces } = useWorkspaceViews();
+    if (draftWorkspaceId !== activeWorkspaceId.value) {
+      const workspace = mergedWorkspaces.value.find((candidate) => candidate.id === draftWorkspaceId);
       if (workspace === undefined || hostsStore().blocked(workspace.hostId)) return;
       workspacesStore().selectWorkspace(draftWorkspaceId);
     }
@@ -342,9 +347,21 @@ export function createSessionRoute(rawState: ExtendedState, deps: SessionRouteDe
     writeUrl(dashboardUrl(target), 'push');
   }
 
+  function openMainView(view: StandaloneMainView): void {
+    const path = mainViewPath(view);
+    if (path === undefined) return;
+    rawState.mainView = view;
+    writeUrl(path, 'push');
+  }
+
+  function closeMainView(opts?: { urlMode?: 'push' | 'replace' }): void {
+    if (rawState.mainView === 'chat') return;
+    rawState.mainView = 'chat';
+    writeSessionUrl(rawState.activeSessionId, opts?.urlMode ?? 'push');
+  }
+
   function openSessionAdmin(): void {
-    rawState.mainView = 'sessionAdmin';
-    writeUrl(SESSION_ADMIN_PATH, 'push');
+    openMainView('sessionAdmin');
   }
 
   function openHostedChat(id?: string): void {
@@ -391,8 +408,7 @@ export function createSessionRoute(rawState: ExtendedState, deps: SessionRouteDe
 
   function closeSessionAdmin(opts?: { urlMode?: 'push' | 'replace' }): void {
     if (rawState.mainView !== 'sessionAdmin') return;
-    rawState.mainView = 'chat';
-    writeSessionUrl(rawState.activeSessionId, opts?.urlMode ?? 'push');
+    closeMainView(opts);
   }
 
   function bindSessionRoute(): Promise<void> {
@@ -418,6 +434,8 @@ export function createSessionRoute(rawState: ExtendedState, deps: SessionRouteDe
     leaveToDraft,
     leaveSession,
     watchDraftEntry,
+    openMainView,
+    closeMainView,
     openSessionAdmin,
     closeSessionAdmin,
     openMeetings,

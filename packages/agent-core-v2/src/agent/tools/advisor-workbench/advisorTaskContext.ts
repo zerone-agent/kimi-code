@@ -1,10 +1,8 @@
 import { z } from 'zod';
 
 import { createDecorator } from '#/_base/di/instantiation';
-import { registerScopedService, ScopeActivation } from '#/_base/di/scope';
 import { Service } from '#/_base/di/service';
 import { TurnEnded, TurnPrompt } from '#/agent/loop/turnOps';
-import { LifecycleScope } from '#/app/scopes';
 import { ISessionContext } from '#/session/sessionContext/sessionContext';
 import { IEventDispatcher } from '#/state/eventDispatcher';
 
@@ -52,5 +50,3 @@ export class AdvisorTaskContext extends Service {
     return Object.entries(expected).every(([key, value]) => Reflect.get(incoming, key) === value);
   }
 }
-
-registerScopedService(LifecycleScope.Agent, IAdvisorTaskContext, AdvisorTaskContext, ScopeActivation.OnScopeCreated, 'advisorWorkbench');

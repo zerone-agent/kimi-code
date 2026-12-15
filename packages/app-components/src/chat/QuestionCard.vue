@@ -4,7 +4,7 @@ import { useI18n } from 'vue-i18n';
 import type { UIQuestion } from '@moonshot-ai/app-core/client/types';
 import type { QuestionAnswer, QuestionResponse } from '@moonshot-ai/app-core/api';
 import { Markdown } from '@moonshot-ai/app-markdown';
-import { Button, Icon, IconButton, openDialogCount, useImeComposition, useUiDocument } from '@moonshot-ai/app-ui';
+import { Button, Icon, IconButton, openDialogCount, isImeKeyEvent, useUiDocument } from '@moonshot-ai/app-ui';
 
 const props = defineProps<{
   question: UIQuestion;
@@ -282,14 +282,12 @@ watch(step, () => {
   });
 });
 
-const { handleCompositionStart, handleCompositionEnd, isComposingKeyEvent } = useImeComposition();
-
 function handleKeydown(e: KeyboardEvent): void {
   const tag = (uiDocument.value.activeElement?.tagName ?? '').toLowerCase();
   const inField = tag === 'input' || tag === 'textarea';
   if (e.metaKey || e.ctrlKey || e.altKey) return;
   if (busy.value) return;
-  if (isComposingKeyEvent(e)) return;
+  if (isImeKeyEvent(e)) return;
   if (openDialogCount.value > 0) return;
 
   if (e.key === 'Enter') {
@@ -447,8 +445,6 @@ watch([uiDocument, keyboardActive], ([eventDocument, active], _previous, onClean
                 :placeholder="current.otherLabel || t('question.otherPlaceholder')"
                 @input="pickOther(current.id)"
                 @focus="pickOther(current.id)"
-                @compositionstart="handleCompositionStart"
-                @compositionend="handleCompositionEnd"
               />
               <span v-if="current.options.length < 9" class="qopt-key">{{ current.options.length + 1 }}</span>
             </label>
@@ -725,12 +721,6 @@ watch([uiDocument, keyboardActive], ([eventDocument, active], _previous, onClean
     margin-inline: max(12px, var(--safe-left)) max(12px, var(--safe-right));
   }
 }
-@media (pointer: coarse) {
-  .qopt-key,
-  .qbtns :deep(.ui-button__cap) {
-    display: none;
-  }
-}
 @container (max-width: 640px) {
   .qopt {
     min-height: 44px;
@@ -756,7 +746,7 @@ watch([uiDocument, keyboardActive], ([eventDocument, active], _previous, onClean
   .qbtns > :deep(.ui-button) {
     width: 100%;
     min-width: 0;
-    min-height: 46px;
+    min-height: 32px;
     justify-content: center;
     white-space: normal;
   }
@@ -768,6 +758,15 @@ watch([uiDocument, keyboardActive], ([eventDocument, active], _previous, onClean
   .qbtns > :deep(.qdismiss:first-child),
   .qbtns > :deep(.qback:disabled + .qdismiss) {
     grid-column: 1 / -1;
+  }
+}
+@media (pointer: coarse) {
+  .qopt-key,
+  .qbtns :deep(.ui-button__cap) {
+    display: none;
+  }
+  .qbtns > :deep(.ui-button) {
+    min-height: 44px;
   }
 }
 </style>

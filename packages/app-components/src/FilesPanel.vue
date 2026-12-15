@@ -4,7 +4,7 @@ import { useI18n } from 'vue-i18n';
 import type { FilePreviewRequest } from '@moonshot-ai/app-core/client';
 import { isAbsoluteLocalPath, resolveLocalPath, safeGetString, safeSetString } from '@moonshot-ai/app-core/lib';
 import { useKimiWebClient } from '@moonshot-ai/app-client/client';
-import { useFilePreview } from '@moonshot-ai/app-client/composables';
+import { useFilePreview, useWorkspaceViews } from '@moonshot-ai/app-client/composables';
 import { filesStore, workspacesStore } from '@moonshot-ai/app-client/stores';
 import { EmptyState, Icon, IconButton, PanelHeader } from '@moonshot-ai/app-ui';
 import FilePreview from './FilePreview.vue';
@@ -23,9 +23,10 @@ const tabbedPreview = computed(() => props.openFile !== undefined);
 const sessionId = computed(() => client.activeSessionId.value || null);
 const workspace = computed(() => {
   const id = client.activeWorkspaceId.value;
-  return id === null ? undefined : workspacesStore().mergedWorkspaces.find((w) => w.id === id);
+  return id === null ? undefined : mergedWorkspaces.value.find((w) => w.id === id);
 });
-const cwd = computed(() => workspacesStore().activePanelRoots.root);
+const { activePanelRoots, mergedWorkspaces } = useWorkspaceViews();
+const cwd = computed(() => activePanelRoots.value.root);
 const registeredWorkspaceId = computed(() => {
   const id = client.activeWorkspaceId.value;
   return id !== null && workspacesStore().workspaces.some((w) => w.id === id) ? id : undefined;
@@ -38,7 +39,7 @@ const fileTreeKey = computed(() => {
 });
 const workspaceName = computed(() => workspace.value?.name ?? cwd.value.split(/[\\/]/).filter(Boolean).at(-1) ?? '');
 
-const treeRoots = computed(() => workspacesStore().activePanelRoots.roots);
+const treeRoots = computed(() => activePanelRoots.value.roots);
 
 const treeRoot = computed(() =>
   filesStore().resolveFileTreeRoot(client.activeWorkspaceId.value, treeRoots.value, cwd.value),

@@ -6,7 +6,7 @@ import {
   FileTokenStorage,
   type AgentRunsSsoFlowSnapshot,
   type AgentRunsUserInfo,
-} from '@moonshot-ai/kimi-code-oauth';
+} from '@moonshot-ai/kimi-code-account';
 import { z } from 'zod';
 
 import { errEnvelope, okEnvelope } from '../envelope';

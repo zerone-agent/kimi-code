@@ -32,8 +32,6 @@ const uiWindow = computed(() => uiDocument.value.defaultView ?? window);
 const isMobile = useIsMobile();
 const isTouch = isMobile.value || (typeof window !== 'undefined' && uiWindow.value.matchMedia('(hover: none)').matches === true);
 
-const { handleCompositionStart, handleCompositionEnd, isComposingKeyEvent } = useImeComposition();
-
 const mode = ref<'menu' | 'comment'>('menu');
 const commentText = ref('');
 const menuRef = ref<InstanceType<typeof Menu> | null>(null);
@@ -304,7 +302,7 @@ function onInputKeydown(e: KeyboardEvent): void {
     inputRef.value?.select();
     return;
   }
-  if (isComposingKeyEvent(e)) return;
+  if (isImeKeyEvent(e)) return;
   const keyCtx = { expanded: false };
   const newlineBinding = resolveComposerBinding('newline', keyCtx);
   if (newlineBinding !== null && newlineBinding.matches(e)) {
@@ -366,15 +364,13 @@ const enterHintKeys = computed<string[] | null>(() => {
           :placeholder="t('selection.commentPlaceholder')"
           @input="onCommentInput"
           @keydown="onInputKeydown"
-          @compositionstart="handleCompositionStart"
-          @compositionend="handleCompositionEnd"
         ></textarea>
         <div class="sab-actions">
-          <Button :size="isTouch ? 'lg' : 'sm'" variant="secondary" :class="{ 'is-touch': isTouch }" @click="dismiss">
+          <Button :size="isTouch ? 'lg' : 'md'" variant="secondary" :class="{ 'is-touch': isTouch }" @click="dismiss">
             {{ t('common.cancel') }}
           </Button>
           <Button
-            :size="isTouch ? 'lg' : 'sm'"
+            :size="isTouch ? 'lg' : 'md'"
             variant="primary"
             :class="{ 'is-touch': isTouch }"
             :disabled="commentText.trim().length === 0"

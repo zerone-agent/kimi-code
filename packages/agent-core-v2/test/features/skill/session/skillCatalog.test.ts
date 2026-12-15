@@ -1,11 +1,7 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
-import { createScopedTestHost, stubPair } from '#/_base/di/test';
+import { createScopedTestHost, stubPair, type ScopedTestServices } from '#/_base/di/test';
 import { LifecycleScope } from '#/app/scopes';
-import {
-  _clearScopedRegistryForTests,
-  registerScopedService,
-} from '#/_base/di/scope';
 import { Emitter } from '#/_base/event';
 import { IConfigService } from '#/app/config/config';
 import { ICustomWorkbench, type CustomWorkbenchService } from '#/app/custom-workbench/customWorkbenchService';
@@ -24,6 +20,13 @@ import { IProjectStateService } from '#/project/state/projectState';
 import { ProjectStateService } from '#/project/state/projectStateService';
 
 import { stubSkill } from '../catalog/stubs';
+
+const scopedTestServices: ScopedTestServices = {
+  session: (add) => {
+    add(ISessionStateService, SessionStateService);
+    add(ISessionSkillCatalog, SessionSkillCatalogService);
+  },
+};
 
 function dataSeed(initial: InMemorySkillCatalog): {
   readonly data: ISessionSkillCatalogData;
@@ -55,21 +58,8 @@ function catalogOf(...skills: readonly ReturnType<typeof stubSkill>[]): InMemory
 }
 
 describe('SessionSkillCatalogService (seed view)', () => {
-  beforeEach(() => {
-    _clearScopedRegistryForTests();
-    registerScopedService(
-      LifecycleScope.Session,
-      ISessionStateService,
-      SessionStateService,
-    );
-    registerScopedService(LifecycleScope.Session, ISessionSkillCatalog, SessionSkillCatalogService);
-  });
-
   function makeSession(data: ISessionSkillCatalogData) {
-    const host = createScopedTestHost([
-      stubPair(ICustomWorkbench, {} as CustomWorkbenchService),
-      stubPair(ISkillDiscovery, new InMemorySkillDiscovery()),
-    ]);
+    const host = createScopedTestHost([stubPair(ICustomWorkbench, {} as CustomWorkbenchService), stubPair(ISkillDiscovery, new InMemorySkillDiscovery())], scopedTestServices);
     const session = host.child(LifecycleScope.Session, 's1', [
       stubPair(ISessionContext, { sessionId: 's1' } as ISessionContext),
       stubPair(ISessionSkillCatalogData, data),

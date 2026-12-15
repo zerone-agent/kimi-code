@@ -4,7 +4,7 @@ import { useI18n } from 'vue-i18n';
 import type { FileData, FilePreviewRequest } from '@moonshot-ai/app-core/client';
 import { isAbsoluteLocalPath, resolveLocalPath } from '@moonshot-ai/app-core/lib';
 import { useKimiWebClient } from '@moonshot-ai/app-client/client';
-import { useFilePreview, type PanelTab, type usePanelTabs } from '@moonshot-ai/app-client/composables';
+import { useWorkspaceViews, useFilePreview, type PanelTab, type usePanelTabs } from '@moonshot-ai/app-client/composables';
 import { workspacesStore } from '@moonshot-ai/app-client/stores';
 import { FilePreviewPanel, useFileStaleness } from '@moonshot-ai/app-components';
 import { filePreviewPanelProps } from './panelAdapters';
@@ -18,7 +18,7 @@ const props = defineProps<{
 const emit = defineEmits<{ fileChange: [file: FileData | null] }>();
 const client = useKimiWebClient();
 const { t } = useI18n();
-const cwd = computed(() => workspacesStore().activePanelRoots.root);
+const { activePanelRoot: cwd } = useWorkspaceViews();
 const filePreview = useFilePreview({
   client: {
     ...client,

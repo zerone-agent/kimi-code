@@ -1,11 +1,22 @@
-import type { AgentRunsSsoStatus, AgentRunsSsoUserInfoResult } from '@moonshot-ai/kimi-code-oauth';
-export type { AgentRunsUserInfo, AgentRunsSsoStatus, AgentRunsSsoUserInfoResult } from '@moonshot-ai/kimi-code-oauth';
+import type { AgentRunsSsoStatus, AgentRunsSsoUserInfoResult } from '@moonshot-ai/kimi-code-account';
+export type { AgentRunsUserInfo, AgentRunsSsoStatus, AgentRunsSsoUserInfoResult } from '@moonshot-ai/kimi-code-account';
 
 import type { ToolMedia } from '../client/types';
 import type { AppNoticeCopyLink, AppNoticeDetail, AppNoticePosition } from '../contracts';
 import type { ConversationFrame, ConversationTurnsPage } from '../conversation/types';
 import type { RcDeviceList } from '../lib/rcDevicesApi';
+import type {
+  FetchProviderModelsInput,
+  FetchProviderModelsResult,
+} from '@moonshot-ai/kimi-code-product/provider-models';
 import type { UiPreferenceOperation } from '@moonshot-ai/kimi-code-product/ui-preferences';
+
+export type {
+  FetchedProviderModel,
+  FetchModelsErrorKind,
+  FetchProviderModelsInput,
+  FetchProviderModelsResult,
+} from '@moonshot-ai/kimi-code-product/provider-models';
 
 export interface AppUiPreferences {
   readonly revision: number;
@@ -942,6 +953,7 @@ export type AppSessionRatingReport =
 export interface AppAgentState {
   status: 'idle' | 'running' | 'ended';
   compacting: boolean;
+  compactingStartedAt?: number;
   model?: string;
   thinking?: string;
   permissionMode?: 'manual' | 'yolo' | 'auto';
@@ -1509,7 +1521,7 @@ export interface AppPluginMarketplaceEntry {
     weight?: number;
     userLevel?: unknown;
   };
-  billing?: string;
+  billing?: unknown;
 }
 
 export interface AppSessionWarning {
@@ -1700,6 +1712,7 @@ export type CreateFeedbackInput =
     source: 'user_menu' | 'sidebar' | 'command' | 'menu';
     category: 'bug' | 'suggestion' | 'other';
     content: string;
+    contact?: string;
     session_id?: string;
     client?: 'desktop' | 'web';
     upload_session?: boolean;
@@ -1708,7 +1721,7 @@ export type CreateFeedbackInput =
   | { kind: 'turn'; session_id: string; turn_id: string; reply_id: string; rating: 'up' | 'down'; client?: 'desktop' | 'web' };
 
 export type UpdateFeedbackInput =
-  | { kind: 'details'; reasons: string[]; content?: string; upload_session?: boolean }
+  | { kind: 'details'; reasons: string[]; content?: string; contact?: string; upload_session?: boolean }
   | { kind: 'cancel' };
 
 export interface FeedbackAttachmentInput {
@@ -1964,6 +1977,7 @@ export interface KimiWebApi {
   importCatalogProvider(input: ImportCatalogProviderInput): Promise<ImportCatalogProviderResult>;
   connectZeroneRouter(apiKey: string): Promise<ImportCatalogProviderResult>;
   importCustomRegistry(input: ImportCustomRegistryInput): Promise<ImportCustomRegistryResult>;
+  fetchProviderModels(input: FetchProviderModelsInput): Promise<FetchProviderModelsResult>;
 
   uploadFile(input: { file: Blob; name?: string; hostId?: string; expiresInSec?: number; onProgress?: (loaded: number, total: number) => void; signal?: AbortSignal }): Promise<{ id: string; name: string; mediaType: string; size: number }>;
   getFileUrl(fileId: string): string;

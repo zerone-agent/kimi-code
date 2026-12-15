@@ -181,6 +181,7 @@ const ROUTES = {
   importCatalogProvider: 'local',
   connectZeroneRouter: 'local',
   importCustomRegistry: 'local',
+  fetchProviderModels: 'local',
   uploadFile: 'custom',
   getFileUrl: 'file',
   getFileBlob: 'file',

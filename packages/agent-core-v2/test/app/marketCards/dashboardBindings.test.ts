@@ -5,7 +5,7 @@ import { expect, it, onTestFinished, vi } from 'vitest';
 import '#/index';
 import { SyncDescriptor } from '#/_base/di/descriptors';
 import { logSeed, resolveLoggingConfig } from '#/_base/log/logConfig';
-import { bootstrap } from '#/app/bootstrap/bootstrap';
+import { bootstrap } from '#/app/composition/bootstrap';
 import { DashboardBindingService, IDashboardBindingService } from '#/app/dashboard/dashboardBindings';
 import { IDashboardService } from '#/app/dashboard/dashboardService';
 import { createDashboardWidget } from '#/app/dashboard/dashboard';

@@ -10,7 +10,7 @@ import { logSeed, resolveLoggingConfig } from '#/_base/log/logConfig';
 import { MarketSourceError, marketDataErrorMessage } from '#/app/marketCards/kimiDatasource';
 import { FileMarketCardStore } from '#/app/marketCards/fileMarketCardStore';
 import { IConfigService } from '#/app/config/config';
-import { bootstrap } from '#/app/bootstrap/bootstrap';
+import { bootstrap } from '#/app/composition/bootstrap';
 import { IProjectService } from '#/app/project/project';
 import { IProjectTrustStore } from '#/project/projectTrust/projectTrustStore';
 import { IHostClock } from '#/os/interface/hostClock';

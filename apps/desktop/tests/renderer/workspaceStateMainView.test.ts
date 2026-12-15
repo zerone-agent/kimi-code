@@ -7,12 +7,13 @@ import { createKimiI18n } from '@moonshot-ai/app-i18n';
 import MobileTopBar from '../../../../packages/app-components/src/mobile/MobileTopBar.vue';
 import { DaemonApiError, type AppSession } from '@moonshot-ai/app-core/api';
 import type { HostedChatSection } from '@moonshot-ai/app-core/lib';
-import { filesStore, promptStore, sessionsStore, setWorkspacesHooks, warningsStore, workspacesStore } from '@moonshot-ai/app-client/stores';
+import { filesStore, promptStore, sessionsStore, warningsStore, workspacesStore } from '@moonshot-ai/app-client/stores';
 import {
   resetKimiClientDeps,
   setKimiClientDeps, initClientApi, resetClientApi, getClientApi,
 } from '@moonshot-ai/app-client/client';
 import { createFakeKimiWebApi, createWorkspaceRig } from '@moonshot-ai/app-client/testing';
+import { useWorkspaceViews } from '@moonshot-ai/app-client/composables';
 
 
 beforeEach(() => {
@@ -22,7 +23,6 @@ beforeEach(() => {
   setKimiClientDeps({ t: (key) => key });
 });
 afterEach(() => {
-  setWorkspacesHooks(null);
   resetClientApi();
   resetKimiClientDeps();
 });
@@ -325,15 +325,15 @@ describe('mainView ↔ URL binding (session admin page)', () => {
     store.applyWorkspaceList(['A', 'B', 'C'].map(key => ({ id: key, root: '/repo/' + key, name: 'Project ' + key, kind: 'managed', sessionCount: 0, additionalDirs: [] })), Date.now());
     store.selectWorkspace('A');
     ws.openDashboard('B', 'quote');
-    expect(store.visibleWorkspace?.id).toBe('A');
+    expect(useWorkspaceViews().visibleWorkspace.value?.id).toBe('A');
     ws.openDashboard();
-    expect(store.visibleWorkspace?.id).toBe('A');
+    expect(useWorkspaceViews().visibleWorkspace.value?.id).toBe('A');
     await traverse(-2);
     await vi.waitFor(() => expect(rawState.mainView).toBe('chat'));
     expect(rawState.activeSessionId).toBe(id);
     const label = id === 'same' ? 'Project A' : 'Project C';
-    expect(store.visibleWorkspace?.name).toBe(label);
-    const top = createSSRApp({ render: () => h(MobileTopBar, { workspace: store.visibleWorkspace, sessionTitle: 'title-' + id }) });
+    expect(useWorkspaceViews().visibleWorkspace.value?.name).toBe(label);
+    const top = createSSRApp({ render: () => h(MobileTopBar, { workspace: useWorkspaceViews().visibleWorkspace.value, sessionTitle: 'title-' + id }) });
     top.use(createKimiI18n({ locale: 'en' }));
     const html = await renderToString(top);
     expect(html).toContain(label);
@@ -670,7 +670,7 @@ describe('back and forward between sessions', () => {
     ['a newer step', async () => goForward(), 's2'],
     ['opening another session', async (ws: ReturnType<typeof createState>['ws']) => ws.selectSession('s2'), 's2'],
     ['selecting the session on screen', async (ws: ReturnType<typeof createState>['ws']) => ws.selectSession('s1'), 's1'],
-    ['opening the project of the session on screen', async () => workspacesStore().openWorkspace('ws1'), 's1'],
+    ['opening the project of the session on screen', async (ws: ReturnType<typeof createState>['ws']) => ws.openWorkspace('ws1'), 's1'],
   ])('drops a step that is still loading its session when %s takes over', async (_name, takeOver, landed) => {
     const { rawState, url, ws } = await createBoundState({
       initialPath: '/sessions/s1',
@@ -735,20 +735,21 @@ describe('back and forward between sessions', () => {
     await goBack();
 
     await vi.waitFor(() => expect(rawState.activeSessionId).toBeUndefined());
-    expect(workspacesStore().activeWorkspaceId).toBe('ws2');
+    const { activeWorkspaceId } = useWorkspaceViews();
+    expect(activeWorkspaceId.value).toBe('ws2');
     expect(promptStore().draftEntry).toBe('newChat');
   });
 });
 
 describe('leaving the current session', () => {
   it.each([
-    ['its project is deleted elsewhere', () => workspacesStore().applyWorkspaceEvent({ type: 'workspaceDeleted', workspaceId: 'ws1', root: '/repo/ws1' }), 0],
+    ['its project is deleted elsewhere', async (ws: ReturnType<typeof createState>['ws']) => ws.applyWorkspaceEvent({ type: 'workspaceDeleted', workspaceId: 'ws1', root: '/repo/ws1' }), 0],
     ['it is gone and no other session is left', async (ws: ReturnType<typeof createState>['ws']) => {
       sessionsStore().setSessions([]);
       await ws.leaveSession();
     }, 0],
-    ['a project without sessions is opened', () => workspacesStore().openWorkspace('ws2'), 1],
-    ['a new chat is opened', () => workspacesStore().openNewSessionDraft(), 1],
+    ['a project without sessions is opened', async (ws: ReturnType<typeof createState>['ws']) => ws.openWorkspace('ws2'), 1],
+    ['a new chat is opened', async (ws: ReturnType<typeof createState>['ws']) => { ws.openNewSessionDraft(); }, 1],
   ])('when %s, it ends the session load, closes its file diff and shows the draft', async (_name, leave, added) => {
     useWorkspaces('ws1', 'ws2');
     const { rawState, url, ws } = createState({
@@ -865,7 +866,7 @@ it('switches between Work and Chat while keeping the Work session and Chat desti
 it('opens the task overview without a selected project', () => {
   useWorkspaces();
   const { rawState, url, ws } = createState();
-  expect(workspacesStore().activeWorkspaceId).toBeNull();
+  expect(useWorkspaceViews().activeWorkspaceId.value).toBeNull();
   ws.openTaskCenter();
   expect(rawState.mainView).toBe('taskCenter');
   expect(rawState).toHaveProperty('taskCenterTarget', { kind: 'overview' });
@@ -992,7 +993,7 @@ it.each(['reload', 'history'])('records and revalidates the source when reopenin
   ws.closeSessionAdmin();
   expect(window.history.state).toMatchObject({ taskSource: source });
   ws.openTaskCenter({ workspaceId: row.workspaceId, expectedHostId: null });
-  workspacesStore().openWorkspace(row.workspaceId);
+  ws.openWorkspace(row.workspaceId);
   await vi.waitFor(() => expect(window.history.state).toMatchObject({ taskSource: source }));
   if (mode === 'reload') await ws.load();
   else {
@@ -1029,7 +1030,7 @@ it('keeps a blocked chat out of the active workspace and session manager return 
   ws.closeSessionAdmin();
   expect(rawState.mainView).toBe('taskCenter');
   expect(url.path()).toBe('/workspaces/ws1/local/tasks');
-  workspacesStore().openWorkspace(row.workspaceId);
+  ws.openWorkspace(row.workspaceId);
   expect(rawState.mainView).toBe('taskCenter');
   expect(url.path()).toBe('/workspaces/ws1/local/tasks');
 });
@@ -1042,7 +1043,7 @@ it('returning from a task source conversation to a draft clears the source marke
   Object.assign(getClientApi(), { prepareTaskSource });
   ws.openTaskCenter({ workspaceId: row.workspaceId, expectedHostId: null });
   await ws.openTaskConversation(source, true);
-  workspacesStore().openNewSessionDraft();
+  ws.openNewSessionDraft();
   expect(url.path()).toBe('/');
   expect(rawState.mainView).toBe('chat');
   expect(rawState.activeSessionId).toBeUndefined();

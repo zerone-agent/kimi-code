@@ -2,8 +2,6 @@ import { createHash } from 'node:crypto';
 import { z } from 'zod';
 
 import { createDecorator } from '#/_base/di/instantiation';
-import { registerScopedService, ScopeActivation } from '#/_base/di/scope';
-import { LifecycleScope } from '#/app/scopes';
 import { IAtomicDocumentStore } from '#/persistence/interface/atomicDocumentStore';
 import { IAdvisorCustomers, advisorCustomerSchema, type AdvisorCustomers } from './advisorCustomers';
 
@@ -127,5 +125,3 @@ export class AdvisorFollowups {
     return result;
   }
 }
-
-registerScopedService(LifecycleScope.App, IAdvisorFollowups, AdvisorFollowups, ScopeActivation.OnDemand, 'advisorWorkbench');

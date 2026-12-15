@@ -121,6 +121,12 @@ import { useWorkspaceTrustActions } from '../composables/useWorkspaceTrustAction
 import { useWorkspaceLoader } from '../composables/useWorkspaceLoader';
 import { useDeviceFs } from '../composables/useDeviceFs';
 import { useWorkspaceActions } from '../composables/useWorkspaceActions';
+import { useWorkspaceNavigation, type WorkspaceNavigation } from '../composables/useWorkspaceNavigation';
+import { useWorkspaceLifecycle } from '../composables/useWorkspaceLifecycle';
+import { useWorkspaceViews } from '../composables/useWorkspaceViews';
+import { useFlatSessions } from '../composables/useFlatSessions';
+import { useWorkspaceRecency } from '../composables/useWorkspaceRecency';
+import { useSessionViews } from '../composables/useSessionViews';
 import { toastWithManage, useWorktreeManageDialogs } from '../composables/useWorktreeManageDialogs';
 import { persistComposerDraftSnapshot } from '../lib/composerDraftLifecycle';
 import { configureWorkspaceHooks } from '../lib/workspaceHooks';
@@ -133,7 +139,7 @@ import { useBrowserTabTitle } from '../composables/useBrowserTabTitle';
 import { useDocumentTitle } from '../composables/useDocumentTitle';
 import { sessionsStore } from '../stores/sessions';
 import { sessionListStore, setSessionListHooks, FLAT_SESSIONS_PAGE_SIZE } from '../stores/sessionList';
-import { workspacesStore, setWorkspacesHooks } from '../stores/workspaces';
+import { workspacesStore } from '../stores/workspaces';
 import { approvalsStore } from '../stores/approvals';
 import { filesStore } from '../stores/files';
 import { modelsStore } from '../stores/models';
@@ -221,8 +227,6 @@ import type {
   TodoView,
   UIQuestion,
   Workspace,
-  WorkspaceGroup,
-  WorkspaceView,
 } from '@moonshot-ai/app-core/client/types';
 
 export type { ColorScheme, FontScale } from '@moonshot-ai/app-core/composables';
@@ -557,12 +561,32 @@ const {
 } = useWorkspaceTrustActions(t);
 const { loadWorkspaces, observeUnseenWorkspaces } = useWorkspaceLoader();
 const { browseFs, getFsHome, mkdirFs } = useDeviceFs();
-const { addWorkspaceByPath, createWorkspace, saveWorkspace, setWorkspacePrimary, renameWorkspace } = useWorkspaceActions({
-  t,
-  refreshWorkspaceSkills: refreshSkillsForRoots,
-});
+const {
+  activeWorkspaceId,
+  visibleWorkspace,
+  mergedWorkspaces,
+  workspacesView,
+  workspaceById,
+  visibleWorkspaceIds,
+} = useWorkspaceViews();
+const { reconcileOrder, observeWorkspaceRecency } = useWorkspaceRecency();
+const {
+  sessionsForView,
+  flatSessionsAll,
+  unpinnedFlatSessionsAll: sidebarFlatSessionsAll,
+  workspaceGroups,
+  pendingBySession,
+  isMainTurnActive,
+  recentSessionsForWorkspace: recentSessionRows,
+} = useSessionViews();
+const {
+  ensureFlatSessions,
+  loadMoreFlatSessions: loadMoreFlatSessionPages,
+  ensureSidebarFlatSessions: ensureSidebarFlatSessionPages,
+} = useFlatSessions();
 observeSessionMoves();
 observeUnseenWorkspaces();
+observeWorkspaceRecency();
 const {
   pinSession,
   unpinSession,
@@ -1333,14 +1357,14 @@ function loadHostSessions(hostId: string): void {
 }
 
 function loadActiveHostModels(hostId: string): void {
-  if (hostId !== workspacesStore().visibleWorkspace?.hostId) return;
+  if (hostId !== visibleWorkspace.value?.hostId) return;
   void modelsStore().loadHostCatalog(hostId).catch((err: unknown) => {
     logWarn('[kimi-code] loading models from SSH host failed', hostId, err);
   });
 }
 
 watch(
-  () => workspacesStore().visibleWorkspace?.hostId,
+  () => visibleWorkspace.value?.hostId,
   (hostId) => {
     modelsStore().setActiveHost(hostId);
     if (hostId !== undefined && hostsStore().hostFor(hostId)?.status === 'ready') loadActiveHostModels(hostId);
@@ -1442,7 +1466,7 @@ function createOnEventHandler(): KimiEventHandlers['onEvent'] {
         previousDirs.length !== nextDirs.length ||
         previousDirs.some((dir, index) => dir !== nextDirs[index])
       );
-      workspacesStore().applyWorkspaceEvent(appEvent);
+      applyWorkspaceEvent(appEvent);
       if (
         appEvent.type === 'workspaceUpdated' &&
         (rootsChanged || hasFailedSkillsRefresh(appEvent.workspace))
@@ -1811,9 +1835,11 @@ const sessions = computed<Session[]>(() => {
       id: s.id,
       title: s.title,
       time: formatTime(t, s.updatedAt),
-      busy: sessionViewsStore().isMainTurnActive(s.id, s.mainTurnActive),
+      busy: isMainTurnActive(s.id, s.mainTurnActive),
       pendingInteraction: s.pendingInteraction,
       lastTurnReason: s.lastTurnReason,
+      updatedAt: s.updatedAt,
+      archived: s.archived,
       workspaceId: workspaceIdForSession(s),
       cwd: s.cwd,
     }));
@@ -2214,7 +2240,9 @@ const isMainCompactingOrStarting = (sessionId: string): boolean =>
 
 const compaction = computed<CompactionStatus | null>(() => {
   const sid = rawState.activeSessionId;
-  return sid && isMainCompactingOrStarting(sid) ? { status: 'running' } : null;
+  if (!sid || !isMainCompactingOrStarting(sid)) return null;
+  const startedAt = agentStatesStore().stateOf(sid, MAIN_AGENT_ID)?.compactingStartedAt;
+  return { status: 'running', ...(startedAt === undefined ? {} : { startedAt }) };
 });
 
 const connection = computed<ConnectionState>(() => connectionStore().connection);
@@ -2427,8 +2455,8 @@ function resolveGateChatModel(
 function chatHostId(sessionId = rawState.activeSessionId): string | undefined {
   const session = rawState.sessions.find((row) => row.id === sessionId);
   const workspaces = workspacesStore();
-  const workspaceId = session === undefined ? workspaces.activeWorkspaceId : workspaces.workspaceIdForSession(session);
-  return session?.hostId ?? (workspaceId === null ? undefined : workspaces.workspaceById.get(workspaceId)?.hostId);
+  const workspaceId = session === undefined ? activeWorkspaceId.value : workspaces.workspaceIdForSession(session);
+  return session?.hostId ?? (workspaceId === null ? undefined : workspaceById.value.get(workspaceId)?.hostId);
 }
 
 function gateVerdictInput(): ChatGateInput {
@@ -2797,10 +2825,7 @@ const changesByPath = computed<Record<string, string>>(() => {
   return { ...gs.entries };
 });
 
-const workspacesView = computed<WorkspaceView[]>(() => workspacesStore().workspacesView);
 
-const activeWorkspaceId = computed<string | null>(() => workspacesStore().activeWorkspaceId);
-const visibleWorkspace = computed<WorkspaceView | null>(() => workspacesStore().visibleWorkspace);
 
 const SESSION_MENTION_SEARCH_PAGE_SIZE = 50;
 
@@ -2848,20 +2873,20 @@ async function searchSessionMentions(query: string, options: { signal: AbortSign
 
 const activeWorkspaceTrust = computed<boolean | undefined>(() => {
   const store = workspacesStore();
-  const id = store.activeWorkspaceId;
+  const id = activeWorkspaceId.value;
   if (!id || !Object.prototype.hasOwnProperty.call(store.trustByWorkspaceId, id)) return undefined;
   return store.trustByWorkspaceId[id];
 });
 
 const activeWorkspaceTrustError = computed(() => {
   const store = workspacesStore();
-  const id = store.activeWorkspaceId;
+  const id = activeWorkspaceId.value;
   return id === null ? undefined : store.trustErrorByWorkspaceId[id];
 });
 
 const activeWorkspaceTrustLoading = computed<boolean>(() => {
   const store = workspacesStore();
-  const id = store.activeWorkspaceId;
+  const id = activeWorkspaceId.value;
   return id !== null && store.trustLoadingByWorkspaceId[id] === true;
 });
 
@@ -2882,7 +2907,7 @@ function reorderWorkspaces(ids: string[]): void {
 async function deleteWorkspace(id: string): Promise<void> {
   unpinWorkspace(id);
   try {
-    await workspacesStore().deleteWorkspace(id);
+    await removeWorkspace(id);
   } finally {
     unpinWorkspace(id);
   }
@@ -2900,14 +2925,14 @@ watch(
 watch(
   () =>
     [
-      workspacesStore().mergedWorkspaces.map((w) => w.id).join('\0'),
+      mergedWorkspaces.value.map((w) => w.id).join('\0'),
       rawState.loading,
       hostsStore().loaded && hostsStore().hosts.every((host) => host.status === 'ready'),
     ] as const,
   ([idsKey, loading, everyHostListed]) => {
     if (loading || !everyHostListed) return;
     const current = idsKey ? idsKey.split('\0') : [];
-    workspacesStore().reconcileOrder(current);
+    reconcileOrder(current);
   },
 );
 
@@ -2953,19 +2978,12 @@ const documentBaseTitle = useDocumentTitle({
   segments: browserTabTitle.segments,
 });
 
-const sessionsForView = computed<Session[]>(() => sessionViewsStore().sessionsForView);
-const flatSessionsAll = computed<Session[]>(() => sessionViewsStore().flatSessionsAll);
-const sidebarFlatSessionsAll = computed<Session[]>(() => sessionViewsStore().unpinnedFlatSessionsAll);
-const workspaceGroups = computed<WorkspaceGroup[]>(() => sessionViewsStore().workspaceGroups);
-const pendingBySession = computed<Record<string, { approvals: number; questions: number }>>(
-  () => sessionViewsStore().pendingBySession,
-);
 const unreadBySession = computed<Record<string, boolean>>(
   () => sessionViewsStore().unreadBySession,
 );
 
 function recentSessionsForWorkspace(workspaceId: string | null, limit = 6): Session[] {
-  return sessionViewsStore().recentSessionsForWorkspace(workspaceId, limit, rawState.doneSessions);
+  return recentSessionRows(workspaceId, limit, rawState.doneSessions);
 }
 
 const flatVisibleCount = ref(FLAT_SESSIONS_PAGE_SIZE);
@@ -3010,7 +3028,7 @@ function loadMoreFlatSessions(): void {
     flatVisibleCount.value > flatSessionsAll.value.length &&
     rawState.flatSessionsHasMore
   ) {
-    void sessionListStore().loadMoreFlatSessions();
+    void loadMoreFlatSessionPages();
   }
 }
 
@@ -3039,7 +3057,7 @@ const sidebarFlatHasMore = computed(
 );
 
 function ensureSidebarFlatSessions(): Promise<void> {
-  return sessionListStore().ensureSidebarFlatSessions(sidebarFlatVisibleCount.value);
+  return ensureSidebarFlatSessionPages(sidebarFlatVisibleCount.value);
 }
 
 function loadMoreSidebarFlatSessions(): void {
@@ -3048,7 +3066,7 @@ function loadMoreSidebarFlatSessions(): void {
     sidebarFlatVisibleCount.value > sidebarFlatSessionsAll.value.length &&
     rawState.flatSessionsHasMore
   ) {
-    void sessionListStore().loadMoreFlatSessions({
+    void loadMoreFlatSessionPages({
       excludePinnedWorkspaces: true,
       minUnpinnedCount: sidebarFlatVisibleCount.value,
     });
@@ -3059,12 +3077,11 @@ const doneVisibleCount = ref(FLAT_SESSIONS_PAGE_SIZE);
 
 const doneSessionsAll = computed<Session[]>(() => {
   const _trackedClock = sessionViewsStore().sessionTimeClock;
-  const { visibleWorkspaceIds, workspaceById } = workspacesStore();
   return rawState.doneSessions
-    .filter((s) => visibleWorkspaceIds.has(workspaceIdForSession(s)))
+    .filter((s) => visibleWorkspaceIds.value.has(workspaceIdForSession(s)))
     .map((s) => {
       const workspaceId = workspaceIdForSession(s);
-      const ws = workspaceById.get(workspaceId);
+      const ws = workspaceById.value.get(workspaceId);
       const live = rawState.sessions.find((p) => p.id === s.id);
       const updatedAt =
         live !== undefined && new Date(live.updatedAt).getTime() > new Date(s.updatedAt).getTime()
@@ -3134,6 +3151,25 @@ const { sessionSelection, sessionRoute } = createSessionNavigation(rawState, {
   markSessionStatusSettled,
   appendSession,
   setActiveSessionId,
+});
+
+const workspaceNavigation: WorkspaceNavigation = {
+  selectSession: (sid, opts) => sessionSelection.selectSession(sid, opts),
+  openDraft: sessionRoute.openDraft,
+  leaveToDraft: sessionRoute.leaveToDraft,
+};
+const { openWorkspace, openWorkspaceDraft, openNewSessionDraft, openMostRecentWorkspaceByRoot } =
+  useWorkspaceNavigation(workspaceNavigation);
+const {
+  applyWorkspaceEvent,
+  deleteWorkspace: removeWorkspace,
+  removeHostWorkspaces,
+  handleUnavailableHosts,
+} = useWorkspaceLifecycle(workspaceNavigation);
+const { addWorkspaceByPath, createWorkspace, saveWorkspace, setWorkspacePrimary, renameWorkspace } = useWorkspaceActions({
+  t,
+  refreshWorkspaceSkills: refreshSkillsForRoots,
+  navigation: workspaceNavigation,
 });
 
 const promptPipeline = usePromptPipeline(rawState, {
@@ -3255,7 +3291,7 @@ setAuthHooks({ reload: () => workspaceBoot.load(), pushOperationFailure });
 setHostsHooks({
   onHostsChanged: ({ removed, becameDisabled }) => {
     if (removed.length > 0) {
-      const removedWorkspaces = workspacesStore().removeHostWorkspaces(removed);
+      const removedWorkspaces = removeHostWorkspaces(removed);
       for (const workspaceId of removedWorkspaces) {
         refreshedSkillRootsByWorkspace.delete(workspaceId);
         modelProvider.invalidateSkillsForWorkspace(workspaceId);
@@ -3267,16 +3303,10 @@ setHostsHooks({
       }
     }
     if (becameDisabled.length > 0) {
-      workspacesStore().handleUnavailableHosts(becameDisabled);
+      handleUnavailableHosts(becameDisabled);
     }
   },
 });
-setWorkspacesHooks({
-  selectSession: (sid, opts) => sessionSelection.selectSession(sid, opts),
-  openDraft: sessionRoute.openDraft,
-  leaveToDraft: sessionRoute.leaveToDraft,
-});
-
 setSessionListHooks({
   pushOperationFailure,
   onSessionsArchivedLocally: async (ids) => {
@@ -3311,7 +3341,7 @@ watch(
 async function sendTowerPrompt(text: string, editText?: string): Promise<void> {
   const sid = rawState.activeSessionId;
   if (!sid) {
-    const wsId = workspacesStore().activeWorkspaceId;
+    const wsId = activeWorkspaceId.value;
     if (!wsId) return;
     await promptPipeline.startSessionAndSendPrompt(wsId, promptPipeline.createPromptEnvelope({ text }));
     return;
@@ -3739,7 +3769,7 @@ export function useKimiWebClient() {
     awaitSessionExecutionState(sessionId: string, timeoutMs: number): Promise<SessionExecutionState> {
       return waitForSessionExecution({
         read: () => sessionExecutionState(sessionId),
-        turnActive: () => sessionViewsStore().isMainTurnActive(sessionId),
+        turnActive: () => isMainTurnActive(sessionId),
         timeoutMs,
       });
     },
@@ -3826,6 +3856,8 @@ export function useKimiWebClient() {
       }
       sessionRoute.openSessionAdmin();
     },
+    openMainView: sessionRoute.openMainView,
+    closeMainView: sessionRoute.closeMainView,
     closeSessionAdmin: sessionRoute.closeSessionAdmin,
 
     sessionAdminItems: computed(() => sessionAdmin.state.items),
@@ -3863,7 +3895,7 @@ export function useKimiWebClient() {
     loadWorkspaces: () => loadWorkspaces(),
     loadMoreSessions: sessionListStore().loadMoreSessions,
     loadAllSessions: sessionListStore().loadAllSessions,
-    ensureFlatSessions: sessionListStore().ensureFlatSessions,
+    ensureFlatSessions,
     ensureSidebarFlatSessions,
     loadMoreFlatSessions,
     loadMoreSidebarFlatSessions,
@@ -3888,8 +3920,10 @@ export function useKimiWebClient() {
       }
       return result;
     },
-    openWorkspace: workspacesStore().openWorkspace,
-    openWorkspaceDraft: workspacesStore().openWorkspaceDraft,
+    openWorkspace,
+    openWorkspaceDraft,
+    openNewSessionDraft,
+    openMostRecentWorkspaceByRoot,
     createPromptEnvelope: promptPipeline.createPromptEnvelope,
     startSessionAndSendPrompt: promptPipeline.startSessionAndSendPrompt,
     startSessionAndActivateSkill: promptPipeline.startSessionAndActivateSkill,
@@ -4033,6 +4067,7 @@ export function useKimiWebClient() {
     importCatalogProvider: modelProvider.importCatalogProvider,
     connectZeroneRouter: modelProvider.connectZeroneRouter,
     importCustomRegistry: modelProvider.importCustomRegistry,
+    fetchProviderModels: modelProvider.fetchProviderModels,
 
     modelsReady,
     presetCatalogProviders,

@@ -1,12 +1,12 @@
 import {
   isBusinessMembershipRevokedCode,
   parseKimiCodeCustomHeaders,
-} from '@moonshot-ai/kimi-code-oauth';
+} from '@moonshot-ai/kimi-code-account';
 import {
   apiKeyEnvMissingMessage,
   declaredProviderCredential,
-} from '@moonshot-ai/kimi-code-oauth/provider-credential';
-import { isZeroneRouterProvider } from '@moonshot-ai/kimi-code-oauth/zerone-router';
+} from '@moonshot-ai/kimi-code-account/provider-credential';
+import { isZeroneRouterProvider } from '@moonshot-ai/kimi-code-account/zerone-router';
 
 import { Disposable, type IDisposable } from '#/_base/di/lifecycle';
 import {

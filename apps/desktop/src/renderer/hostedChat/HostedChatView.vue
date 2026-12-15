@@ -845,7 +845,7 @@ function useStarter(text: string): void {
   color: inherit;
 }
 .is-new .hosted-chat-composer textarea { min-height: 84px; font-size: 15px; }
-.hosted-chat-composer textarea::placeholder { color: #657287; }
+.hosted-chat-composer textarea::placeholder { color: var(--color-yanxu-faint); }
 .hosted-chat-dock.securities-composer .composer-card {
   background: var(--color-bg);
   border-color: var(--color-line-strong);

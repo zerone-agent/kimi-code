@@ -399,16 +399,16 @@ button:focus-visible {
   box-shadow: var(--p-focus-ring);
 }
 .desk-line.active {
-  color: #2b3f94;
-  background: #eef1fb;
+  color: var(--color-yanxu-accent);
+  background: var(--color-yanxu-accent-soft);
   border-radius: 7px;
 }
 :global(html[data-color-scheme='dark'] .securities-nav .desk-line.active) {
-  color: #b3c0ff;
-  background: #303b58;
+  color: var(--color-yanxu-icon-dark);
+  background: var(--color-yanxu-icon-bg-dark);
 }
 @media (prefers-color-scheme: dark) {
-  :global(html[data-color-scheme='system'] .securities-nav .desk-line.active) { color: #b3c0ff; background: #303b58; }
+  :global(html[data-color-scheme='system'] .securities-nav .desk-line.active) { color: var(--color-yanxu-icon-dark); background: var(--color-yanxu-icon-bg-dark); }
 }
 .desk-name {
   display: flex;

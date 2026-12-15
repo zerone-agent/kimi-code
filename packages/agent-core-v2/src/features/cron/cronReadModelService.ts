@@ -2,14 +2,12 @@ import { createHash } from 'node:crypto';
 import { z } from 'zod';
 
 import { Disposable } from '#/_base/di/lifecycle';
-import { ScopeActivation, registerScopedService } from '#/_base/di/scope';
 import { IAgentLoopService } from '#/agent/loop/loop';
 import { IBootstrapService } from '#/app/bootstrap/bootstrap';
 import { isVisibleToClient, type VisibilityClientKind } from '#/app/clientKind/clientKind';
 import { IConfigService } from '#/app/config/config';
 import { IProjectService } from '#/app/project/project';
 import { IProjectAliases } from '#/app/projectAliases/projectAliases';
-import { LifecycleScope } from '#/app/scopes';
 import { ISessionIndex, type SessionSummary } from '#/app/sessionIndex/sessionIndex';
 import { ISessionManager } from '#/app/sessionManager/sessionManager';
 import { IAppendLogStore } from '#/persistence/interface/appendLogStore';
@@ -67,7 +65,7 @@ function paginate<T>(query: CronTaskQuery, scope: string, items: T[], key: (item
   return { items: page, nextCursor, incompleteSessionIds };
 }
 
-class CronReadModelService extends Disposable implements ICronReadModel {
+export class CronReadModelService extends Disposable implements ICronReadModel {
   declare readonly _serviceBrand: undefined;
   private readonly cache = new Map<string, { scope: string; digest: string; model: CronExecutionModel }>();
 
@@ -240,5 +238,3 @@ class CronReadModelService extends Disposable implements ICronReadModel {
     return execution?.taskId === ref.taskId ? execution : undefined;
   }
 }
-
-registerScopedService(LifecycleScope.App, ICronReadModel, CronReadModelService, ScopeActivation.OnDemand, 'cronReadModel');

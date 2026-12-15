@@ -49,6 +49,6 @@ label { display: grid; gap: 5px; font-size: 12px; }
 input, select, button { font: inherit; border: 1px solid var(--color-line); border-radius: 6px; padding: 6px 8px; color: inherit; background: var(--color-bg, white); min-width: 0; }
 button { cursor: pointer; } button:disabled { opacity: .5; cursor: default; }
 .matches { display: grid; gap: 4px; max-height: 160px; overflow: auto; } .matches button { text-align: left; }
-.primary, .chosen { background: var(--color-accent, #2463eb); color: white; }
-.error { color: var(--color-danger, #b42318); } ul { margin: 0; padding: 0; display: grid; gap: 6px; list-style: none; }
+.primary, .chosen { background: var(--color-accent, var(--color-yanxu-link)); color: white; }
+.error { color: var(--color-danger, var(--color-yanxu-alert)); } ul { margin: 0; padding: 0; display: grid; gap: 6px; list-style: none; }
 </style>

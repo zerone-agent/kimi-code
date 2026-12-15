@@ -1,5 +1,5 @@
-import { KIMI_CODE_PROVIDER_NAME } from '@moonshot-ai/kimi-code-oauth';
-import { ZERONE_ROUTER_BASE_URL, ZERONE_ROUTER_PROVIDER_ID } from '@moonshot-ai/kimi-code-oauth/zerone-router';
+import { KIMI_CODE_PROVIDER_NAME } from '@moonshot-ai/kimi-code-account';
+import { ZERONE_ROUTER_BASE_URL, ZERONE_ROUTER_PROVIDER_ID } from '@moonshot-ai/kimi-code-account/zerone-router';
 import { describe, expect, it, vi } from 'vitest';
 
 import { SyncDescriptor } from '#/_base/di/descriptors';

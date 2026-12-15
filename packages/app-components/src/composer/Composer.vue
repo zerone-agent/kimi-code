@@ -4883,7 +4883,7 @@ watch(() => client.activeSessionId.value, () => { closeDropdown(); closePermDrop
   border: 1px solid var(--color-line);
   border-radius: 999px;
   background: var(--color-bg);
-  color: var(--color-text-secondary, var(--color-text));
+  color: var(--color-text-muted, var(--color-text));
   font-size: 13px;
   line-height: 18px;
   cursor: pointer;

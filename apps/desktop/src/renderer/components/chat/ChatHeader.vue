@@ -10,8 +10,8 @@ import { isMacosDesktop, sessionLinksSupported } from '@moonshot-ai/app-core/lib
 import { OpenInMenu } from '@moonshot-ai/app-components';
 import { track } from '@moonshot-ai/app-client/contracts';
 import { useKimiWebClient } from '@moonshot-ai/app-client/client';
-import { sessionViewsStore, workspacesStore } from '@moonshot-ai/app-client/stores';
-import { Icon, IconButton, Kbd, Menu, MenuItem } from '@moonshot-ai/app-ui';
+import { useSessionViews, useWorkspaceViews } from '@moonshot-ai/app-client/composables';
+import { Icon, IconButton, isImeKeyEvent, Kbd, Menu, MenuItem, Tooltip } from '@moonshot-ai/app-ui';
 import { resolvedBindingKeys } from '../../composables/useShortcuts';
 import SessionHeaderTitle from './SessionHeaderTitle.vue';
 import ViewToggles from './ViewToggles.vue';
@@ -22,7 +22,6 @@ const { sidebarTabs } = useSidebarTabs();
 const sessionLinkCopyable = sessionLinksSupported();
 
 const client = useKimiWebClient();
-const sessionViews = sessionViewsStore();
 
 const props = withDefaults(defineProps<{
   debugContextEnabled?: boolean;
@@ -41,10 +40,9 @@ const emit = defineEmits<{
 
 const sessionId = computed(() => client.activeSessionId.value);
 const workspaceName = computed(() => client.visibleWorkspace.value?.name);
-const panelRoot = computed(() => workspacesStore().activePanelRoot);
-const sessionTitle = computed(() => sessionViews.activeSessionTitle);
+const { activePanelRoot: panelRoot, isLocalWorkspace } = useWorkspaceViews();
+const { activeSessionTitle: sessionTitle, activeSessionPinned: pinned } = useSessionViews();
 const archived = client.activeSessionArchived;
-const pinned = computed(() => sessionViews.activeSessionPinned);
 const debugContextShortcutKeys = computed(() => resolvedBindingKeys('toggleDebugContext'));
 
 const menuOpen = ref(false);
@@ -410,7 +408,7 @@ const isDev = import.meta.env.DEV;
     <!-- Open workspace in editor/terminal; the pill self-hides on an empty
          service catalog (the no-bridge degradation). -->
     <OpenInMenu
-      v-if="panelRoot && workspacesStore().isLocalWorkspace && client.activeSessionEnvironment.value !== 'invalid'"
+      v-if="panelRoot && isLocalWorkspace && client.activeSessionEnvironment.value !== 'invalid'"
       :work-dir="panelRoot"
     />
 

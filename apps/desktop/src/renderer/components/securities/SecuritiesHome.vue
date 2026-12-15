@@ -111,25 +111,25 @@ function chooseTask(skill: SecuritiesSkill): void {
 </template>
 
 <style scoped>
-.securities-home { width: 100%; margin: 36px auto 0; color: #202938; text-align: left; }
+.securities-home { width: 100%; margin: 36px auto 0; color: var(--color-yanxu-text); text-align: left; }
 .home-rec-heading { display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px; font-size: 14px; font-weight: 500; }
-.role-switch { position: relative; font-size: 12px; color: #657287; }
+.role-switch { position: relative; font-size: 12px; color: var(--color-yanxu-faint); }
 summary { list-style: none; cursor: pointer; }
-summary:hover { color: #2b3f94; }
-.role-picker { position: absolute; right: 0; top: 100%; z-index: 1; display: grid; background: white; border: 1px solid #e0e5ee; border-radius: 8px; padding: 4px; }
+summary:hover { color: var(--color-yanxu-accent); }
+.role-picker { position: absolute; right: 0; top: 100%; z-index: 1; display: grid; background: white; border: 1px solid var(--color-yanxu-line); border-radius: 8px; padding: 4px; }
 .role-picker button { padding: 8px 14px; border-radius: 6px; white-space: nowrap; }
-.role-picker button:hover, .role-picker button[aria-pressed='true'] { background: #eef1fb; color: #2b3f94; }
+.role-picker button:hover, .role-picker button[aria-pressed='true'] { background: var(--color-yanxu-accent-soft); color: var(--color-yanxu-accent); }
 button { cursor: pointer; font: inherit; color: inherit; border: 0; background: white; }
 .home-rec-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
-.home-recommendation { display: flex; align-items: center; gap: 12px; min-width: 0; min-height: 78px; padding: 14px; border: 1px solid #e0e5ee; border-radius: 10px; text-align: left; }
-.home-recommendation:hover { background: #f5f7fa; border-color: #cad3f0; }
-.home-rec-icon { display: grid; place-items: center; flex: none; width: 36px; height: 36px; border-radius: 8px; background: #eef1fb; color: #2b3f94; }
+.home-recommendation { display: flex; align-items: center; gap: 12px; min-width: 0; min-height: 78px; padding: 14px; border: 1px solid var(--color-yanxu-line); border-radius: 10px; text-align: left; }
+.home-recommendation:hover { background: var(--color-yanxu-surface); border-color: var(--color-yanxu-accent-border); }
+.home-rec-icon { display: grid; place-items: center; flex: none; width: 36px; height: 36px; border-radius: 8px; background: var(--color-yanxu-accent-soft); color: var(--color-yanxu-accent); }
 .home-recommendation > span:nth-child(2) { display: grid; gap: 4px; min-width: 0; }
 .home-recommendation b { font-size: 14px; font-weight: 500; }
-.home-recommendation small { color: #5f6b7c; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.arrow { width: 16px; height: 16px; flex: none; margin-left: auto; color: #657287; }
-.error { color: #b53242; font-size: 12px; }
-button:focus-visible, summary:focus-visible { outline: 2px solid #2b3f94; outline-offset: 2px; }
+.home-recommendation small { color: var(--color-yanxu-muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.arrow { width: 16px; height: 16px; flex: none; margin-left: auto; color: var(--color-yanxu-faint); }
+.error { color: var(--color-yanxu-danger); font-size: 12px; }
+button:focus-visible, summary:focus-visible { outline: 2px solid var(--color-yanxu-accent); outline-offset: 2px; }
 @container (max-width: 640px) {
   .home-rec-grid { grid-template-columns: 1fr; }
 }

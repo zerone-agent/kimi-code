@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 import { createDecorator } from '#/_base/di/instantiation';
-import { registerAgentToolService } from '#/agent/toolRegistry/toolContribution';
+import type { AgentToolContribution } from '#/agent/toolRegistry/toolContribution';
 import {
   IAdvisorFollowups, submitFollowupAnalysisSchema, submitFollowupPreparationSchema, type AdvisorFollowups,
 } from '#/app/advisor-workbench/advisorFollowups';
@@ -95,13 +95,13 @@ class SubmitFollowupPreparation implements AgentTool<Preparation> {
   }
 }
 
-registerAgentToolService(ISubmitFollowupAnalysis, SubmitFollowupAnalysis, {
+export const submitFollowupAnalysisContribution: AgentToolContribution = { id: ISubmitFollowupAnalysis, ctor: SubmitFollowupAnalysis, options: {
   name: 'SubmitFollowupAnalysis',
   domain: 'advisorWorkbench',
   when: accessor => accessor.get(ISessionContext).securitiesWorkbenchRole === 'advisor',
-});
-registerAgentToolService(ISubmitFollowupPreparation, SubmitFollowupPreparation, {
+} };
+export const submitFollowupPreparationContribution: AgentToolContribution = { id: ISubmitFollowupPreparation, ctor: SubmitFollowupPreparation, options: {
   name: 'SubmitFollowupPreparation',
   domain: 'advisorWorkbench',
   when: accessor => accessor.get(ISessionContext).securitiesWorkbenchRole === 'advisor',
-});
+} };

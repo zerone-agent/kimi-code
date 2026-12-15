@@ -1,6 +1,6 @@
 import '#/index';
 import { logSeed, resolveLoggingConfig } from '#/_base/log/logConfig';
-import { bootstrap } from '#/app/bootstrap/bootstrap';
+import { bootstrap } from '#/app/composition/bootstrap';
 import { IMarketCardService, IMarketDataSource } from '#/app/marketCards/marketCardService';
 import { stubClientIdentity } from '../bootstrap/stubs';
 

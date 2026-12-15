@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { createApp, h, nextTick, ref } from 'vue';
+import { computed, createApp, h, nextTick, ref } from 'vue';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createKimiI18n, KimiI18nKey } from '@moonshot-ai/app-i18n';
 import type { TaskCenterTarget } from '@moonshot-ai/app-core/lib';
@@ -16,6 +16,13 @@ const target = ref<TaskCenterTarget | { kind: 'overview' }>({ workspaceId: 'w' }
 const client = { taskCenterTarget: target, openTaskCenter: (page: TaskCenterTarget | { kind: 'overview' } = { kind: 'overview' }) => { target.value = page; }, sessionsForView: ref([session]), activeSessionId: ref('s'), loadAllSessions: vi.fn(),
   experimentalFlags: ref<Record<string, boolean>>({}) };
 vi.mock('../../../../packages/app-client/src/client/api', () => ({ getClientApi: () => api, getDeviceApi: device }));
+vi.mock('@moonshot-ai/app-client/composables', async (importOriginal) => ({
+  ...await importOriginal<typeof import('@moonshot-ai/app-client/composables')>(),
+  useWorkspaceViews: () => {
+    const workspacesView = computed(() => noProjects.value ? [] : [{ id: 'w', name: 'Project One', hostId: workspaceHost.value }, ...extraProjects.value]);
+    return { workspacesView, workspaceById: computed(() => new Map(workspacesView.value.map(project => [project.id, project]))) };
+  },
+}));
 vi.mock('@moonshot-ai/app-client/client', () => ({ useKimiWebClient: () => client, getClientApi: () => api, getDeviceApi: device }));
 vi.mock('@moonshot-ai/app-client/stores', () => ({ connectionStore: () => ({ get connection() { return connection.value; } }),
   sessionsStore: () => ({ sessions: [session] }),

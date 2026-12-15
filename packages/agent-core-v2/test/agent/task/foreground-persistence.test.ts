@@ -1,3 +1,4 @@
+import { TERMINAL_STATUSES } from '#/agent/task/types';
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'pathe';
@@ -8,7 +9,6 @@ import { say } from '@moonshot-ai/testkit/model';
 
 import { IAgentTaskService, type AgentTaskInfo } from '#/agent/task/task';
 import { IAgentLoopService } from '#/agent/loop/loop';
-import { TERMINAL_STATUSES } from '#/agent/task/types';
 import { IAgentTaskOutputService } from '#/agent/task/taskOutput';
 import {
   homeDirServices,
@@ -115,6 +115,11 @@ describe('AgentTaskService — foreground persistence', () => {
 
     expect(await background.readOutput(taskId)).toBe('before-detach\nafter-detach\n');
     expect(existsSync(taskJsonPath(taskId))).toBe(false);
+
+    await vi.waitFor(() => {
+      expect(ctx.context.history().some((message) => message.origin?.kind === 'task')).toBe(true);
+    });
+    await ctx.get(IAgentLoopService).settled();
   });
 
   it('spills to disk and keeps the log when foreground output exceeds the buffer', async () => {

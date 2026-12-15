@@ -5,7 +5,7 @@ import type { TaskCenterTarget } from '@moonshot-ai/app-core/lib';
 import { ResolveImageKey } from '@moonshot-ai/app-core/contracts';
 import { useKimiWebClient } from '@moonshot-ai/app-client/client';
 import { OpenWithDefaultAppKey } from '@moonshot-ai/app-client/contracts';
-import { taskSessionPages, canRunWorkspaceTask, useTaskHostCapability, useTaskResultPreview, useTaskSessionNames, useWorkspaceTasks } from '@moonshot-ai/app-client/composables';
+import { useWorkspaceViews, taskSessionPages, canRunWorkspaceTask, useTaskHostCapability, useTaskResultPreview, useTaskSessionNames, useWorkspaceTasks } from '@moonshot-ai/app-client/composables';
 import { connectionStore, hostsStore, sessionsStore, formatTime, workspacesStore } from '@moonshot-ai/app-client/stores';
 import { FilePreview, MarketCardEvidence, SearchSessionsDialog, TaskRunDetail, WorkspaceTaskCenter } from '@moonshot-ai/app-components';
 import { useKimiI18n } from '@moonshot-ai/app-i18n';
@@ -20,9 +20,10 @@ const emit = defineEmits<{
 }>();
 const client = useKimiWebClient();
 const projects = workspacesStore();
+const { workspaceById } = useWorkspaceViews();
 const i18n = useKimiI18n();
 const { t } = i18n;
-const project = computed(() => projects.workspaceById.get(props.workspaceId));
+const project = computed(() => workspaceById.value.get(props.workspaceId));
 const projectHostId = computed(() => project.value?.hostId ?? null);
 const selected = computed(() => {
   if (props.dialogTarget) return props.dialogTarget;
@@ -44,7 +45,7 @@ const hostId = computed(() => target.value?.expectedHostId ?? undefined);
 const hostName = computed(() => hostId.value ? hostsStore().hostLabel(hostId.value, t) : '');
 const hostChanged = computed(() => !!project.value && project.value.hostId !== hostId.value);
 function selectWorkspace(workspaceId: string) {
-  const workspace = projects.workspaceById.get(workspaceId);
+  const workspace = workspaceById.value.get(workspaceId);
   if (workspace) client.openTaskCenter({ workspaceId, expectedHostId: workspace.hostId ?? null });
 }
 function openTarget(page: TaskCenterTarget) {
@@ -111,7 +112,7 @@ function showResult(value: AppWorkspaceTaskResultRef) {
 }
 provide(OpenWithDefaultAppKey, undefined);
 const { blob, file, url, fileError, market } = useTaskResultPreview(context, result, id => {
-  const workspace = projects.workspaceById.get(id);
+  const workspace = workspaceById.value.get(id);
   return !!workspace && workspace.hostId === hostId.value;
 }, () => t('workspace.taskCenter.tooLarge'));
 provide(ResolveImageKey, async src => result.value?.kind === 'file' && (src === url.value || src === 'kimi-file://' + result.value.artifactId) ? url.value : '');

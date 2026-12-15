@@ -2,16 +2,14 @@ import { createHash } from 'node:crypto';
 import { mkdtemp, readdir, realpath, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { ScopeActivation, registerScopedService } from '#/_base/di/scope';
 import { IPluginService } from '#/app/plugin/plugin';
-import { LifecycleScope } from '#/app/scopes';
 import { IHostClock } from '#/os/interface/hostClock';
 import { IProjectInstanceManager } from '#/project/projectInstance/projectInstanceManager';
 import { captureMarketOutput, KimiDatasourceConnection, MarketDataError, MarketSourceError, type DatasourceToolLease } from './kimiDatasource';
 import type { CreateMarketCardInput, MarketAdjustment, MarketQuoteCandidate, MarketSecurityBinding, MarketSourceResponse } from './marketCard';
 import { parseMarketCsv } from './marketCardCsv';
 import { marketQueryDate, validMarketDate, validateMarketQuote } from './marketCardData';
-import { IMarketDataSource, type MarketDataSource } from './marketCardService';
+import type { MarketDataSource } from './marketCardService';
 import { verifyYahooMarketClose } from './yahooMarketClose';
 
 const dataSourceName = 'stock_finance_data';
@@ -207,5 +205,3 @@ export class KimiMarketDataSource implements MarketDataSource {
     });
   }
 }
-
-registerScopedService(LifecycleScope.App, IMarketDataSource, KimiMarketDataSource, ScopeActivation.OnDemand, 'marketDataSource');

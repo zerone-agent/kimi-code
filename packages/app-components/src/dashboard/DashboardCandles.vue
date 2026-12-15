@@ -60,14 +60,14 @@ function hover(event: PointerEvent) {
 svg { width: 100%; flex: 1; min-height: 170px; overflow: visible; }
 svg text { font-size: 10px; fill: var(--color-text-muted); font-family: inherit; }
 .grid-line line { stroke: var(--color-line); stroke-dasharray: 3 5; stroke-width: .7; }
-.up { fill: #d34d3e; stroke: #d34d3e; }
-.down { fill: #26825b; stroke: #26825b; }
+.up { fill: var(--color-yanxu-candle-up); stroke: var(--color-yanxu-candle-up); }
+.down { fill: var(--color-yanxu-candle-down); stroke: var(--color-yanxu-candle-down); }
 .up line, .down line { stroke-width: 1; }
 .volume { opacity: .35; stroke: none; }
 .average { fill: none; stroke-width: 1.6; }
-.ma5 { stroke: #b39a54; }
-.ma20 { stroke: #85818e; stroke-dasharray: 4 3; }
-.legend-ma5 { color: #9b8143; }.legend-ma20 { color: #85818e; }
+.ma5 { stroke: var(--color-yanxu-ma5); }
+.ma20 { stroke: var(--color-yanxu-ma20); stroke-dasharray: 4 3; }
+.legend-ma5 { color: var(--color-yanxu-ma5-label); }.legend-ma20 { color: var(--color-yanxu-ma20); }
 .crosshair line { stroke: var(--color-text-muted); stroke-dasharray: 3 4; stroke-width: .8; }
 .no-data { color: var(--color-text-muted); }
 </style>

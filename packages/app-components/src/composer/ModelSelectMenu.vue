@@ -5,7 +5,7 @@ import type { AppModel } from '@moonshot-ai/app-core/api';
 import type { ModelSelectMenuOption, ModelSelectMenuPayload } from '@moonshot-ai/app-core/model-select-menu';
 import { commitLevel, effectiveThinkingLevel, effortLabel, modelThinkingAvailability, providerDisplayName, segmentsFor } from '@moonshot-ai/app-core/lib';
 import { searchModelsForMenu } from '@moonshot-ai/app-client/lib';
-import { Icon, Tooltip, useImeComposition, useUiDocument } from '@moonshot-ai/app-ui';
+import { Icon, Tooltip, isImeKeyEvent, useUiDocument } from '@moonshot-ai/app-ui';
 import ModelCapabilityInfo from './ModelCapabilityInfo.vue';
 import ModelMenuOptionRow from './ModelMenuOptionRow.vue';
 import ModelMenuScrollThumb from './ModelMenuScrollThumb.vue';
@@ -46,7 +46,6 @@ const props = defineProps<{
 const emit = defineEmits<ModelSelectMenuEmits>();
 
 const { t } = useI18n();
-const { handleCompositionStart, handleCompositionEnd, isComposingKeyEvent } = useImeComposition();
 
 const rootEl = ref<HTMLElement>();
 const searchInputEl = ref<HTMLInputElement>();
@@ -333,7 +332,7 @@ function activateCurrentRow(): void {
 }
 
 function onKeydown(event: KeyboardEvent): void {
-  if (isComposingKeyEvent(event)) return;
+  if (isImeKeyEvent(event)) return;
   if (event.key === 'Escape') {
     event.preventDefault();
     event.stopPropagation();
@@ -680,8 +679,6 @@ defineExpose({
         spellcheck="false"
         :placeholder="t('status.searchModels')"
         :aria-label="t('status.searchModels')"
-        @compositionstart="handleCompositionStart"
-        @compositionend="handleCompositionEnd"
       />
     </div>
 

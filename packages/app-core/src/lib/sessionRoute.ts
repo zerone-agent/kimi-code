@@ -25,10 +25,28 @@ export function readHostedChatIdFromLocation(loc: Pick<Location, 'pathname'>): s
 
 export const SESSION_LINK_PREFIX = 'kimi-code://sessions/';
 
-export const SESSION_ADMIN_PATH = '/admin/sessions';
+const MAIN_VIEW_PATHS = {
+  sessionAdmin: '/admin/sessions',
+} as const;
 
+export type StandaloneMainView = keyof typeof MAIN_VIEW_PATHS;
+
+export type MainView = 'chat' | StandaloneMainView | 'hostedChat' | 'dashboard' | 'taskCenter' | 'capabilities' | 'meetings' | 'library';
+
+export const SESSION_ADMIN_PATH = MAIN_VIEW_PATHS.sessionAdmin;
 export function isSessionAdminLocation(loc: Pick<Location, 'pathname'>): boolean {
-  return loc.pathname === SESSION_ADMIN_PATH;
+  return mainViewFromLocation(loc) === 'sessionAdmin';
+}
+
+export function mainViewFromLocation(loc: Pick<Location, 'pathname'>): MainView {
+  for (const [view, path] of Object.entries(MAIN_VIEW_PATHS)) {
+    if (path === loc.pathname) return view as StandaloneMainView;
+  }
+  return 'chat';
+}
+
+export function mainViewPath(view: MainView): string | undefined {
+  return view === 'sessionAdmin' ? MAIN_VIEW_PATHS[view] : undefined;
 }
 
 export function readSessionIdFromLocation(loc: Pick<Location, 'pathname'>): string | undefined {

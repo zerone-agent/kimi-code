@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 import { createDecorator } from '#/_base/di/instantiation';
-import { registerAgentToolService } from '#/agent/toolRegistry/toolContribution';
+import type { AgentToolContribution } from '#/agent/toolRegistry/toolContribution';
 import { IAdvisorCustomers, type AdvisorCustomers } from '#/app/advisor-workbench/advisorCustomers';
 import { ISessionContext } from '#/session/sessionContext/sessionContext';
 import { toInputJsonSchema } from '#/tool/input-schema';
@@ -62,8 +62,8 @@ class FindAdvisorClients implements AgentTool<z.infer<typeof input>> {
   }
 }
 
-registerAgentToolService(IFindAdvisorClients, FindAdvisorClients, {
+export const findAdvisorClientsContribution: AgentToolContribution = { id: IFindAdvisorClients, ctor: FindAdvisorClients, options: {
   name: 'FindAdvisorClients',
   domain: 'advisorWorkbench',
   when: accessor => accessor.get(ISessionContext).securitiesWorkbenchRole === 'advisor',
-});
+} };

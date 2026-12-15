@@ -4,8 +4,8 @@ import { hasUnresolvedSessionReferences, resolveSessionReferences } from '../lib
 
 import { computed, watch, type ComputedRef } from 'vue';
 import { DaemonApiError, isSessionOccupiedError } from '@moonshot-ai/app-core/api';
-import type { AddProviderInput, AppCatalogProvider, AppMessage, AppModel, AppProvider, AppProviderDetail, AppSession, DeleteProviderResult, ImportCatalogProviderInput, ImportCustomRegistryInput, KimiWebApi, ManagedQuotaResult, OAuthLoginStartResult, OAuthRegion, ProviderRefreshResult, ThinkingLevel, UpdateProviderInput } from '@moonshot-ai/app-core/api';
-import { logError, logWarn, providerDisplayName } from '@moonshot-ai/app-core/lib';
+import type { AddProviderInput, AppCatalogProvider, AppMessage, AppModel, AppProvider, AppProviderDetail, AppSession, DeleteProviderResult, FetchProviderModelsInput, FetchProviderModelsResult, ImportCatalogProviderInput, ImportCustomRegistryInput, KimiWebApi, ManagedQuotaResult, OAuthLoginStartResult, OAuthRegion, ProviderRefreshResult, ThinkingLevel, UpdateProviderInput } from '@moonshot-ai/app-core/api';
+import { fetchProviderModels as fetchProviderModelsWithApi, logError, logWarn, providerDisplayName } from '@moonshot-ai/app-core/lib';
 import { attachmentsToContent } from './attachmentsToContent';
 import { newPromptId } from './promptId';
 import {
@@ -553,6 +553,12 @@ export function useModelProviderState(
     }
   }
 
+  async function fetchProviderModels(
+    input: FetchProviderModelsInput,
+  ): Promise<FetchProviderModelsResult> {
+    return fetchProviderModelsWithApi({ ...input, api: api() });
+  }
+
   async function importCustomRegistry(
     input: ImportCustomRegistryInput,
   ): Promise<{ providers: AppProvider[]; modelsImported: number } | string> {
@@ -643,6 +649,7 @@ export function useModelProviderState(
     importCatalogProvider,
     connectZeroneRouter,
     importCustomRegistry,
+    fetchProviderModels,
     refreshProvider,
     refreshAllProviders,
     refreshOAuthProviderModels,
