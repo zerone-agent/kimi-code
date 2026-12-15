@@ -16,10 +16,11 @@ import { checkAmounts, prompts } from './roleTasks';
 import ListPager from './ListPager.vue';
 import { recommendationSkill, workbenchRecommendations } from './recommendations';
 import { createWorkbenchDocx, workbenchDocxFilename } from './word-export';
-import { computed, nextTick, onMounted, onUnmounted, ref, useSlots, watch } from 'vue';
+import { computed, inject, nextTick, onMounted, onUnmounted, ref, useSlots, watch } from 'vue';
 import { commonRange, compareMarket, useWorkbenchMarket } from './market';
 import { replyDrafts, createRealReplyDraft, formatMaterialQuote, materialProvenanceLabel, materialVersionLabel, type RealReplyCandidate } from './real-session';
 import {
+  WorkbenchModeKey,
   activeDesk,
   workbenchSessionTitle,
   activeSession,
@@ -405,6 +406,7 @@ function tabCountDescription(tab: Tab): string | undefined {
 }
 const customer = computed(() => customers.find((item) => item.name === session.value?.customer));
 const previewCustomer = computed(() => customer.value ?? customers[0]);
+const sidebarModeSwitch = inject(WorkbenchModeKey, null);
 const building = computed(() => securities.builder === true && !securities.selecting && props.nativePanel === true);
 const customization = useCustomWorkbench({
   get workspaceId() { return desk.value && isProjectWorkbench(desk.value) ? desk.value.workspaceId ?? '' : ''; },
@@ -659,7 +661,7 @@ function openAdvisorEvidence(messageId: string, text: string): void {
   panelHidden.value = false;
 }
 
-defineExpose({ openDraft, openEvidence, openNativeDraftQuote, openAdvisorResult, openAdvisorEvidence });
+defineExpose({ switchWorkbenchMode, openDraft, openEvidence, openNativeDraftQuote, openAdvisorResult, openAdvisorEvidence });
 
 const artifactView = [session, () => session.value?.tab, editingArtifact, selectedDraft] as const;
 watch(artifactView, (_, [old, previous, wasEditing, prior]) => {
@@ -696,6 +698,14 @@ watch([() => props.panelReady, building, pendingBusinessPanel], ([ready, builder
   pendingBusinessPanel.value = false;
   emit('showPanel', true);
 }, { flush: 'post' });
+
+function switchWorkbenchMode(edit: boolean): boolean {
+  const projectId = desk.value?.workspaceId;
+  const current = customization.workbench.value;
+  if (!projectId || !current || customization.busy.value || (!edit && !current.active)) return false;
+  void openSavedWorkbench(projectId, edit);
+  return true;
+}
 
 async function openSavedWorkbench(projectId: string, edit = false): Promise<void> {
   const project = securities.desks.find(item => !item.archived && item.workspaceId === projectId);
@@ -1961,9 +1971,9 @@ function visibleShared(item: Material): boolean {
             <h2 :title="customization.revision.value?.definition.title">{{ customization.revision.value?.definition.title ?? (desk.blank ? '通用办公工作台' : desk.role === 'research' ? '行业研究工作台' : desk.role === 'advisor' ? '客户服务工作台' : desk.role === 'banking' ? '项目资料工作台' : '路演工作台') }}</h2>
             <small :title="desk.name">{{ desk.name }}{{ desk.blank ? ' · 通用办公' : desk.name === roleNames[desk.role] + '工作台' ? '' : ' · ' + roleNames[desk.role] + '工作台' }}{{ session.customer ? ' · ' + session.customer : '' }}</small>
           </div>
-          <button v-if="building" :disabled="customization.busy.value || !customization.workbench.value?.active" :title="!customization.workbench.value?.active ? '启用后可打开业务工作台' : undefined" class="outline builder-open-project" type="button" @click="openSavedWorkbench(desk.workspaceId ?? '')">打开业务工作台 ↗</button>
-          <div v-else class="panel-tools">
-            <button v-if="customization.workbench.value" class="builder-open-project link" type="button" @click="openSavedWorkbench(desk.workspaceId ?? '', true)">继续编辑</button>
+          <button v-if="building && !sidebarModeSwitch" :disabled="customization.busy.value || !customization.workbench.value?.active" :title="!customization.workbench.value?.active ? '启用后可打开业务工作台' : undefined" class="outline builder-open-project" type="button" @click="openSavedWorkbench(desk.workspaceId ?? '')">打开业务工作台 ↗</button>
+          <div v-if="!building" class="panel-tools">
+            <button v-if="!sidebarModeSwitch && customization.workbench.value" class="builder-open-project link" type="button" @click="openSavedWorkbench(desk.workspaceId ?? '', true)">继续编辑</button>
             <button type="button" aria-label="布置当前工作台" @click="showSettings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10.325 4.317c.426 -1.756 2.924 -1.756 3.35 0a1.724 1.724 0 0 0 2.573 1.066c1.543 -.94 3.31 .826 2.37 2.37a1.724 1.724 0 0 0 1.065 2.572c1.756 .426 1.756 2.924 0 3.35a1.724 1.724 0 0 0 -1.066 2.573c.94 1.543 -.826 3.31 -2.37 2.37a1.724 1.724 0 0 0 -2.572 1.065c-.426 1.756 -2.924 1.756 -3.35 0a1.724 1.724 0 0 0 -2.573 -1.066c-1.543 .94 -3.31 -.826 -2.37 -2.37a1.724 1.724 0 0 0 -1.065 -2.572c-1.756 -.426 -1.756 -2.924 0 -3.35a1.724 1.724 0 0 0 1.066 -2.573c-.94 -1.543 .826 -3.31 2.37 -2.37c1 .608 2.296 .07 2.572 -1.065" /> <path d="M9 12a3 3 0 1 0 6 0a3 3 0 0 0 -6 0" /></svg></button
             ><button v-if="!nativePanel" class="panel-close" type="button" aria-label="关闭工作台右栏" @click="panelHidden = true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6l-12 12" /><path d="M6 6l12 12" /></svg></button>
           </div>

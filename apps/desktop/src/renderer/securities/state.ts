@@ -1,4 +1,4 @@
-import { reactive, ref, watch } from 'vue';
+import { reactive, ref, watch, type InjectionKey, type Ref } from 'vue';
 import type { AppAdvisorTaskBinding } from '@moonshot-ai/app-core/api';
 import type { WorkbenchBinding } from './persistence';
 import { v4 as randomUUID } from 'uuid';
@@ -296,6 +296,8 @@ export function setWorkbenchArchived(desk: Desk, archived: boolean): void {
     securities.selecting = securities.active;
   }
 }
+export const WorkbenchModeKey: InjectionKey<Readonly<Ref<((edit: boolean) => boolean) | null>>> = Symbol('WorkbenchMode');
+
 export function activeDesk(): Desk | undefined {
   return securities.desks.find((desk) => desk.id === securities.deskId && !desk.archived);
 }
