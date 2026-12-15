@@ -196,6 +196,21 @@ describe('prompt cache ledger', () => {
     ]);
   });
 
+  it('rejects a declared break that rewrites the last retained reply or names a missing segment', async () => {
+    const run = async (reply: string, keepsThrough: string) => {
+      const model = fakeModel();
+      const ask = openai(model);
+      await ask({ messages: SECOND_TURN });
+      model.expectCacheBreak('compaction replaces the unanswered tail', { at: 'history', keepsThrough });
+      await ask({ messages: [...FIRST_TURN, { role: 'assistant', content: reply }, { role: 'user', content: 'Summarize.' }] });
+      return problemsOf(model);
+    };
+    const original = 'It says launch on friday.';
+    expect(await run(original, original)).toEqual([]);
+    expect(await run('It says launch on monday.', original)).toEqual([expect.stringContaining('messages[2] assistant changed')]);
+    expect(await run(original, 'Never sent.')).toEqual([expect.stringContaining('no history segment with "Never sent."')]);
+  });
+
   it('takes the message it names as a whole on a protocol that splits messages into blocks', async () => {
     const model = fakeModel();
     const client = new Anthropic({ apiKey: 'sk-test', baseURL: 'http://testkit.invalid', fetch: model.fetch, maxRetries: 0 });

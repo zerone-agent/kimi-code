@@ -5,6 +5,30 @@ import { itReplays } from './suite';
 
 const FOUND: readonly { readonly finding: string; readonly sequence: SavedSequence }[] = [
   {
+    finding: 'manual compaction preserves a background notification between two identical replies when the whole history is summarized',
+    sequence: {
+      config: { provider: 'google-genai', images: false, thinking: true, smallWindow: false, toolLoading: false, hooks: true },
+      commands: [
+        { type: 'InterruptedPromptCommand', fields: { plan: { toolSteps: [['background', 'text+noNote']], thinking: false, answers: [] }, hold: { interruption: 'steer', step: 1, partial: false } } },
+        { type: 'BackgroundTaskCommand', fields: {} },
+        { type: 'CompactCommand', fields: { rejected: false } },
+      ],
+    },
+  },
+  {
+    finding: 'manual compaction keeps the last reply before a tool declaration left by undo and an interrupted retry',
+    sequence: {
+      config: { provider: 'kimi', images: true, thinking: true, smallWindow: false, toolLoading: true, hooks: true },
+      commands: [
+        { type: 'ThinkingCommand', fields: { plan: { toolSteps: [], thinking: false, answers: [] } } },
+        { type: 'PromptCommand', fields: { plan: { toolSteps: [['select', 'exit plan mode']], thinking: false, answers: [] }, kind: 'prompt' } },
+        { type: 'UndoCommand', fields: {} },
+        { type: 'InterruptedPromptCommand', fields: { plan: { toolSteps: [], thinking: false, answers: [], retry: { step: 0, cause: 'stream error' } }, hold: { interruption: 'stop', step: 0, partial: false } } },
+        { type: 'CompactCommand', fields: { rejected: false } },
+      ],
+    },
+  },
+  {
     finding: 'automatic compaction keeps the last function response before the plan reminder in the same user content',
     sequence: {
       config: { provider: 'google-genai', images: false, thinking: false, smallWindow: true, toolLoading: true, hooks: false },

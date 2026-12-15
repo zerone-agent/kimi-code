@@ -30,9 +30,8 @@ export interface ObservedRequest {
   readonly compacts?: boolean;
 }
 
-export interface CacheBreakOptions {
+export interface CacheBreakOptions extends PromptDifferenceOptions {
   readonly at?: CacheBreakPart;
-  readonly keepsBefore?: string;
 }
 
 export interface PromptDifferenceOptions {
@@ -84,10 +83,8 @@ interface Comparison {
   readonly allowance?: string;
 }
 
-interface Expectation {
+interface Expectation extends CacheBreakOptions {
   readonly reason: string;
-  readonly at?: CacheBreakPart;
-  readonly keepsBefore?: string;
   readonly declaredAfter: number;
 }
 
@@ -187,7 +184,7 @@ export class PromptCacheLedger {
   }
 
   expect(reason: string, options: CacheBreakOptions): void {
-    this.expectations.push({ reason, at: options.at, keepsBefore: options.keepsBefore, declaredAfter: this.observations.length });
+    this.expectations.push({ ...options, reason, declaredAfter: this.observations.length });
   }
 
   allow(request: number, reason: string): void {
@@ -288,6 +285,13 @@ export class PromptCacheLedger {
       if (early !== undefined) {
         misplaced.push(`${early} The break was declared for: ${expectation.reason}.`);
         return;
+      }
+      if (expectation.keepsThrough !== undefined && comparison.baseline !== undefined) {
+        const difference = this.difference(comparison.baseline, request, { keepsThrough: expectation.keepsThrough });
+        if (difference !== undefined) {
+          misplaced.push(`request #${request} must keep the prefix through ${JSON.stringify(expectation.keepsThrough)} from request #${comparison.baseline}: ${difference}. The break was declared for: ${expectation.reason}.`);
+          return;
+        }
       }
       explanations.set(request, expectation.reason);
       declared.push({ baseline: comparison.baseline, part: found.part, detail: found.detail, reason: expectation.reason });
