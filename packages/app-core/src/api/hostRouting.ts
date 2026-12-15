@@ -122,6 +122,7 @@ const ROUTES = {
   migrateAdvisorWorkbench: 'strictWorkspace',
   downloadAdvisorEvidence: 'strictWorkspace',
   listCustomWorkbenchRecords: 'strictWorkspace',
+  queryCustomWorkbench: 'strictWorkspace',
   getCustomWorkbench: 'strictWorkspace',
   updateCustomWorkbench: 'strictWorkspace',
   listAdvisorVisits: 'strictWorkspace',

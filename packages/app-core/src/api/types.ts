@@ -648,6 +648,12 @@ export interface CustomWorkbenchTab {
   id: string;
   label: string;
   web?: string;
+  refresh_seconds?: number;
+  bindings?: (
+    | { id: string; tool: 'kimi.history'; symbols: string[]; days: number }
+    | { id: string; tool: 'kimi.quote'; symbols: string[] }
+    | { id: string; tool: 'chat'; name: string; save_as: string }
+  )[];
   advisor_sources?: ('customers' | 'followups' | 'visits')[];
 }
 
@@ -1907,6 +1913,11 @@ export interface KimiWebApi {
   migrateAdvisorWorkbench(workspaceId: string, anchorId: string): Promise<AppWorkspace>;
   downloadAdvisorEvidence(workspaceId: string, roundId: string, evidenceId: string): Promise<Blob>;
   listCustomWorkbenchRecords(workspaceId: string, input: { session_id: string; revision: number; tool_id: string; write?: { request_id: string; values: Record<string, string> } }): Promise<{ id: string; collection: string; values: Record<string, string>; session_id: string }[]>;
+  queryCustomWorkbench(workspaceId: string, input: { session_id: string; revision: number; tab_id: string; binding_id: string }): Promise<{
+    source: string;
+    fetched_at: string;
+    items: { symbol: string; source_time: string; bars?: { date: string; open: number; high: number; low: number; close: number; volume: number }[]; price?: number; change_percent?: number }[];
+  }>;
   getCustomWorkbench(workspaceId: string): Promise<ProjectCustomWorkbench | null>;
   updateCustomWorkbench(workspaceId: string, action: CustomWorkbenchAction): Promise<ProjectCustomWorkbench>;
   listAdvisorVisits(workspaceId: string): Promise<AppAdvisorVisit[]>;

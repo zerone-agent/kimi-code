@@ -40,6 +40,14 @@ function rendered() {
 }
 
 describe('dashboard worker DOM bridge', () => {
+  it('forwards page-local binding IDs and the input of a confirmed chat handoff', () => {
+    const { dashboard } = start('<p>来源</p>');
+    void dashboard.query('series');
+    void dashboard.requestTool('lookup', { topic: 'example' });
+    expect(messages).toContainEqual({ kind: 'request', id: 1, action: 'workbench-query', data: { id: 'series' } });
+    expect(messages).toContainEqual({ kind: 'request', id: 2, action: 'workbench-tool', data: { id: 'lookup', values: { topic: 'example' } } });
+  });
+
   it('keeps literal textarea input intact through HTML rendering, further typing and form submission', async () => {
     const runtime = start('<form><textarea name="note">\nA &amp; B <b>原文</b></textarea></form>');
     const form = runtime.document.querySelector('form')!;

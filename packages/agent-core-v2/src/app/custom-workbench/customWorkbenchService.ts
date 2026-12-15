@@ -8,6 +8,10 @@ import { Emitter } from '#/_base/event';
 import { createDecorator } from '#/_base/di/instantiation';
 import { registerScopedService, ScopeActivation } from '#/_base/di/scope';
 import { KIMI_PLUGIN_ROOT_PATH, parseManifest } from '#/app/plugin/manifest';
+import { IPluginService } from '#/app/plugin/plugin';
+import { IProjectInstanceManager } from '#/project/projectInstance/projectInstanceManager';
+import { KimiDatasourceConnection, marketDataErrorMessage } from '#/app/marketCards/kimiDatasource';
+import { readWorkbenchQuery } from './workbenchQueries';
 import { IProjectService } from '#/app/project/project';
 import { LifecycleScope } from '#/app/scopes';
 import { ISessionManager } from '#/app/sessionManager/sessionManager';
@@ -70,7 +74,11 @@ export class CustomWorkbenchService {
   readonly onDidChange = this.change.event;
   private readonly pending = new Map<string, Promise<unknown>>();
 
+  private readonly runningQueries = new Set<string>();
+
   constructor(
+    @IPluginService private readonly plugins: IPluginService,
+    @IProjectInstanceManager private readonly instances: IProjectInstanceManager,
     @IProjectService private readonly projects: IProjectService,
     @IProjectTrustStore private readonly trusts: IProjectTrustStore,
     @ISessionManager private readonly sessions: ISessionManager,
@@ -267,6 +275,36 @@ export class CustomWorkbenchService {
       ...(template ? { layout_templates: [{ id: template.id, label: template.label }] } : {}),
       ...(editor && editor.projectId === projectId && !editor.archived ? { authoring_session_id: editor.id } : {}),
     };
+  }
+
+  async query(projectId: string, input: { session_id: string; revision: number; tab_id: string; binding_id: string }, signal?: AbortSignal) {
+    await this.assertSession(projectId, input.session_id);
+    const active = await this.activeFor(projectId);
+    const tab = active?.definition.tabs?.find(item => item.id === input.tab_id);
+    const query = tab?.bindings?.find(item => item.id === input.binding_id);
+    if (!active || active.revision !== input.revision || !tab?.web || !query || query.tool === 'chat') {
+      throw new CustomWorkbenchError('conflict', '请检查工作台版本及页签的数据授权。');
+    }
+    const key = JSON.stringify([projectId, active.revision, tab.id, query.id]);
+    if (this.runningQueries.has(key)) throw new CustomWorkbenchError('conflict', '请等待当前查询完成。');
+    this.runningQueries.add(key);
+    try {
+      const datasource = new KimiDatasourceConnection(this.plugins, this.instances);
+      const result = await readWorkbenchQuery(datasource, projectId, query, Date.now(), signal);
+      if ((await this.activeFor(projectId))?.revision !== active.revision) {
+        throw new CustomWorkbenchError('conflict', '工作台已更新，请重新查询。');
+      }
+      return result;
+    } catch (error) {
+      signal?.throwIfAborted();
+      if (error instanceof CustomWorkbenchError) throw error;
+      const message = marketDataErrorMessage(error) === 'Kimi Datasource plugin is unavailable'
+        ? '请在插件管理中安装并启用 Kimi Datasource，再刷新行情。'
+        : '无法获取查询数据，请检查 Kimi 登录及 Datasource 授权后重试。';
+      throw new CustomWorkbenchError('unavailable', message);
+    } finally {
+      this.runningQueries.delete(key);
+    }
   }
 
   async run(

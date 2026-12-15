@@ -28,7 +28,8 @@ function mountPage(preview = false) {
   const revision = computed(() => workbench.value.active);
   const readRecords = vi.fn<CustomWorkbenchController['readRecords']>().mockResolvedValue([]);
   const readAdvisorSource = vi.fn<CustomWorkbenchController['readAdvisorSource']>().mockResolvedValue([]);
-  const controller = { workbench, editing, revision, readRecords, readAdvisorSource };
+  const query = vi.fn<CustomWorkbenchController['query']>().mockResolvedValue({ source: 'fixture', items: [], fetched_at: 'today' });
+  const controller = { workbench, editing, revision, readRecords, readAdvisorSource, query };
   const task = vi.fn();
   const sessionId = ref('session');
   const refreshKey = ref('');
@@ -51,7 +52,7 @@ function mountPage(preview = false) {
       source: sender, data: { version: 1, channel: token, id: ++id, action, data },
     }));
   }
-  return { host, workbench, frame, channel, sessionId, page, refreshKey, send, reply, task, readRecords, readAdvisorSource };
+  return { host, workbench, frame, channel, sessionId, page, refreshKey, send, reply, task, readRecords, readAdvisorSource, query };
 }
 
 function button(label: string) {
@@ -63,12 +64,61 @@ function button(label: string) {
 afterEach(() => {
   app.unmount();
   document.body.replaceChildren();
+  vi.useRealTimers();
   vi.restoreAllMocks();
 });
 
 const entry = { id: 'add_item', values: { description: '核对回访时间' } };
 
 describe('自定义工作台页面', () => {
+  it('仅允许按当前页签的绑定刷新，页面不能更改查询参数', async () => {
+    const { page, query, send, reply } = mountPage();
+    page.value.bindings = [{ id: 'watch', tool: 'kimi.quote', symbols: ['sh600519'] }];
+    send('workbench-query', { id: 'unknown' });
+    send('workbench-query', { id: 'watch', symbols: ['sz000001'] });
+    await vi.waitFor(() => expect(reply).toHaveBeenCalledTimes(2));
+    expect(query).not.toHaveBeenCalled();
+    send('workbench-query', { id: 'watch' });
+    await vi.waitFor(() => expect(reply).toHaveBeenCalledWith(expect.objectContaining({ id: 3, ok: true }), '*'));
+    send('workbench-query', { id: 'watch' });
+    expect(query).toHaveBeenCalledTimes(2);
+    expect(query).toHaveBeenLastCalledWith('notes', 'watch', 3);
+  });
+
+  it('按配置通知当前页刷新，切换会话后停止旧计时器', async () => {
+    vi.useFakeTimers();
+    const { page, sessionId, reply, channel } = mountPage();
+    page.value.refresh_seconds = 60;
+    await nextTick();
+    vi.advanceTimersByTime(60_000);
+    expect(reply).toHaveBeenCalledExactlyOnceWith({ version: 1, channel, action: 'workbench-refresh' }, '*');
+    sessionId.value = '';
+    await nextTick();
+    vi.advanceTimersByTime(60_000);
+    expect(reply).toHaveBeenCalledTimes(1);
+  });
+
+  it('预览不会执行外部查询', async () => {
+    const { page, query, send, reply } = mountPage(true);
+    page.value.bindings = [{ id: 'history', tool: 'kimi.history', symbols: ['sz399001'], days: 40 }];
+    send('workbench-query', { id: 'history' });
+    await vi.waitFor(() => expect(reply).toHaveBeenCalledWith(expect.objectContaining({ result: { items: [], preview: true } }), '*'));
+    expect(query).not.toHaveBeenCalled();
+  });
+
+  it('将已声明的外部工具和回写目标交给用户核对，只填入会话草稿', async () => {
+    const { page, query, send, task, readRecords } = mountPage();
+    page.value.bindings = [{ id: 'lookup', tool: 'chat', name: 'mcp__example__search', save_as: 'add_item' }];
+    send('workbench-tool', { id: 'lookup', values: entry.values });
+    await nextTick();
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain('mcp__example__search');
+    expect(task).not.toHaveBeenCalled();
+    button('填入对话框').click();
+    await vi.waitFor(() => expect(task).toHaveBeenCalledWith(expect.stringContaining('add_item')));
+    expect(query).not.toHaveBeenCalled();
+    expect(readRecords).not.toHaveBeenCalled();
+  });
+
   it('在宿主弹窗核对表单，取消不会保存，确认后按当前版本写入并显示反馈', async () => {
     const { host, send, reply, readRecords } = mountPage();
     send('write-slot', entry);

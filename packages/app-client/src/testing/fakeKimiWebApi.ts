@@ -129,6 +129,7 @@ function emptyDaemon(): KimiWebApi {
     migrateAdvisorWorkbench: () => notScripted('migrateAdvisorWorkbench'),
     downloadAdvisorEvidence: () => notScripted('downloadAdvisorEvidence'),
     listCustomWorkbenchRecords: () => notScripted('listCustomWorkbenchRecords'),
+    queryCustomWorkbench: () => notScripted('queryCustomWorkbench'),
     getCustomWorkbench: () => notScripted('getCustomWorkbench'),
     updateCustomWorkbench: () => notScripted('updateCustomWorkbench'),
     listAdvisorVisits: () => notScripted('listAdvisorVisits'),

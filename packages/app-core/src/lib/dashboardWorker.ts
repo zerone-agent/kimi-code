@@ -35,6 +35,8 @@ export function installDashboardWorker(parseHtml: (html: string) => Window & typ
     quotes: () => request('quotes'),
     readSlot: (id: string) => request('read-slot', { id }),
     writeSlot: (id: string, values: unknown) => request('write-slot', { id, values }),
+    query: (id: string) => request('workbench-query', { id }),
+    requestTool: (id: string, values: Record<string, string> = {}) => request('workbench-tool', { id, values }),
     readAdvisorSource: (id: string) => request('read-advisor-source', { id }),
     submit: (id: string, values?: Record<string, string>) => {
       if (!formTools.includes(id)) return request('submit', { id });

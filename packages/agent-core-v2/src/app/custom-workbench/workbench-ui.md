@@ -18,3 +18,12 @@
 - 用 `await dashboard.writeSlot(addToolId, values)` 调用同一集合的 `add_record` 工具。表单控件的 name 使用字段 ID，values 为字段 ID 到字符串的映射，每项最多 4000 字。可用 `Object.fromEntries(new FormData(form))` 取值。宿主会请求确认，只有成功后才清空表单，取消和出错时保留内容。
 - 整理已保存记录用 `await dashboard.submit(listToolId)`。把尚未保存的表单交给 AI 整理用 `await dashboard.submit(addToolId, values)`，复用同一个保存工具。不要传提示词或为对话另建工具。用户确认后只会填入对话框，还需用户自行发送。草稿预览只展示空数据，启用后才能保存或带入对话。
 - 投顾页签需要原生投顾资料时，在 `advisor_sources` 声明所需的 `customers`、`followups` 或 `visits`，用 `await dashboard.readAdvisorSource(source)` 读取本项目的对应资料。
+
+## 数据与外部工具
+
+根据需求设计页面、名称、筛选、图表和交互。在对应 HTML 页签的 bindings 数组中声明所需能力，保留原有绑定。每项 id 在本页唯一。只能传绑定 ID，页面不能传 URL、路径、凭据或临时替换查询参数。
+
+- Kimi Datasource 日线示例 `{"id":"series","tool":"kimi.history","symbols":["sh000001","sz399001","sz399006"],"days":30}`。按用户需求替换代码和天数。支持沪深股票和指数，每组 1 至 8 个不重复的 sh 或 sz 加六位数字的代码，2 至 250 个交易日，不复权，截至昨日。用 `const {items,fetched_at,source}=await dashboard.query('series')`。每项有 symbol、source_time、按日期升序的 bars 数组，每条有 date、open、high、low、close、volume。按实际返回的日期计算，历史不足时说明，跨标的比较先对齐日期。用内联 SVG 或表格展示。
+- 沪深个股报价示例 `{"id":"quotes","tool":"kimi.quote","symbols":["sh600519"]}`，同样用 dashboard.query，每项有 symbol、price、change_percent（百分数）、source_time。数据时间和查询时间 fetched_at 分开展示。
+- 启用后打开页面时加载，刷新按钮再次调用同一查询，周期和排序在页面中处理。串行发起多组查询，加载中禁用重复操作，失败保留旧结果并提示原因。仅用户要求定时刷新时，在页签声明 refresh_seconds（60 至 86400 秒），监听 workbench-refresh 事件更新数据，保留排序与输入。不要自行创建定时器。预览返回 {items:[],preview:true}，提示启用后加载。不要编造数据、改用公网或要求手动导入。
+- 其他 MCP 或插件操作使用 chat_tools 中的准确工具名，工具描述仅供参考。声明 `{"id":"lookup","tool":"chat","name":"mcp__example__lookup","save_as":"add_items"}`。save_as 指向已有或同次创建的 add_record 工具。按钮调用 `await dashboard.requestTool('lookup',{topic:'示例'})`，输入为该集合字段到字符串的映射。用户确认后填入对话草稿，仍需发送并按会话要求审批。不要定时调用。用同一集合的 list_records 和 workbench-refresh 读取回写结果。缺少对应工具时说明需启用的能力。

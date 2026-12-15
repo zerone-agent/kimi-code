@@ -54,6 +54,12 @@ async function restore() {
     <p v-if="error" class="failure" role="alert">{{ error }}</p>
     <p v-if="!bound && error"><button type="button" @click="load">重新连接构建会话</button></p>
     <template v-if="workbench && revision">
+      <template v-for="tab in revision.definition.tabs" :key="tab.id">
+        <p v-if="tab.refresh_seconds">{{ tab.label }} · 每 {{ tab.refresh_seconds }} 秒刷新</p>
+        <p v-for="binding in tab.bindings" :key="binding.id">
+          {{ tab.label }} · {{ binding.tool === 'chat' ? '确认后带入对话 ' + binding.name : '启用后从 Kimi Datasource 读取' + (binding.tool === 'kimi.history' ? binding.days + ' 个交易日的日线' : '报价') + ' · ' + binding.symbols.join('、') }}
+        </p>
+      </template>
       <p v-if="comparing">正在对照已启用的版本，返回草稿后可继续编辑。</p>
       <p v-else-if="!changed">项目会话已共用此版本。请打开业务工作台使用真实数据。</p>
       <p v-else>草稿已保存。预览不会写入项目，启用后同一工作台的会话共用新版。</p>

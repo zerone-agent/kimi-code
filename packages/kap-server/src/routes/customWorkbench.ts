@@ -11,7 +11,8 @@ import {
 } from '@moonshot-ai/agent-core-v2';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
-import { okEnvelope } from '../envelope';
+import { ErrorCode } from '../protocol/error-codes';
+import { errEnvelope, okEnvelope } from '../envelope';
 import { callerClientKind } from '../lib/requestClientKind';
 import { workspaceIdParamSchema } from '../protocol/rest-workspace';
 
@@ -86,6 +87,28 @@ export function registerCustomWorkbenchRoutes(app: FastifyInstance, core: Scope)
       if (!(error instanceof CustomWorkbenchError)) throw error;
       const status = error.kind === 'conflict' ? 409 : error.kind === 'invalid' ? 400 : 404;
       return reply.code(status).send({ message: error.message });
+    }
+  });
+
+  app.post(path + '/query', firstParty, async (request, reply) => {
+    const target = await resolveProject(request);
+    if (!target) return reply.code(404).send({ message: 'Custom workbench unavailable' });
+    const input = z.strictObject({
+      session_id: z.string().min(1), revision: z.number().int().positive(),
+      tab_id: z.string().min(1).max(50), binding_id: z.string().min(1).max(50),
+    }).safeParse(request.body);
+    if (!input.success) return reply.code(400).send({ message: 'Invalid workbench query' });
+    const id = target.project.id;
+    const session = await core.accessor.get(ISessionManager).status(input.data.session_id);
+    if (!session || session.archived || session.projectId !== id || !isVisibleToClient(session.visibility, target.visibility)) {
+      return reply.code(404).send({ message: 'Project session unavailable' });
+    }
+    try {
+      return await reply.send(okEnvelope(await service().query(id, input.data), request.id));
+    } catch (error) {
+      if (!(error instanceof CustomWorkbenchError)) throw error;
+      if (error.kind === 'conflict') return reply.code(409).send({ message: error.message });
+      return reply.code(502).send(errEnvelope(ErrorCode.TOOL_EXECUTION_FAILED, error.message, request.id));
     }
   });
 
