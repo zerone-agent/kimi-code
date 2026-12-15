@@ -121,6 +121,7 @@ const ROUTES = {
   connectEvents: 'custom',
   migrateAdvisorWorkbench: 'strictWorkspace',
   downloadAdvisorEvidence: 'strictWorkspace',
+  getCustomWorkbenchQuotes: 'strictWorkspace',
   listCustomWorkbenchRecords: 'strictWorkspace',
   queryCustomWorkbench: 'strictWorkspace',
   getCustomWorkbench: 'strictWorkspace',

@@ -1908,6 +1908,10 @@ export class DaemonKimiWebApi implements KimiWebApi {
     return this.http.getBlob(`/workspaces/${encodeURIComponent(workspaceId)}/advisor/visits/${encodeURIComponent(roundId)}/evidence/${encodeURIComponent(evidenceId)}/file`);
   }
 
+  getCustomWorkbenchQuotes(workspaceId: string, symbols: string[]): ReturnType<KimiWebApi['getCustomWorkbenchQuotes']> {
+    return this.http.post(`/workspaces/${encodeURIComponent(workspaceId)}/custom-workbench/quotes`, { symbols });
+  }
+
   listCustomWorkbenchRecords(workspaceId: string, input: Parameters<KimiWebApi['listCustomWorkbenchRecords']>[1]): ReturnType<KimiWebApi['listCustomWorkbenchRecords']> {
     return this.http.post(`/workspaces/${encodeURIComponent(workspaceId)}/custom-workbench/records`, input);
   }

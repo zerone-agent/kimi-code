@@ -7,7 +7,7 @@ import { Button, Dialog } from '@moonshot-ai/app-ui';
 import type { CustomWorkbenchController } from './useCustomWorkbench';
 
 const props = defineProps<{
-  controller: Pick<CustomWorkbenchController, 'workbench' | 'revision' | 'editing' | 'readRecords' | 'query' | 'readAdvisorSource'>;
+  controller: Pick<CustomWorkbenchController, 'workbench' | 'revision' | 'editing' | 'readQuotes' | 'readRecords' | 'query' | 'readAdvisorSource'>;
   page: CustomWorkbenchTab & { web: string };
   sessionId?: string;
   preview?: boolean;
@@ -102,6 +102,13 @@ const theme = computed(() => {
   </style>`;
 });
 
+const quoteSymbols = computed(() => {
+  const template = document.createElement('template');
+  template.innerHTML = props.page.web;
+  const symbols = template.content.querySelector('[data-quote-symbols]')?.getAttribute('data-quote-symbols');
+  return symbols?.trim().split(/\s+/).filter(Boolean) ?? [];
+});
+
 const source = computed(() => {
   const html = props.page.web;
   const formTools = revision.value?.definition.tools.filter(tool => tool.operation === 'add_record').map(tool => tool.id);
@@ -131,8 +138,21 @@ async function offerDraft(prompt: string, requestChannel: string) {
   return { sent: false };
 }
 
+async function withPendingRead(requestChannel: string, read: () => Promise<unknown>) {
+  if (pendingReads >= 2 + (props.page.advisor_sources?.length ?? 0)) throw new Error('请等待当前读取完成后再试。');
+  pendingReads++;
+  try {
+    return await read();
+  } finally {
+    if (channel.value === requestChannel) pendingReads--;
+  }
+}
+
 async function handleRequest(action: string, data: unknown, requestChannel: string) {
   const version = revision.value;
+  if (action === 'quotes' && version && quoteSymbols.value.length) {
+    return withPendingRead(requestChannel, () => props.controller.readQuotes(quoteSymbols.value));
+  }
   if (!version || !data || typeof data !== 'object' || !('id' in data) || typeof data.id !== 'string') {
     throw new Error('此工作台操作不可用。');
   }
@@ -170,13 +190,7 @@ async function handleRequest(action: string, data: unknown, requestChannel: stri
       throw new Error('此页签没有该读取工具。');
     }
     if (preview) return [];
-    if (pendingReads >= 2 + (props.page.advisor_sources?.length ?? 0)) throw new Error('请等待当前读取完成后再试。');
-    pendingReads++;
-    try {
-      return sourceId ? await readAdvisorSource(sourceId) : await readRecords(toolId, version.revision);
-    } finally {
-      if (channel.value === requestChannel) pendingReads--;
-    }
+    return withPendingRead(requestChannel, () => sourceId ? readAdvisorSource(sourceId) : readRecords(toolId, version.revision));
   }
 
   if (!tool || !['submit', 'write-slot'].includes(action)) throw new Error('此工作台操作不可用。');

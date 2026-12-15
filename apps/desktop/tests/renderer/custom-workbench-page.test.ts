@@ -8,7 +8,7 @@ import type { CustomWorkbenchController } from '../../src/renderer/securities/us
 
 let app: App;
 
-function mountPage(preview = false) {
+function mountPage(preview = false, web = '<input id="note">') {
   const version: CustomWorkbenchVersion = {
     revision: 3,
     definition: {
@@ -22,14 +22,15 @@ function mountPage(preview = false) {
   };
   const workbench = ref<ProjectCustomWorkbench>({ id: 'desk', preset: 'advisor', draft: version, active: version });
   const page = ref<CustomWorkbenchTab & { web: string }>({
-    id: 'notes', label: '回访速记', web: '<input id="note">', advisor_sources: ['customers'],
+    id: 'notes', label: '回访速记', web, advisor_sources: ['customers'],
   });
   const editing = computed(() => false);
   const revision = computed(() => workbench.value.active);
   const readRecords = vi.fn<CustomWorkbenchController['readRecords']>().mockResolvedValue([]);
   const readAdvisorSource = vi.fn<CustomWorkbenchController['readAdvisorSource']>().mockResolvedValue([]);
+  const readQuotes = vi.fn<CustomWorkbenchController['readQuotes']>().mockResolvedValue([]);
   const query = vi.fn<CustomWorkbenchController['query']>().mockResolvedValue({ source: 'fixture', items: [], fetched_at: 'today' });
-  const controller = { workbench, editing, revision, readRecords, readAdvisorSource, query };
+  const controller = { workbench, editing, revision, readQuotes, readRecords, readAdvisorSource, query };
   const task = vi.fn();
   const sessionId = ref('session');
   const refreshKey = ref('');
@@ -52,7 +53,7 @@ function mountPage(preview = false) {
       source: sender, data: { version: 1, channel: token, id: ++id, action, data },
     }));
   }
-  return { host, workbench, frame, channel, sessionId, page, refreshKey, send, reply, task, readRecords, readAdvisorSource, query };
+  return { host, workbench, frame, channel, sessionId, page, refreshKey, send, reply, task, readQuotes, readRecords, readAdvisorSource, query };
 }
 
 function button(label: string) {
@@ -117,6 +118,13 @@ describe('自定义工作台页面', () => {
     await vi.waitFor(() => expect(task).toHaveBeenCalledWith(expect.stringContaining('add_item')));
     expect(query).not.toHaveBeenCalled();
     expect(readRecords).not.toHaveBeenCalled();
+  });
+
+  it('按页面声明读取个股行情，忽略脚本传入的其他代码', async () => {
+    const { readQuotes, reply, send } = mountPage(false, '<div data-quote-symbols="sh600519 sz000001"></div>');
+    send('quotes', { symbols: ['sz300750'] });
+    await vi.waitFor(() => expect(reply).toHaveBeenCalledWith(expect.objectContaining({ ok: true, result: [] }), '*'));
+    expect(readQuotes).toHaveBeenCalledWith(['sh600519', 'sz000001']);
   });
 
   it('在宿主弹窗核对表单，取消不会保存，确认后按当前版本写入并显示反馈', async () => {
