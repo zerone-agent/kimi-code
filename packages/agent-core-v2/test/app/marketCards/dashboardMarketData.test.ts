@@ -1,5 +1,6 @@
 import { writeFile } from 'node:fs/promises';
 import { createDatasourceHistory, createDatasourceQuote } from '#/app/dashboard/datasourceHistory';
+import { readWorkbenchQuery } from '#/app/custom-workbench/workbenchQueries';
 import { deferred } from '@moonshot-ai/testkit/fixtures';
 import { describe, expect, it, vi } from 'vitest';
 import { DashboardMarketData, type MarketSeries } from '#/app/dashboard/marketData';
@@ -255,5 +256,41 @@ it('labels confirmed mainland quotes while preserving the Tencent fallback for u
     ['hk00700', 102, 2, '2026-12-11T08:08:42.000Z', 'Tencent Finance'],
   ]);
   expect(leaseCall).toHaveBeenCalledTimes(1);
+  const snapshot = await readWorkbenchQuery({
+    withTool: async (_workspaceId, _tool, signal, run) => run({ signal, call: leaseCall }),
+  }, 'example-workspace', { id: 'price', tool: 'kimi.quote', symbols: ['sh600519'] }, now);
+  expect(snapshot.items).toEqual([{ symbol: 'sh600519', price: 102, change_percent: 2, source_time: '2026-12-11T07:00:00.000Z' }]);
   expect((await source.snapshots(['sh600519', 'hk00700']))[0]?.source).toBe('Tencent Finance');
+});
+
+it('refreshes arbitrary daily series via Kimi Datasource and rejects duplicate dates', async () => {
+  const tickers: string[] = [];
+  let mismatch = false;
+  const refresh = () => readWorkbenchQuery({
+    withTool: async (workspace, tool, signal, run) => {
+      expect(workspace).toBe('example');
+      expect(tool).toBe('call_data_source_tool');
+      return run({ signal, call: async args => {
+        const params = args['params'] as Record<string, string>;
+        const ticker = params['ticker']!;
+        tickers.push(ticker);
+        expect(args).toMatchObject({ api_name: 'stock_finance_data_get_price', params: { interval: 'D', adjust: 'none' } });
+        const rows = Array.from({ length: 30 }, (_, i) => {
+          const day = mismatch && ticker === '399006.SZ' && i === 29 ? '20261129' : String(20261101 + i);
+          return `100,110,98,105,123,${ticker},${day},CNY`;
+        });
+        await writeFile(params['file_path']!, ['open,high,low,close,volume,thscode,time,currency', ...rows].join('\n'));
+        return { text: 'ok', pluginToolCallId: undefined, providerRequestId: undefined };
+      } });
+    },
+  }, 'example', { id: 'watch', tool: 'kimi.history', symbols: ['sh000001', 'sz399001', 'sz399006', 'sh600519'], days: 20 }, now);
+  const result = await refresh();
+  expect(result.items.map(item => item.symbol)).toEqual(['sh000001', 'sz399001', 'sz399006', 'sh600519']);
+  expect(tickers.toSorted()).toEqual(['000001.SH', '399001.SZ', '399006.SZ', '600519.SH']);
+  expect(result.items[0]).toMatchObject({ symbol: 'sh000001', source_time: '2026-11-30' });
+  expect(result.items[0]?.bars).toHaveLength(20);
+  expect(result.items[0]?.bars?.at(-1)).toMatchObject({ date: '2026-11-30', close: 105 });
+  mismatch = true;
+  await expect(refresh()).rejects.toThrow('Duplicate Datasource dates');
+  expect(tickers).toHaveLength(8);
 });

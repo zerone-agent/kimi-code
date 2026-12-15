@@ -157,6 +157,10 @@ For an open-source finance skill, preview the instructions and choose **安装�
 
 In **Work → Workbench**, select **Customize workbench** on a preset card or **Derive from this version** on a saved card. Confirm to open a new builder session based on that card. Describe changes to pages, tabs, skills, prompts, or dedicated tools in the conversation, or select a recommendation to fill in an editable prompt. Review the draft in the right pane, then select **Enable in project** when it is ready. Sessions in that project share the enabled workbench version. Publishing through Workbench Hub is planned.
 
+With the Kimi Datasource plugin enabled, try asking the builder to “Add a tab after Follow-ups showing the Shanghai Composite closing prices for the last 30 trading days, with a refresh button.” The draft previews the layout. Data loads only after you enable the version in the project. Pages can show Shanghai and Shenzhen stock quotes and daily stock and index prices through the previous day. You can also specify a refresh interval of 60 to 86,400 seconds or ask Kimi to query the same data in chat.
+
+Other MCP tools run through chat. Select the tool button on the page, review the request, and confirm to put it in the composer. Send the message and approve the operation if prompted. Once the result is saved to the workbench, the page can reload the records.
+
 ## Dashboard {#workspace-dashboard}
 
 Select **Work → Dashboard** in the sidebar. Your first visit opens the securities preset with global indices, a watchlist, daily candles and volume, an A-share sample heatmap, and market clocks. The dashboard interface is in Chinese. Saved market cards remain accessible from the dashboard list.

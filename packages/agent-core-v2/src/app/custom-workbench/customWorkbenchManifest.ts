@@ -20,10 +20,19 @@ const tool = z.strictObject({
 });
 const skill = z.strictObject({ id, title, instructions: instructions.trim().min(1) });
 
+const symbols = z.array(z.string().regex(/^(?:sh|sz)\d{6}$/u)).min(1).max(8);
+const binding = z.discriminatedUnion('tool', [
+  z.strictObject({ id, tool: z.literal('kimi.history'), symbols, days: z.number().int().min(2).max(250) }),
+  z.strictObject({ id, tool: z.literal('kimi.quote'), symbols }),
+  z.strictObject({ id, tool: z.literal('chat'), name: z.string().regex(/^mcp__[a-zA-Z0-9_-]+$/u).max(64), save_as: id }),
+]);
+
 const tab = z.strictObject({
   id: z.string().regex(/^[a-z][a-z0-9_-]{0,49}$/),
   label: z.string().trim().min(1).max(24),
   web: z.string().max(64_000).optional(),
+  refresh_seconds: z.number().int().min(60).max(86400).optional().describe('Optional interval for workbench-refresh events on an enabled custom page. Only when the user asks for periodic updates.'),
+  bindings: z.array(binding).max(12).optional().describe('Page-local query or chat tool bindings. Call dashboard.query(id) for read-only sources or dashboard.requestTool(id, values) to prepare a confirmed chat draft.'),
   advisor_sources: z.array(z.enum(['customers', 'followups', 'visits'])).max(3).optional()
     .describe('Advisor preset only. Opt in to read these existing project datasets via dashboard.readAdvisorSource.'),
 });
@@ -102,6 +111,20 @@ export function validateCustomWorkbench(definition: CustomWorkbenchDefinition, p
   for (const item of tabs) {
     if (item.web !== undefined) validateDashboardHtml(item.web);
     else if (!originalTabs.some(original => original.id === item.id)) throw new Error(`Tab "${item.id}" requires HTML.`);
+    if (item.refresh_seconds && !item.web) throw new Error('Only custom pages can schedule refresh events.');
+    const bindings = item.bindings ?? [];
+    if (bindings.length && (!item.web || new Set(bindings.map(entry => entry.id)).size !== bindings.length)) {
+      throw new Error('Bindings require a custom HTML page and unique IDs within that page.');
+    }
+    for (const entry of bindings) {
+      if (entry.tool === 'chat') {
+        if (!definition.tools.some(candidate => candidate.id === entry.save_as && candidate.operation === 'add_record')) {
+          throw new Error('A chat binding requires an add_record tool for its result.');
+        }
+      } else if (new Set(entry.symbols).size !== entry.symbols.length) {
+        throw new Error('Duplicate query symbols.');
+      }
+    }
     if (item.advisor_sources?.length && (preset !== 'advisor' || !item.web)) {
       throw new Error('Advisor sources are available only to custom pages derived from the advisor preset.');
     }

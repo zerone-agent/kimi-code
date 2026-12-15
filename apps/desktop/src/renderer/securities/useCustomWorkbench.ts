@@ -219,6 +219,13 @@ export function useCustomWorkbench(props: Readonly<Options>) {
     return getClientApi().listCustomWorkbenchRecords(props.workspaceId, { session_id: sessionId, revision: version, tool_id: toolId, ...(write ? { write } : {}) });
   }
 
+  function query(tabId: string, bindingId: string, version: number) {
+    if (!props.sessionId || !props.ready) throw new Error('请先打开工作台会话。');
+    return getClientApi().queryCustomWorkbench(props.workspaceId, {
+      session_id: props.sessionId, revision: version, tab_id: tabId, binding_id: bindingId,
+    });
+  }
+
   async function readAdvisorSource(source: 'customers' | 'followups' | 'visits') {
     if (props.preset !== 'advisor' || !props.ready) throw new Error('此页签没有投顾资料权限');
     const api = getClientApi();
@@ -229,7 +236,7 @@ export function useCustomWorkbench(props: Readonly<Options>) {
     }
   }
 
-  return { workbench, available, editing, comparing, busy, bound, error, revision, load, saveLayout, restoreActive, enable, businessSession, readRecords, readAdvisorSource };
+  return { workbench, available, editing, comparing, busy, bound, error, revision, load, saveLayout, restoreActive, enable, businessSession, readRecords, query, readAdvisorSource };
 }
 
 export function useSavedWorkbenches(projectIds: () => readonly string[], visible: () => boolean) {

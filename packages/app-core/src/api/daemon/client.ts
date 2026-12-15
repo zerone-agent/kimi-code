@@ -1989,6 +1989,10 @@ export class DaemonKimiWebApi implements KimiWebApi {
     return this.http.post(`/workspaces/${encodeURIComponent(workspaceId)}/custom-workbench/records`, input);
   }
 
+  queryCustomWorkbench(workspaceId: string, input: Parameters<KimiWebApi['queryCustomWorkbench']>[1]): ReturnType<KimiWebApi['queryCustomWorkbench']> {
+    return this.http.post(`/workspaces/${encodeURIComponent(workspaceId)}/custom-workbench/query`, input);
+  }
+
   getCustomWorkbench(workspaceId: string): ReturnType<KimiWebApi['getCustomWorkbench']> {
     return this.http.get(`/workspaces/${encodeURIComponent(workspaceId)}/custom-workbench`);
   }

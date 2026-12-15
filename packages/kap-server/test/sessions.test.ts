@@ -830,6 +830,17 @@ describe('server-v2 /api/v1/sessions', () => {
     }
     const update = (expected_revision: number, patch: object) =>
       invoke(editor, 'EditCustomWorkbench', { action: 'update', expected_revision, patch });
+    const editorSession = await resumeSessionById(accessor, editor);
+    if (!editorSession) throw new Error('Missing authoring session');
+    const registry = (await ensureMainAgent(editorSession)).accessor.get(IAgentToolRegistryService);
+    const registration = registry.register({
+      name: 'mcp__example__lookup', description: 'Lookup', parameters: { type: 'object', properties: { topic: { type: 'string' } } },
+      resolveExecution: () => { throw new Error('Discovery should not invoke the tool'); },
+    }, { source: 'mcp' });
+    const catalog = await invoke(editor, 'EditCustomWorkbench', { action: 'read' });
+    registration.dispose();
+    if (typeof catalog.output !== 'string') throw new Error('Missing tool catalog');
+    expect(JSON.parse(catalog.output)).toMatchObject({ chat_tools: expect.arrayContaining([{ name: 'mcp__example__lookup', description: 'Lookup', inputs: ['topic'] }]), ui_guidelines: expect.stringContaining('dashboard.query') });
     const preset = (await read()).draft.definition;
     const fields = [
       { id: 'customer', label: '客户称呼', kind: 'text', required: true },
@@ -896,6 +907,41 @@ describe('server-v2 /api/v1/sessions', () => {
     expect(quoted).toMatchObject({ id: 'quoted', label });
     expect(quoted?.web).toContain('原样文字');
     expect(quoted?.web).not.toContain(label);
+  });
+
+  it('only resolves declared custom workbench queries in the enabled page and project session', async () => {
+    const { path, projectId, editor, business, workbenches, accessor } = await editableWorkbench();
+    const endpoint = path + '/query';
+    const input = { session_id: business, revision: 2, tab_id: 'watch', binding_id: 'prices' };
+    const web = '<p>观察列表</p><script>dashboard.query("prices")</script>';
+    const binding = { id: 'prices', tool: 'kimi.history' as const, symbols: ['sh000001', 'sz399001'], days: 24 };
+    const tab = { id: 'watch', label: '自选对比', web, bindings: [binding] };
+    const edit = (tabs: typeof tab[]) => workbenches.edit(projectId, editor, 1, { tabs }, new AbortController().signal);
+    await expect(edit([{ ...tab, bindings: [binding, binding] }])).rejects.toThrow('unique IDs');
+    await expect(edit([{ ...tab, bindings: [{ ...binding, symbols: ['not-a-symbol'] }] }])).rejects.toThrow();
+    await edit([tab]);
+    expect((await postJson(endpoint, input)).status).toBe(409);
+    await postJson(path, { action: 'enable', expected_revision: 2 });
+    expect((await postJson(endpoint, { ...input, tab_id: 'other' })).status).toBe(409);
+    expect((await postJson(endpoint, { ...input, revision: 1 })).status).toBe(409);
+    expect((await postJson(endpoint, { ...input, symbols: ['sh600519'] })).status).toBe(400);
+    const session = await resumeSessionById(accessor, business);
+    if (!session) throw new Error('Missing business session');
+    const tool = (await ensureMainAgent(session)).accessor.get(IAgentToolRegistryService).resolve('RunCustomWorkbench');
+    if (!tool) throw new Error('Missing business tool');
+    const invoke = async (args: object) => {
+      const execution = await tool.resolveExecution(args);
+      if (execution.isError) return execution;
+      return execution.execute({ turnId: 1, toolCallId: 'read-binding', signal: new AbortController().signal });
+    };
+    const catalog = await invoke({ action: 'describe' });
+    if (typeof catalog.output !== 'string') throw new Error('Missing query catalog');
+    expect(JSON.parse(catalog.output)).toMatchObject({ queries: [{ tab_id: 'watch', ...binding }] });
+    const result = await invoke({ action: 'query', revision: 2, tab_id: 'watch', binding_id: 'prices' });
+    expect(result).toMatchObject({ isError: true, output: expect.stringContaining('Kimi Datasource') });
+    const unavailable = await postJson(endpoint, input);
+    expect(unavailable.status).toBe(502);
+    expect(unavailable.body).toMatchObject({ msg: expect.stringContaining('Kimi Datasource') });
   });
 
   it('edits custom workbench layouts and restores the enabled version without losing project records', async () => {

@@ -6,8 +6,8 @@ import { parseMarketCsv } from '#/app/marketCards/marketCardCsv';
 import { marketQueryDate } from '#/app/marketCards/marketCardData';
 import { parseDashboardBar, parseDashboardQuoteTime, type MarketSeries, type MarketSnapshot, type Security } from './marketData';
 
-function datasourceTicker(security: Security): string | undefined {
-  if (security.kind !== 'stock') return;
+function datasourceTicker(security: Security, allowIndex = false): string | undefined {
+  if (security.kind === 'index' && (!allowIndex || security.market !== 'CN')) return;
   const code = security.symbol.slice(2);
   switch (security.exchange) {
     case 'SSE': return `${code}.SH`;
@@ -18,16 +18,17 @@ function datasourceTicker(security: Security): string | undefined {
   }
 }
 
-export function createDatasourceHistory(connection: Pick<KimiDatasourceConnection, 'withTool'>, workspaceId: string) {
+export function createDatasourceHistory(connection: Pick<KimiDatasourceConnection, 'withTool'>, workspaceId: string, options?: { includeIndices: boolean; signal?: AbortSignal }) {
   return async (security: Security, days: number, adjustment: MarketSeries['adjustment'], now: number): Promise<MarketSeries | undefined> => {
-    const ticker = datasourceTicker(security);
+    const ticker = datasourceTicker(security, options?.includeIndices && adjustment === 'none');
     if (!ticker || adjustment === 'backward') return;
     const timezone = security.market === 'US' ? 'America/New_York' : 'Asia/Shanghai';
     const today = marketQueryDate(new Date(now), timezone);
     const end = Date.parse(today) - 86400000;
     const start = new Date(end - Math.ceil(days * 1.65 + 14) * 86400000).toISOString().slice(0, 10);
     const endDate = new Date(end).toISOString().slice(0, 10);
-    return connection.withTool(workspaceId, 'call_data_source_tool', AbortSignal.timeout(15000), async lease => {
+    const timeout = AbortSignal.timeout(15000);
+    return connection.withTool(workspaceId, 'call_data_source_tool', options?.signal ? AbortSignal.any([options?.signal, timeout]) : timeout, async lease => {
       const dir = await mkdtemp(join(await realpath(tmpdir()), 'kimi-dashboard-history-'));
       try {
         const output = await captureMarketOutput(dir);
@@ -56,12 +57,13 @@ export function createDatasourceHistory(connection: Pick<KimiDatasourceConnectio
   };
 }
 
-export function createDatasourceQuote(connection: Pick<KimiDatasourceConnection, 'withTool'>, workspaceId: string) {
-  return async (fallback: MarketSnapshot, now: number): Promise<MarketSnapshot | undefined> => {
+export function createDatasourceQuote(connection: Pick<KimiDatasourceConnection, 'withTool'>, workspaceId: string, signal?: AbortSignal) {
+  return async (fallback: Pick<MarketSnapshot, 'security'>, now: number): Promise<MarketSnapshot | undefined> => {
     const { security } = fallback;
     const ticker = datasourceTicker(security);
     if (security.market !== 'CN' || !ticker) return;
-    return connection.withTool(workspaceId, 'call_data_source_tool', AbortSignal.timeout(10000), async lease => {
+    const timeout = AbortSignal.timeout(10000);
+    return connection.withTool(workspaceId, 'call_data_source_tool', signal ? AbortSignal.any([signal, timeout]) : timeout, async lease => {
       const dir = await mkdtemp(join(await realpath(tmpdir()), 'kimi-dashboard-quote-'));
       try {
         const output = await captureMarketOutput(dir);
