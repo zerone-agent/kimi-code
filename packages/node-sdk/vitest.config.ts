@@ -12,7 +12,7 @@ export default defineConfig({
         ),
       },
       {
-        find: '@moonshot-ai/kimi-code-account',
+        find: /^@moonshot-ai\/kimi-code-account$/,
         replacement: fileURLToPath(new URL('../account/src/index.ts', import.meta.url)),
       },
     ],
