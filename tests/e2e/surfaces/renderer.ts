@@ -2503,12 +2503,13 @@ export class RendererSurface implements DriverActionsOn<'desktop' | 'web'> {
     const project = this.projectGroup(this.workspaceName());
     await project.or(this.newProjectPicker()).waitFor({ state: 'visible', timeout: TIMEOUTS.server });
     if (!(await project.isVisible())) await this.addWorkspace();
-    await this.awaitWorkspaceDraft();
+    await this.awaitWorkspaceReady();
   }
 
-  async awaitWorkspaceDraft(): Promise<void> {
+  async awaitWorkspaceReady(): Promise<void> {
     await this.page.getByRole('button', { name: WORKSPACE_PICKER, exact: true })
       .getByText(this.workspaceName(), { exact: true })
+      .or(this.projectWithActiveSession(this.workspaceName()))
       .waitFor({ state: 'visible', timeout: TIMEOUTS.server });
   }
 
