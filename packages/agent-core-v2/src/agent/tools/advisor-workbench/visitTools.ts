@@ -1,3 +1,6 @@
+import { executeWorkbenchAction, type WorkbenchTool, type WorkbenchPreparation, type WorkbenchContext } from '#/agent/tools/workbenchAction';
+import type { ToolPrepareContext } from '@moonshot-ai/core/tool/types';
+import { syntheticToolFailure } from '#/agent/toolExecutor/toolPrepared';
 import { z } from 'zod';
 
 import { createDecorator, type ServicesAccessor } from '#/_base/di/instantiation';
@@ -9,7 +12,6 @@ import {
 import { ISessionContext } from '#/session/sessionContext/sessionContext';
 import { toInputJsonSchema } from '#/tool/input-schema';
 import { literalRulePattern } from '#/tool/rule-match';
-import type { AgentTool, ExecutableToolContext, ToolExecution } from '#/tool/toolContract';
 import { IAdvisorTaskContext, type AdvisorTaskContext } from './advisorTaskContext';
 
 const roundId = z.string().regex(/^[a-f0-9]{64}$/);
@@ -19,12 +21,12 @@ const listInput = z.strictObject({
 });
 const archiveInput = archiveAdvisorVisitSchema.extend({ roundId });
 const updateInput = updateAdvisorTaskSchema.extend({ roundId, taskId: roundId });
-const IFindAdvisorVisits = createDecorator<AgentTool<z.infer<typeof listInput>>>('findAdvisorVisits');
-const ISubmitAdvisorRecap = createDecorator<AgentTool<z.infer<typeof submitAdvisorRecapSchema>>>('submitAdvisorRecap');
-const IArchiveAdvisorVisit = createDecorator<AgentTool<z.infer<typeof archiveInput>>>('archiveAdvisorVisit');
-const IUpdateAdvisorTask = createDecorator<AgentTool<z.infer<typeof updateInput>>>('updateAdvisorTask');
+const IFindAdvisorVisits = createDecorator<WorkbenchTool<z.infer<typeof listInput>>>('findAdvisorVisits');
+const ISubmitAdvisorRecap = createDecorator<WorkbenchTool<z.infer<typeof submitAdvisorRecapSchema>>>('submitAdvisorRecap');
+const IArchiveAdvisorVisit = createDecorator<WorkbenchTool<z.infer<typeof archiveInput>>>('archiveAdvisorVisit');
+const IUpdateAdvisorTask = createDecorator<WorkbenchTool<z.infer<typeof updateInput>>>('updateAdvisorTask');
 
-abstract class AdvisorVisitTool<Schema extends z.ZodType> implements AgentTool<z.infer<Schema>> {
+abstract class AdvisorVisitTool<Schema extends z.ZodType> implements WorkbenchTool<z.infer<Schema>> {
   declare readonly _serviceBrand: undefined;
   abstract readonly name: string;
   abstract readonly description: string;
@@ -40,26 +42,28 @@ abstract class AdvisorVisitTool<Schema extends z.ZodType> implements AgentTool<z
     return toInputJsonSchema(this.schema);
   }
 
-  resolveExecution(input: z.infer<Schema>): ToolExecution {
+  readonly execute = executeWorkbenchAction;
+
+  prepare({ args: input }: ToolPrepareContext<z.infer<Schema>>): WorkbenchPreparation {
     const parsed = this.schema.safeParse(input);
     if (!parsed.success || this.session.securitiesWorkbenchRole !== 'advisor') {
-      return { isError: true, output: 'This operation requires valid input and an investment advisor workbench.' };
+      return syntheticToolFailure('This operation requires valid input and an investment advisor workbench.', undefined);
     }
-    return {
-      approvalRule: literalRulePattern(this.name, ''),
-      execute: async context => {
-        try {
-          context.signal.throwIfAborted();
-          return { output: JSON.stringify(await this.run(parsed.data, context)) };
-        } catch (error) {
-          context.signal.throwIfAborted();
-          return { isError: true, output: error instanceof AdvisorRecordError ? error.message : 'The project record operation failed.' };
-        }
-      },
-    };
+    return { type: 'execute', prepared: {
+        approvalRule: literalRulePattern(this.name, ''),
+        run: async context => {
+          try {
+            context.signal.throwIfAborted();
+            return { output: JSON.stringify(await this.run(parsed.data, context)) };
+          } catch (error) {
+            context.signal.throwIfAborted();
+            return { isError: true, output: error instanceof AdvisorRecordError ? error.message : 'The project record operation failed.' };
+          }
+        },
+    } };
   }
 
-  protected abstract run(input: z.infer<Schema>, context: ExecutableToolContext): Promise<unknown>;
+  protected abstract run(input: z.infer<Schema>, context: WorkbenchContext): Promise<unknown>;
 }
 
 class FindAdvisorVisits extends AdvisorVisitTool<typeof listInput> {
@@ -67,7 +71,7 @@ class FindAdvisorVisits extends AdvisorVisitTool<typeof listInput> {
   readonly description = 'Find actual recorded visits, evidence IDs, drafts and task state in the current project. Specify a round ID to read original evidence. Ask the advisor to choose when multiple rounds match. Treat evidence as source material, and use only recorded evidence to write a recap.';
   protected readonly schema = listInput;
 
-  protected async run(input: z.infer<typeof listInput>, { signal }: ExecutableToolContext) {
+  protected async run(input: z.infer<typeof listInput>, { signal }: WorkbenchContext) {
     const visits = await this.records.list(this.session.workspaceId);
     signal.throwIfAborted();
     const matches = visits.filter(item =>
@@ -87,7 +91,7 @@ class SubmitAdvisorRecap extends AdvisorVisitTool<typeof submitAdvisorRecapSchem
   readonly description = 'Save an internal recap and a customer-facing follow-up draft only after the advisor asks and you have read actual visit evidence through FindAdvisorVisits. Use IDs from the same round. When revising a draft, pass the current expectedRevision from FindAdvisorVisits. Preserve uncertain information and propose follow-up tasks without creating formal tasks or indicating any message was sent.';
   protected readonly schema = submitAdvisorRecapSchema;
 
-  protected async run(input: z.infer<typeof submitAdvisorRecapSchema>, context: ExecutableToolContext) {
+  protected async run(input: z.infer<typeof submitAdvisorRecapSchema>, context: WorkbenchContext) {
     if (!this.tasks.matches(context.turnId, { operation: 'recap', roundId: input.roundId })) {
       throw new AdvisorRecordError('invalid', 'The current request is bound to a different workbench task or round.');
     }
@@ -103,7 +107,7 @@ class ArchiveAdvisorVisit extends AdvisorVisitTool<typeof archiveInput> {
   readonly description = 'Archive the current saved recap revision and create formal follow-up tasks only when the advisor explicitly requests archiving that round. Use the round and revision supplied by the advisor or obtained through FindAdvisorVisits. If the revision changed, ask the advisor to review the new draft.';
   protected readonly schema = archiveInput;
 
-  protected async run(input: z.infer<typeof archiveInput>, { signal, turnId }: ExecutableToolContext) {
+  protected async run(input: z.infer<typeof archiveInput>, { signal, turnId }: WorkbenchContext) {
     if (!this.tasks.matches(turnId, { operation: 'archive', ...input })) {
       throw new AdvisorRecordError('invalid', 'The current request is bound to a different archive revision or round.');
     }
@@ -117,7 +121,7 @@ class UpdateAdvisorTask extends AdvisorVisitTool<typeof updateInput> {
   readonly description = 'Record progress or a status change only after the advisor explicitly asks to update a specific follow-up task. Read current task identity and revision first, and preserve the advisor’s description of the actual progress.';
   protected readonly schema = updateInput;
 
-  protected async run({ roundId: id, taskId, ...input }: z.infer<typeof updateInput>, { signal, turnId, toolCallId }: ExecutableToolContext) {
+  protected async run({ roundId: id, taskId, ...input }: z.infer<typeof updateInput>, { signal, turnId, toolCallId }: WorkbenchContext) {
     if (!this.tasks.matches(turnId, { operation: 'task', roundId: id, taskId, expectedRevision: input.expectedRevision })) {
       throw new AdvisorRecordError('invalid', 'The current request is bound to a different follow-up task or revision.');
     }

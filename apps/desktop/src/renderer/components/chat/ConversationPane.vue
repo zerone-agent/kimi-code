@@ -1,12 +1,12 @@
 <script setup lang="ts">
-import { parseComposerSnapshot, serializeMention, type ComposerDocumentSnapshot, reviveQuoteBlockLinks } from '@moonshot-ai/app-composer/model';
+import { createComposerSnapshot, textToDoc, parseComposerSnapshot, serializeMention, type ComposerDocumentSnapshot, reviveQuoteBlockLinks } from '@moonshot-ai/app-composer/model';
 import { computed, inject, nextTick, onMounted, onUnmounted, provide, ref, watch, type ComponentPublicInstance } from 'vue';
 import { useI18n } from 'vue-i18n';
 import type { ChatTurn, ConversationStatus, OpenMediaRequest, QueuedPromptView, TaskItem, TurnAttachment, UIQuestion } from '../../types';
 import type { QuestionResponse } from '../../api/types';
 import { useSidebarTabs } from '@moonshot-ai/app-core/composables';
 import { ChatPane, JumpToBottomPill, ErrorBoundary, Composer, WorkspaceTrustDialog, WorkspaceRecentSessions, ConversationToc, type ConversationTocItem, CreateEnvironmentPicker, CreateSourceBranchPicker, turnHasOutput, turnTocTitle } from '@moonshot-ai/app-components';
-import { HostNotice, WorkspaceIcon } from '@moonshot-ai/app-components/support';
+import { HostNotice, resolveCompactPhase, WorkspaceIcon } from '@moonshot-ai/app-components/support';
 import { hostsStore, sessionRuntimeStore } from '@moonshot-ai/app-client/stores';
 import ChatHeader from './ChatHeader.vue';
 import ViewToggles from './ViewToggles.vue';
@@ -46,7 +46,7 @@ import { FetchTurnFileChangesKey, ModelDisplayKey, ResolveAgentModelKey, Resolve
 import { sessionObservationOptions, toast, turnFileChangesFetcher, useKimiWebClient } from '@moonshot-ai/app-client/client';
 import { track } from '../../lib/track';
 import { useComposerAutoFocus, useDebugContextOverlay, useEscInterrupt, usePlugins, useWorkspaceTrust, useWorkspaceViews, useAppDialogs } from '@moonshot-ai/app-client/composables';
-import type { SelectionActionPayload } from '@moonshot-ai/app-client/lib';
+import { restoreSendDraftAtOrigin, seedEntriesForTurnAttachments, type SelectionActionPayload } from '@moonshot-ai/app-client/lib';
 import { panelApiKey } from '@moonshot-ai/app-client/panel';
 import type {
   ComposerCommandPayload,
@@ -97,7 +97,7 @@ const emit = defineEmits<{
   command: [payload: ComposerCommandPayload];
   interrupt: [];
   continue: [];
-  steerQueued: [index: number];
+  steerQueued: [promptId: string];
   login: [];
   configureModel: [];
   openMedia: [payload: OpenMediaRequest];
@@ -191,6 +191,8 @@ const turnActive = client.turnActive;
 const starting = client.isStartingFirstPrompt;
 const sessionLoading = client.sessionLoading;
 const compaction = client.compaction;
+const pendingCompaction = client.pendingCompaction;
+const compactPhase = computed(() => resolveCompactPhase(compaction.value, pendingCompaction?.value));
 const hasMoreMessages = client.hasMoreMessages;
 const loadingMore = client.loadingMoreMessages;
 const workspaces = computed(() => client.workspacesView.value.filter(ws => !props.workbenchWorkspaceIds?.has(ws.id)));
@@ -703,6 +705,7 @@ type ComposerHandle = {
   prependTaskPrompt?: (prompt: string) => boolean | void;
   insertPrompt?: (value: string, position?: 'start' | 'end' | 'replace') => boolean;
   submit?: () => void;
+  rememberInHistory?: (text: string, snapshot?: ComposerDocumentSnapshot) => void;
   insertQuote?: (quote: string, comment?: string, source?: string) => boolean | void;
   removeQuote?: (source: string, text: string) => boolean;
   insertPathMention?: (path: string, kind: 'file' | 'folder') => boolean | void;
@@ -734,6 +737,10 @@ function bindChatDock(el: RefArg): void {
       prependTaskPrompt:
         'prependTaskPrompt' in el && typeof el.prependTaskPrompt === 'function'
           ? el.prependTaskPrompt.bind(el)
+          : undefined,
+      rememberInHistory:
+        'rememberInHistory' in el && typeof el.rememberInHistory === 'function'
+          ? el.rememberInHistory.bind(el)
           : undefined,
       insertQuote:
         'insertQuote' in el && typeof el.insertQuote === 'function'
@@ -819,19 +826,47 @@ function handleEditMessage(payload: {
   emit('editMessage', { ...payload, text: reviveQuoteBlockLinks(payload.text) });
 }
 
-function handleEditQueued(index: number): void {
+async function handleEditQueued(promptId: string): Promise<void> {
   if (props.workbenchSkillPicker && !isComposerEmpty()) {
     toast({ layout: 'bar', mode: 'replace', variant: 'warning', title: '请先处理输入框中的内容，再编辑队列消息。', duration: 5000 });
     return;
   }
-  const item = props.queued?.[index];
-  const text = item?.editText ?? item?.text ?? '';
-  const loaded = loadComposerForEdit(text, item?.attachments, undefined, parseComposerSnapshot(item?.snapshot) ?? undefined);
-  if (loaded) client.unqueue(index);
+  const item = props.queued?.find((entry) => entry.id === promptId);
+  const originSid = client.activeSessionId.value ?? undefined;
+  const wasEmpty = isComposerEmpty();
+  if (item === undefined || item.editable === false || !(await client.unqueue(item.id))) return;
+  const text = item.editText ?? item.text;
+  const snapshot = parseComposerSnapshot(item.snapshot) ?? undefined;
+  if ((client.activeSessionId.value ?? undefined) === originSid) {
+    if (wasEmpty && !isComposerEmpty()) {
+      const entries = seedEntriesForTurnAttachments(item.attachments ?? []);
+      const remembered = snapshot ?? createComposerSnapshot(textToDoc(text, { reviveMentions: true }), entries, entries.map((entry) => entry.attId));
+      (dockedComposerRef.value ?? emptyComposerRef.value)?.rememberInHistory?.(text, remembered);
+      return;
+    }
+    loadComposerForEdit(text, item.attachments, undefined, snapshot);
+    return;
+  }
+  restoreSendDraftAtOrigin(originSid, {
+    text,
+    snapshot,
+    restoreEntries: snapshot === undefined ? seedEntriesForTurnAttachments(item.attachments ?? []) : undefined,
+  }, {
+    activeSessionId: () => client.activeSessionId.value ?? undefined,
+    composer: () => null,
+  });
 }
 
 function handleReorderQueue(payload: { from: number; to: number }): void {
-  void client.reorderQueue(payload.from, payload.to);
+  const ids = (props.queued ?? []).map((item) => item.id);
+  const moved = ids[payload.from];
+  if (moved === undefined || payload.from === payload.to) return;
+  const rest = ids.filter((id) => id !== moved);
+  void client.reorderQueue(moved, rest[payload.to]);
+}
+
+function handleCancelScheduledCompact(): void {
+  void client.cancelScheduledCompaction?.();
 }
 
 function handleQuestionAnswer(qid: string, resp: QuestionResponse): void {
@@ -1312,6 +1347,7 @@ defineExpose({ revealWorkbenchTurn, loadComposerForEdit, prependComposerTaskProm
               :loading-more-error="loadingMoreError"
               :is-following="following"
               :queued="queued"
+              :pending-compaction="pendingCompaction"
               :interrupted-turn-id="interruptedTurnId"
               :turn-failed="turnFailed"
               :turn-error="turnError"

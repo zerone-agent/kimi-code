@@ -40,7 +40,7 @@ export interface ComposerCommandPayload {
 export type ComposerEmits = {
   submit: [payload: ComposerSubmitPayload];
   steer: [payload: ComposerSteerPayload];
-  steerQueued: [index: number];
+  steerQueued: [promptId: string];
   command: [payload: ComposerCommandPayload];
   interrupt: [];
   focusGoal: [];
@@ -59,7 +59,7 @@ import BrowserReferenceDetails from './BrowserReferenceDetails.vue';
 import ContextSummaryBody, { resolveCompactPhase } from './ContextSummaryBody.vue';
 import { useBrowserReferenceDetails } from './browserReferenceDetails';
 import { BrowserScreenshotRecovery } from '@moonshot-ai/app-client/lib';
-import { useComposerBrowserReferenceHost, restoreBrowserCaptureBookmark, browserReferenceAnchor, type BrowserCaptureResource } from './browserReferences';
+import { useComposerBrowserReferenceHost, restoreBrowserCaptureBookmark, browserMentionReference, browserReferenceAnchor, type BrowserCaptureResource } from './browserReferences';
 import type { BrowserCapture, BrowserReference } from '@moonshot-ai/app-core/browser-reference';
 import { newAttId } from '@moonshot-ai/app-composer/features/attachment';
 import { composerSnapshotDocument, docToText, parsePastedTextLinks, serializePastedText } from '@moonshot-ai/app-composer/model';
@@ -105,6 +105,7 @@ import {
   type AttachmentInventoryState,
 } from '@moonshot-ai/app-composer/features/attachment';
 import { startMentionSelectionSync } from '@moonshot-ai/app-composer/features/mention';
+import { resolveComposerLinkTitle } from './linkTitleResolver';
 import { mayStartWithSlashCommand, parseAttachmentLinks, removeAttachmentLinks, rewriteAttachmentLinksForSubmit, serializeAttachment, stripAttachmentLinks, submitNormalizedText } from '@moonshot-ai/app-composer/model';
 import {
   applyEntryPatch,
@@ -221,9 +222,10 @@ const stopButtonVisible = computed(() =>
     : working.value || client.activeSessionEnvironment.value === 'settingUp',
 );
 const starting = client.isStartingFirstPrompt;
+const sending = computed(() => !isSideChat.value && client.inFlight.value);
 const queued = client.queued;
 const compacting = computed(() => client.compaction?.value?.status === 'running');
-const compactPhase = computed(() => resolveCompactPhase(client.compaction?.value, queued?.value));
+const compactPhase = computed(() => resolveCompactPhase(client.compaction?.value, client.pendingCompaction?.value));
 const searchFiles = client.searchFiles;
 const uploadImage = client.uploadImage;
 const status = client.status;
@@ -807,6 +809,7 @@ onMounted(() => {
       return name ? { name, removeLabel: '移除技能 ' + name } : undefined;
     },
     pastedTextMeta: (lineCount) => t('composer.pastedTextLines', { n: lineCount }, lineCount),
+    resolveLinkTitle: resolveComposerLinkTitle,
     sessionLinks: {
       enabled: () => client.sessionMentionsAvailable.value,
       title: client.sessionLinkTitle,
@@ -1048,7 +1051,7 @@ function armGoalMode(): void {
 function insertMentionEntry(entry: MentionEntry, range: { start: number; end: number }): void {
   if (entry.kind === 'browser') {
     const capture = browserCaptures.value.find((candidate) => candidate.id === entry.captureId);
-    if (capture !== undefined) editor?.insertBrowserReference(capture, { id: `br_${randomUUID()}`, captureId: capture.id }, range);
+    if (capture !== undefined) editor?.insertBrowserReference(capture, browserMentionReference(capture.id, browserReferences.value, `br_${randomUUID()}`), range);
     return;
   }
   if (entry.kind === 'attachment') {
@@ -2115,21 +2118,47 @@ function passSubmitGate(): boolean {
   return true;
 }
 
+function dispatchBuiltinCommand(
+  decision: Extract<SubmitDecision, { kind: 'builtin-command' }>,
+  snapshot: ComposerDocumentSnapshot | undefined,
+  restoreEntries: AttachmentEntry[],
+): void {
+  const departurePills = decision.leave
+    ? parseAttachmentLinks(editor?.getText() ?? '').map((match) => match.attrs)
+    : [];
+  resetAfterDispatch(preserveDispatchPolicy);
+  if (decision.leave) {
+    persistPillsForDeparture(restoreEntries, departurePills);
+    emit('command', { cmd: decision.cmd, attachments: [], restoreText: decision.restoreText, restoreEntries, snapshot });
+    return;
+  }
+  const restorePills = preserveAttachmentPills();
+  restorePills();
+  emit('command', { cmd: decision.cmd, attachments: [], restoreText: decision.restoreText, restoreEntries, snapshot, editText: decision.editText });
+}
+
 function handleRunningSend(delivery: 'steer' | 'queue'): void {
+  if (sending.value) return;
   const decision = currentSubmitDecision();
+  const isCompact = decision.kind === 'builtin-command' && (decision.cmd === '/compact' || decision.cmd.startsWith('/compact '));
   if (
+    !isCompact &&
     decision.kind !== 'submit' &&
     decision.kind !== 'multi-skill-activation' &&
     !(decision.kind === 'prompt-command' && decision.target === 'main')
   ) {
     return;
   }
-  if (!passSubmitGate()) return;
+  if (isBlockedByProjectTrust(decision) || !passSubmitGate()) return;
   const snapshot = editor?.getSnapshot();
   const restoreEntries = snapshotAttachmentEntries(activeAttachmentEntries.value);
   history.push(decision.historyText, snapshot);
   historyEntrySnapshot = null;
   if (props.deferSubmitReset !== true || decision.kind === 'prompt-command') clearAfterDispatch();
+  if (decision.kind === 'builtin-command') {
+    dispatchBuiltinCommand(decision, snapshot, restoreEntries);
+    return;
+  }
   if (decision.kind === 'prompt-command') {
     emit('command', { cmd: decision.cmd, attachments: decision.attachments, restoreText: decision.restoreText, restoreEntries, snapshot, editText: decision.editText, delivery });
     return;
@@ -2216,18 +2245,7 @@ function handleSubmit(): void {
     }
 
     case 'builtin-command': {
-      const departurePills = decision.leave
-        ? parseAttachmentLinks(editor?.getText() ?? '').map((match) => match.attrs)
-        : [];
-      resetAfterDispatch(preserveDispatchPolicy);
-      if (decision.leave) {
-        persistPillsForDeparture(restoreEntries, departurePills);
-        emit('command', { cmd: decision.cmd, attachments: [], restoreText: decision.restoreText, restoreEntries, snapshot });
-        return;
-      }
-      const restorePills = preserveAttachmentPills();
-      restorePills();
-      emit('command', { cmd: decision.cmd, attachments: [], restoreText: decision.restoreText, restoreEntries, snapshot, editText: decision.editText });
+      dispatchBuiltinCommand(decision, snapshot, restoreEntries);
       return;
     }
 
@@ -2348,7 +2366,7 @@ function handleKeydown(e: KeyboardEvent): boolean {
       slashActive.value = (slashActive.value - 1 + slashItems.value.length) % slashItems.value.length;
       return true;
     }
-    if (e.key === 'Enter') {
+    if (e.key === 'Enter' && !e.metaKey && !e.ctrlKey) {
       e.preventDefault();
       const item = slashItems.value[slashActive.value];
       if (item) selectSlashCommand(item);
@@ -2422,7 +2440,8 @@ function handleKeydown(e: KeyboardEvent): boolean {
   if (e.key === 's' && (e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey) {
     e.preventDefault();
     if (!isSideChat.value && !e.repeat && running.value) {
-      if (queued.value.length > 0) emit('steerQueued', 0);
+      const head = queued.value[0];
+      if (head !== undefined) emit('steerQueued', head.id);
       else handleSteer();
     }
     return true;
@@ -2691,7 +2710,11 @@ watch(uiDocument, async (_next, previous, onCleanup) => {
 
 const isEmpty = () => text.value.trim().length === 0 && activeAttachmentEntries.value.length === 0;
 
-defineExpose({ loadForEdit, prependTaskPrompt, insertPrompt, submit: handleSubmit, insertQuote, removeQuote, insertScreenshotAnnotation, insertPathMention, addFiles, loadAttachmentsForEdit, restoreDraftEntries, focus, openModelMenu: (targetSid?: string) => { if (!dropdownOpen.value) toggleDropdown(targetSid); }, closeOverlays, anyPopupOpen, isEmpty, clearAfterDispatch });
+function rememberInHistory(text: string, snapshot?: ComposerDocumentSnapshot): void {
+  history.push(text, snapshot);
+}
+
+defineExpose({ loadForEdit, prependTaskPrompt, insertPrompt, submit: handleSubmit, removeQuote, rememberInHistory, insertQuote, insertScreenshotAnnotation, insertPathMention, addFiles, loadAttachmentsForEdit, restoreDraftEntries, focus, openModelMenu: (targetSid?: string) => { if (!dropdownOpen.value) toggleDropdown(targetSid); }, closeOverlays, anyPopupOpen, isEmpty, clearAfterDispatch });
 
 function hasAnyToolbarMenuOpen(): boolean {
   return dropdownOpen.value || permDropdownOpen.value || ctxCardOpen.value || addMenuOpen.value;
@@ -2973,11 +2996,12 @@ const ctxTooltip = computed(() => {
   const maxRaw = status.value?.ctxMax ?? 0;
   const used = formatTokens(usedRaw);
   const max = formatTokens(maxRaw);
-  if (contextInspectorEnabled.value && maxRaw > 0) {
-    const remaining = formatTokens(Math.max(0, maxRaw - usedRaw));
-    return t('inspector.ringTooltipWithMax', { used, remaining, max, pct: pct.value });
-  }
-  return t('status.ctxTooltip', { used, max, pct: pct.value });
+  const base = contextInspectorEnabled.value && maxRaw > 0
+    ? t('inspector.ringTooltipWithMax', { used, remaining: formatTokens(Math.max(0, maxRaw - usedRaw)), max, pct: pct.value })
+    : t('status.ctxTooltip', { used, max, pct: pct.value });
+  if (compactPhase.value === 'queued') return `${t('inspector.compactQueued')} · ${base}`;
+  if (compactPhase.value === 'compacting') return `${t('inspector.compactingContext')} · ${base}`;
+  return base;
 });
 
 const canOpenContextDetail = computed(() => Boolean(panelApi?.openContext));
@@ -3046,6 +3070,11 @@ watch(
 function handleCompactFromCard(): void {
   closeCtxCard();
   emit('command', { cmd: '/compact', attachments: [], preserveDraft: true });
+}
+
+function handleCancelScheduledCompact(): void {
+  closeCtxCard();
+  void client.cancelScheduledCompaction?.();
 }
 
 function handleOpenContextDetail(): void {
@@ -4001,7 +4030,7 @@ watch(() => client.activeSessionId.value, () => { closeDropdown(); closePermDrop
                 ref="ctxBtnRef"
                 type="button"
                 class="ctx-group ctx-trigger"
-                :class="{ open: ctxCardOpen }"
+                :class="{ open: ctxCardOpen, 'is-queued': compactPhase === 'queued' }"
                 aria-haspopup="dialog"
                 :aria-expanded="ctxCardOpen"
                 :aria-label="ctxTooltip"
@@ -4009,6 +4038,7 @@ watch(() => client.activeSessionId.value, () => { closeDropdown(); closePermDrop
                 @keydown="onCtxCardKeydown"
               >
                 <ContextRing :pct="pct" :indeterminate="compacting" />
+                <Icon v-if="compactPhase === 'queued'" class="ctx-queued-icon" name="clock" size="sm" />
               </button>
               <span
                 v-else
@@ -4175,6 +4205,7 @@ watch(() => client.activeSessionId.value, () => { closeDropdown(); closePermDrop
               :can-open-detail="canOpenContextDetail"
               show-divider
               @compact="handleCompactFromCard"
+              @cancel-compact="handleCancelScheduledCompact"
               @open-detail="handleOpenContextDetail"
             />
           </Menu>
@@ -5112,6 +5143,15 @@ watch(() => client.activeSessionId.value, () => { closeDropdown(); closePermDrop
 }
 .ctx-trigger.open {
   background: var(--color-accent-soft);
+}
+.ctx-trigger.is-queued {
+  padding-right: var(--space-1-5);
+  padding-left: var(--space-1-5);
+  border-radius: var(--radius-md);
+  background: var(--color-fill-1);
+}
+.ctx-queued-icon {
+  color: var(--color-text-muted);
 }
 .ctx-trigger:focus-visible {
   outline: none;

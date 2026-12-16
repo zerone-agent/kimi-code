@@ -7,6 +7,7 @@ import type { AttachmentInventoryState } from '../features/attachment/inventory'
 import type { WorkModePillSpec } from './workModePill';
 import type { TextFieldLike } from './textField';
 import type { PastedTextMeta } from '../features/pasted-text/pill';
+import type { LinkTitleResolver } from '../features/link/metadata';
 
 export interface ComposerEditorOptions {
   initialText: string;
@@ -22,6 +23,7 @@ export interface ComposerEditorOptions {
   onCompositionEnd?: () => void;
   pastedTextMeta?: PastedTextMeta;
   skillPill?: (attrs: MentionAttrs | PastedTextAttrs) => { name: string; removeLabel: string } | undefined;
+  resolveLinkTitle?: LinkTitleResolver;
   sessionLinks?: {
     enabled?: () => boolean;
     title: (sessionId: string) => string | undefined;

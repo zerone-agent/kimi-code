@@ -1,3 +1,6 @@
+import { executeWorkbenchAction, type WorkbenchTool, type WorkbenchPreparation } from '#/agent/tools/workbenchAction';
+import type { ToolPrepareContext } from '@moonshot-ai/core/tool/types';
+import { syntheticToolFailure } from '#/agent/toolExecutor/toolPrepared';
 import { z } from 'zod';
 
 import { createDecorator } from '#/_base/di/instantiation';
@@ -8,16 +11,15 @@ import {
 import { ISessionContext } from '#/session/sessionContext/sessionContext';
 import { toInputJsonSchema } from '#/tool/input-schema';
 import { literalRulePattern } from '#/tool/rule-match';
-import type { AgentTool, ToolExecution } from '#/tool/toolContract';
 import { IAdvisorTaskContext, type AdvisorTaskContext } from './advisorTaskContext';
 
 type Analysis = z.infer<typeof submitFollowupAnalysisSchema>;
 type Preparation = z.infer<typeof submitFollowupPreparationSchema>;
 
-const ISubmitFollowupAnalysis = createDecorator<AgentTool<Analysis>>('submitFollowupAnalysis');
-const ISubmitFollowupPreparation = createDecorator<AgentTool<Preparation>>('submitFollowupPreparation');
+const ISubmitFollowupAnalysis = createDecorator<WorkbenchTool<Analysis>>('submitFollowupAnalysis');
+const ISubmitFollowupPreparation = createDecorator<WorkbenchTool<Preparation>>('submitFollowupPreparation');
 
-class SubmitFollowupAnalysis implements AgentTool<Analysis> {
+class SubmitFollowupAnalysis implements WorkbenchTool<Analysis> {
   declare readonly _serviceBrand: undefined;
 
   readonly name = 'SubmitFollowupAnalysis';
@@ -30,32 +32,34 @@ class SubmitFollowupAnalysis implements AgentTool<Analysis> {
     @IAdvisorTaskContext private readonly tasks: AdvisorTaskContext,
   ) {}
 
-  resolveExecution(args: Analysis): ToolExecution {
+  readonly execute = executeWorkbenchAction;
+
+  prepare({ args }: ToolPrepareContext<Analysis>): WorkbenchPreparation {
     const parsed = submitFollowupAnalysisSchema.safeParse(args);
     if (!parsed.success || this.session.securitiesWorkbenchRole !== 'advisor') {
-      return { isError: true, output: 'Follow-up analysis requires valid input and an investment advisor workbench.' };
+      return syntheticToolFailure('Follow-up analysis requires valid input and an investment advisor workbench.', undefined);
     }
-    return {
-      approvalRule: literalRulePattern(this.name, ''),
-      execute: async ({ signal, toolCallId, turnId }) => {
-        if (!this.tasks.matches(turnId, { operation: 'analysis' })) {
-          return { isError: true, output: 'The current request is bound to a different workbench task.' };
-        }
-        try {
-          const item = await this.followups.submit({
-            projectId: this.session.workspaceId, sessionId: this.session.sessionId, toolCallId, turnId,
-          }, { type: 'analysis', ...parsed.data }, signal);
-          return { output: JSON.stringify({ type: item.type, resultId: item.id }) };
-        } catch {
-          signal.throwIfAborted();
-          return { isError: true, output: 'The analysis could not be saved. Check that all referenced customers belong to this project.' };
-        }
-      },
-    };
+    return { type: 'execute', prepared: {
+        approvalRule: literalRulePattern(this.name, ''),
+        run: async ({ signal, toolCallId, turnId }) => {
+          if (!this.tasks.matches(turnId, { operation: 'analysis' })) {
+            return { isError: true, output: 'The current request is bound to a different workbench task.' };
+          }
+          try {
+            const item = await this.followups.submit({
+              projectId: this.session.workspaceId, sessionId: this.session.sessionId, toolCallId, turnId,
+            }, { type: 'analysis', ...parsed.data }, signal);
+            return { output: JSON.stringify({ type: item.type, resultId: item.id }) };
+          } catch {
+            signal.throwIfAborted();
+            return { isError: true, output: 'The analysis could not be saved. Check that all referenced customers belong to this project.' };
+          }
+        },
+    } };
   }
 }
 
-class SubmitFollowupPreparation implements AgentTool<Preparation> {
+class SubmitFollowupPreparation implements WorkbenchTool<Preparation> {
   declare readonly _serviceBrand: undefined;
 
   readonly name = 'SubmitFollowupPreparation';
@@ -68,30 +72,32 @@ class SubmitFollowupPreparation implements AgentTool<Preparation> {
     @IAdvisorTaskContext private readonly tasks: AdvisorTaskContext,
   ) {}
 
-  resolveExecution(args: Preparation): ToolExecution {
+  readonly execute = executeWorkbenchAction;
+
+  prepare({ args }: ToolPrepareContext<Preparation>): WorkbenchPreparation {
     const parsed = submitFollowupPreparationSchema.safeParse(args);
     if (!parsed.success || this.session.securitiesWorkbenchRole !== 'advisor') {
-      return { isError: true, output: 'Follow-up preparation requires valid input and an investment advisor workbench.' };
+      return syntheticToolFailure('Follow-up preparation requires valid input and an investment advisor workbench.', undefined);
     }
-    return {
-      approvalRule: literalRulePattern(this.name, parsed.data.customerId),
-      execute: async ({ signal, toolCallId, turnId }) => {
-        if (!this.tasks.matches(turnId, { operation: 'preparation', ...parsed.data })) {
-          return { isError: true, output: 'The current request is bound to a different workbench task or customer.' };
-        }
-        try {
-          const item = await this.followups.submit({
-            projectId: this.session.workspaceId, sessionId: this.session.sessionId, toolCallId, turnId,
-          }, { type: 'preparation', ...parsed.data }, signal);
-          return { output: JSON.stringify({
-            type: item.type, resultId: item.id, ...(item.type === 'preparation' ? { roundId: item.roundId } : {}),
-          }) };
-        } catch {
-          signal.throwIfAborted();
-          return { isError: true, output: 'The suggestion could not be saved. Check the customer and round in this project.' };
-        }
-      },
-    };
+    return { type: 'execute', prepared: {
+        approvalRule: literalRulePattern(this.name, parsed.data.customerId),
+        run: async ({ signal, toolCallId, turnId }) => {
+          if (!this.tasks.matches(turnId, { operation: 'preparation', ...parsed.data })) {
+            return { isError: true, output: 'The current request is bound to a different workbench task or customer.' };
+          }
+          try {
+            const item = await this.followups.submit({
+              projectId: this.session.workspaceId, sessionId: this.session.sessionId, toolCallId, turnId,
+            }, { type: 'preparation', ...parsed.data }, signal);
+            return { output: JSON.stringify({
+              type: item.type, resultId: item.id, ...(item.type === 'preparation' ? { roundId: item.roundId } : {}),
+            }) };
+          } catch {
+            signal.throwIfAborted();
+            return { isError: true, output: 'The suggestion could not be saved. Check the customer and round in this project.' };
+          }
+        },
+    } };
   }
 }
 

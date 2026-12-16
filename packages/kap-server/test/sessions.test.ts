@@ -8,9 +8,10 @@ import { dirname, join } from 'node:path';
 import { setTimeout as slowDisk } from 'node:timers/promises';
 import { inflateRawSync } from 'node:zlib';
 import { ISessionMediaStore } from '@moonshot-ai/agent-core-v2/agent/media/sessionMediaStore';
-import { mcpResultToExecutableOutput } from '@moonshot-ai/agent-core-v2/agent/mcp/output';
+import { mcpResultToToolResultData } from '@moonshot-ai/agent-core-v2/agent/mcp/output';
 import { renderToolResultForModel } from '@moonshot-ai/agent-core-v2/agent/contextMemory/toolResultRender';
 import { IReadTool, ReadInputSchema, type ReadInput } from '@moonshot-ai/agent-core-v2/agent/tools/os/read/read';
+import { ToolExecutor } from '@moonshot-ai/core/tool/tool-executor';
 
 import { bashPathOf, createGitWorktree, deferred, FAKE_MCP_SERVER, fakeMcpServer, removeDirectory, slashPathOf, until } from '@moonshot-ai/testkit/fixtures';
 import type { KapFrame, KapHarness, KapItem } from '@moonshot-ai/testkit/kap';
@@ -158,6 +159,43 @@ function goalContinuationStarts(events: readonly Event2<any>[]): readonly Event2
 
 function git(cwd: string, ...args: string[]): void {
   execFileSync('git', args, { cwd, stdio: ['ignore', 'pipe', 'pipe'] });
+}
+
+async function executeWorkbenchTool(
+  tool: ConstructorParameters<typeof ToolExecutor>[0][number],
+  args: unknown,
+  toolCallId: string,
+  signal?: AbortSignal,
+) {
+  const executor = new ToolExecutor([tool]);
+  const handler = executor.execute(
+    { type: 'function', id: toolCallId, name: tool.name, arguments: JSON.stringify(args) },
+    { origin: 'loop', turnId: 1 },
+  );
+  if (signal?.aborted) await handler.stop(signal.reason);
+  const result = await handler.wait();
+  signal?.throwIfAborted();
+  const output = result.content.map(part => part.type === 'text' ? part.text : '').join('');
+  return { output, isError: result.outcome.type !== 'success' || handler.fields()['isError'] === true };
+}
+
+async function executeReadTool(
+  reader: IReadTool,
+  args: ReadInput,
+  toolCallId: string,
+): Promise<{ readonly output: string; readonly note?: string }> {
+  const executor = new ToolExecutor([reader]);
+  const handler = executor.execute(
+    { type: 'function', id: toolCallId, name: reader.name, arguments: JSON.stringify(args) },
+    { origin: 'loop', turnId: 1 },
+  );
+  const result = await handler.wait();
+  if (result.outcome.type !== 'success') {
+    throw new Error(`Read failed: ${JSON.stringify(result.outcome)}`);
+  }
+  const output = result.content.map((part) => (part.type === 'text' ? part.text : '')).join('');
+  const note = handler.fields()['note'];
+  return { output, ...(typeof note === 'string' ? { note } : {}) };
 }
 
 describe('server-v2 /api/v1/sessions', () => {
@@ -686,9 +724,7 @@ describe('server-v2 /api/v1/sessions', () => {
     const call = async (sessionId: string, name: string, args: object) => {
       const tool = await toolFor(sessionId, name);
       if (!tool) throw new Error(`Missing tool ${name}`);
-      const execution = await tool.resolveExecution(args);
-      if (execution.isError) throw new Error(JSON.stringify(execution.output));
-      return execution.execute({ turnId: 1, toolCallId: 'custom-workbench-test', signal: new AbortController().signal });
+      return executeWorkbenchTool(tool, args, 'custom-workbench-test');
     };
     const editorTool = await toolFor(first, 'EditCustomWorkbench');
     expect(editorTool?.parameters).toMatchObject({ type: 'object', properties: { action: { enum: ['read', 'update'] } } });
@@ -821,9 +857,7 @@ describe('server-v2 /api/v1/sessions', () => {
       if (!session) throw new Error('Missing workbench session');
       const tool = (await ensureMainAgent(session)).accessor.get(IAgentToolRegistryService).resolve(name);
       if (!tool) throw new Error(`Missing tool ${name}`);
-      const execution = await tool.resolveExecution(args);
-      if (execution.isError) return execution;
-      return execution.execute({ turnId: 1, toolCallId: `record-form-${++sequence}`, signal: new AbortController().signal });
+      return executeWorkbenchTool(tool, args, `record-form-${++sequence}`);
     }
     const update = (expected_revision: number, patch: object) =>
       invoke(editor, 'EditCustomWorkbench', { action: 'update', expected_revision, patch });
@@ -832,7 +866,7 @@ describe('server-v2 /api/v1/sessions', () => {
     const registry = (await ensureMainAgent(editorSession)).accessor.get(IAgentToolRegistryService);
     const registration = registry.register({
       name: 'mcp__example__lookup', description: 'Lookup', parameters: { type: 'object', properties: { topic: { type: 'string' } } },
-      resolveExecution: () => { throw new Error('Discovery should not invoke the tool'); },
+      execute: () => { throw new Error('Discovery should not invoke the tool'); },
     }, { source: 'mcp' });
     const catalog = await invoke(editor, 'EditCustomWorkbench', { action: 'read' });
     registration.dispose();
@@ -927,9 +961,7 @@ describe('server-v2 /api/v1/sessions', () => {
     const tool = (await ensureMainAgent(session)).accessor.get(IAgentToolRegistryService).resolve('RunCustomWorkbench');
     if (!tool) throw new Error('Missing business tool');
     const invoke = async (args: object) => {
-      const execution = await tool.resolveExecution(args);
-      if (execution.isError) return execution;
-      return execution.execute({ turnId: 1, toolCallId: 'read-binding', signal: new AbortController().signal });
+      return executeWorkbenchTool(tool, args, 'read-binding');
     };
     const catalog = await invoke({ action: 'describe' });
     if (typeof catalog.output !== 'string') throw new Error('Missing query catalog');
@@ -1123,25 +1155,13 @@ describe('server-v2 /api/v1/sessions', () => {
     expect(await toolFor(unrelated.body.data.id)).toBeUndefined();
     const otherTool = await toolFor(otherSession.body.data.id);
     expect(otherTool).toBeDefined();
-    const foreignLookup = await otherTool!.resolveExecution({ customerId: customer.body.data.id });
-    if (foreignLookup.isError) throw new Error('Customer lookup did not start');
-    const foreignResult = await foreignLookup.execute({
-      turnId: 1,
-      toolCallId: 'find-foreign-customer',
-      signal: new AbortController().signal,
-    });
+    const foreignResult = await executeWorkbenchTool(otherTool!, { customerId: customer.body.data.id }, 'find-foreign-customer');
     expect(foreignResult.output).toBe(JSON.stringify({ customers: [], total: 0, nextOffset: null }));
 
     for (const id of [first.body.data.id, second.body.data.id]) {
       const tool = await toolFor(id);
       expect(tool).toBeDefined();
-      const execution = await tool!.resolveExecution({ name: '测试客户' });
-      if (execution.isError) throw new Error('Customer lookup did not start');
-      const result = await execution.execute({
-        turnId: 1,
-        toolCallId: 'find-customer',
-        signal: new AbortController().signal,
-      });
+      const result = await executeWorkbenchTool(tool!, { name: '测试客户' }, 'find-customer');
       expect(result.isError).not.toBe(true);
       expect(result.output).toContain(customer.body.data.id);
       expect(result.output).toContain(duplicate.body.data.id);
@@ -1157,9 +1177,7 @@ describe('server-v2 /api/v1/sessions', () => {
     async function submit(id: string, name: string, input: unknown, toolCallId: string, signal = new AbortController().signal) {
       const tool = await toolFor(id, name);
       if (!tool) throw new Error('Missing follow-up tool');
-      const execution = await tool.resolveExecution(input);
-      if (execution.isError) throw new Error('Follow-up tool did not start');
-      return execution.execute({ turnId: 1, toolCallId, signal });
+      return executeWorkbenchTool(tool, input, toolCallId, signal);
     }
     const prep = await submit(first.body.data.id, 'SubmitFollowupPreparation', preparationInput, 'prep');
     expect(prep.isError).not.toBe(true);
@@ -2254,6 +2272,7 @@ describe('server-v2 /api/v1/sessions', () => {
       switchManagedWorkspace: async () => ({ kind: 'error', message: 'unused' }),
       resolveTokenProvider: () => ({ getAccessToken: async () => 'test-token' }),
       getCachedAccessToken: async () => 'test-token',
+      getTelemetryIdentity: async () => null,
       getRegion: () => 'mainland-cn',
       getRegionAsync: async () => 'mainland-cn',
     };
@@ -3675,16 +3694,18 @@ describe('server-v2 /api/v1/sessions', () => {
       .get(IAgentLifecycleService)
       .create({ agentId: MAIN_AGENT_ID });
     const agent = session.accessor.get(IAgentLifecycleService).handleOf(MAIN_AGENT_ID)!;
-    const begin = vi
-      .spyOn(agent.accessor.get(IAgentFullCompactionService), 'begin')
-      .mockReturnValue(false);
+    const submitManual = vi
+      .spyOn(agent.accessor.get(IAgentFullCompactionService), 'submitManual')
+      .mockImplementation(() => {
+        throw new Error2(ErrorCodes.COMPACTION_UNABLE, 'A compaction is already running. Wait for it to finish, then retry.');
+      });
 
     try {
       const response = await postJson<null>(`/api/v1/sessions/${id}:compact`, { instruction: 'keep the plan' });
       expect(response.body.code).toBe(40910);
-      expect(begin).toHaveBeenCalledWith({ source: 'manual', instruction: 'keep the plan' });
+      expect(submitManual).toHaveBeenCalledWith({ instruction: 'keep the plan' });
     } finally {
-      begin.mockRestore();
+      submitManual.mockRestore();
     }
   });
 
@@ -4116,7 +4137,7 @@ describe('server-v2 /api/v1/sessions', () => {
     const core = (server as RunningServer).core;
     const session = getLiveSessionById(core.accessor, parentId)!;
     const body = '😀'.repeat(600) + '\n' + Array.from({ length: 30 }, (_, i) => `line ${String(i)} é`).join('\n');
-    const output = await mcpResultToExecutableOutput({
+    const output = await mcpResultToToolResultData({
       isError: false,
       content: [{ type: 'resource', resource: {
         uri: 'example://report', mimeType: 'text/plain', blob: Buffer.from(body).toString('base64'),
@@ -4129,11 +4150,8 @@ describe('server-v2 /api/v1/sessions', () => {
     await sourceAgents.create({ agentId: MAIN_AGENT_ID });
     let reader = sourceAgents.handleOf(MAIN_AGENT_ID)!.accessor.get(IReadTool);
     let args: ReadInput | undefined = { path: reference, max_chars: 1000 };
-    const firstExecution = await reader.resolveExecution(args);
-    if (firstExecution.isError === true) throw new Error(JSON.stringify(firstExecution.output));
-    const first = await firstExecution.execute({ turnId: 1, toolCallId: 'read-first', signal: new AbortController().signal });
-    expect(first.isError).not.toBe(true);
-    let recovered = (first.output as string).replaceAll(/^\d+\t/gm, '');
+    const first = await executeReadTool(reader, args, 'read-first');
+    let recovered = first.output.replaceAll(/^\d+\t/gm, '');
     const firstNext = /Next Read: (\{[^\n]*\})/.exec(first.note ?? '')?.[1];
     expect(firstNext).toBeDefined();
     args = ReadInputSchema.parse(JSON.parse(firstNext!));
@@ -4149,12 +4167,9 @@ describe('server-v2 /api/v1/sessions', () => {
     let pages = 0;
     while (args !== undefined && pages < 80) {
       expect(args.path).toBe(reference);
-      const execution = await reader.resolveExecution(args);
-      if (execution.isError === true) throw new Error(JSON.stringify(execution.output));
-      const read = await execution.execute({ turnId: 1, toolCallId: `read-${String(pages++)}`, signal: new AbortController().signal });
-      expect(read.isError).not.toBe(true);
+      const read = await executeReadTool(reader, args, `read-${String(pages++)}`);
       if ((args.column_offset ?? 0) === 0) recovered += '\n';
-      recovered += (read.output as string).replaceAll(/^\d+\t/gm, '');
+      recovered += read.output.replaceAll(/^\d+\t/gm, '');
       const next = /Next Read: (\{[^\n]*\})/.exec(read.note ?? '')?.[1];
       args = next === undefined ? undefined : ReadInputSchema.parse(JSON.parse(next));
     }
@@ -4388,15 +4403,11 @@ describe('server-v2 /api/v1/sessions', () => {
 
     const resumed = await resumeSessionById((server as RunningServer).core.accessor, sessionId);
     const resumedMain = resumed!.accessor.get(IAgentLifecycleService).handleOf(MAIN_AGENT_ID)!;
-    const execution = await resumedMain.accessor.get(IReadTool).resolveExecution({ path: filePath });
-    expect(execution.isError, JSON.stringify(execution)).not.toBe(true);
-    if (execution.isError) return;
-    const read = await execution.execute({
-      turnId: 1,
-      toolCallId: 'read-legacy-acp',
-      signal: new AbortController().signal,
-    });
-    expect(read.isError).not.toBe(true);
+    const read = await executeReadTool(
+      resumedMain.accessor.get(IReadTool),
+      { path: filePath },
+      'read-legacy-acp',
+    );
     expect(read.output).toContain('legacy ACP read');
     expect(resumedMain.accessor.get(IAgentEnvironmentBindingService).current).toEqual({
       environmentId: 'local',

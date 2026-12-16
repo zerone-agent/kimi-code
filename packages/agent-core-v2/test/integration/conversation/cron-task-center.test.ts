@@ -1,3 +1,4 @@
+import { IAgentTaskLifecycleBridge } from '#/agent/task/taskLifecycle';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -11,7 +12,7 @@ import { IAgentTaskService } from '#/agent/task/task';
 import { StorageError, StorageErrors } from '#/persistence/interface/storage';
 import { IAgentMediaResolverService } from '#/agent/media/mediaResolver';
 import { ISessionMediaStore } from '#/agent/media/sessionMediaStore';
-import { mcpResultToExecutableOutput } from '#/agent/mcp/output';
+import { mcpResultToToolResultData } from '#/agent/mcp/output';
 import { IAgentToolRegistryService } from '#/agent/toolRegistry/toolRegistry';
 import { shapeTool } from '../../harness/toolResultShapes';
 import { IWireService } from '#/wire/wire';
@@ -474,8 +475,8 @@ test.for([false, true])('recovers a completed synchronous swarm and accepts late
   const clock = join(home.workspace, 'clock');
   writeFileSync(clock, '1800000000000');
   const cronConfig = { clock: 'file:' + clock, manualTick: true, noJitter: true };
-  const agent: TestAgentContext = createTestAgent({ model }, swarmServices(async ({ callerAgentId, tasks }) => {
-    const members = new SwarmMemberTasks(agent.dispatcher, callerAgentId, tasks);
+  const agent: TestAgentContext = createTestAgent({ model }, swarmServices(async ({ tasks }) => {
+    const members = new SwarmMemberTasks(agent.get(IAgentTaskLifecycleBridge), tasks);
     return tasks.map((task, index) => {
       const agentId = `member-${index + 1}`;
       members.started(task, { agentId, profileName: task.profileName, completion: Promise.resolve({ result: 'Reviewed.' }) });
@@ -629,7 +630,7 @@ test.for(['notify', 'suppress'] as const)('tracks the result notice of a detache
 
 test('records only current-session media from the scheduled tool output live and after replay', async ({ agent, model }) => {
   const store = agent.get(ISessionMediaStore);
-  const published = await mcpResultToExecutableOutput({ isError: false, content: [{ type: 'image', mimeType: 'image/png', data: ONE_PIXEL_PNG_BASE64 }] }, 'mcp__example__image', { attachmentStore: store });
+  const published = await mcpResultToToolResultData({ isError: false, content: [{ type: 'image', mimeType: 'image/png', data: ONE_PIXEL_PNG_BASE64 }] }, 'mcp__example__image', { attachmentStore: store });
   if (!Array.isArray(published.output)) throw new Error('Expected MCP image output');
   const image = published.output.find((part) => part.type === 'image_url');
   if (!image) throw new Error('Expected MCP image reference');
@@ -732,7 +733,7 @@ test.for(['approved', 'rejected'] as const)('recovers the %s decision on the bac
 
 test.for(['answered', 'rejected'])('isolates a damaged attachment from verified evidence and other executions during replay (%s)', async (decision, { agent, model }) => {
   const store = agent.get(ISessionMediaStore);
-  const published = await mcpResultToExecutableOutput({ isError: false, content: [
+  const published = await mcpResultToToolResultData({ isError: false, content: [
     { type: 'image', mimeType: 'image/png', data: solidPng(2, 1).toString('base64') },
     { type: 'image', mimeType: 'image/png', data: ONE_PIXEL_PNG_BASE64 },
   ] }, 'mcp__example__images', { attachmentStore: store });

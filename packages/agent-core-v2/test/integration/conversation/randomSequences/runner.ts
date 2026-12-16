@@ -45,7 +45,7 @@ import { IHostClock } from '#/os/interface/hostClock';
 import type { IHostProcess, IHostProcessService } from '#/os/interface/hostProcess';
 import { ISessionContext } from '#/session/sessionContext/sessionContext';
 import type { QuestionRequest, QuestionResult } from '#/features/interaction/question';
-import type { ExecutableToolResult } from '#/tool/toolContract';
+import type { AgentToolResultData } from '#/agent/toolExecutor/toolResult';
 import { normalizeLegacyTurnSteerRecords } from '#/wire/human';
 import type { WireRecord } from '#/wire/record';
 import { flattenChain } from '#/wire/tree/fork';
@@ -105,11 +105,11 @@ const MCP_RECONNECT_DELAYS = { reconnectInitialDelayMs: 10, reconnectMaxDelayMs:
 const LARGE_OUTPUT = Array.from({ length: 120 }, (_, index) => `line ${String(index + 1)}: the listing goes on, so the context fills up quickly.`).join('\n');
 
 export const BASIC_SHAPES = toolResultCombinations();
-export const LARGE_SHAPES: Readonly<Record<string, ExecutableToolResult>> = {
+export const LARGE_SHAPES: Readonly<Record<string, AgentToolResultData>> = {
   large: { output: LARGE_OUTPUT },
   'large+note': { output: LARGE_OUTPUT, note: WRITE_NOTE },
 };
-export const SHAPES: Readonly<Record<string, ExecutableToolResult>> = { ...BASIC_SHAPES, ...LARGE_SHAPES };
+export const SHAPES: Readonly<Record<string, AgentToolResultData>> = { ...BASIC_SHAPES, ...LARGE_SHAPES };
 
 interface PendingBreak {
   readonly reason: string;
@@ -1057,24 +1057,21 @@ export class Conversation {
   }
 
   private observeAutomaticCompaction(): void {
-    this.agent.get(IAgentFullCompactionService).hooks.onWillCompact.register('sequence-cache-cutoff', async (task, next) => {
-      if (task.trigger === 'auto') {
-        const baseline = this.lastMainRequest(this.loop().getModel());
-        if (baseline !== undefined) {
-          const boundary = this.compactionCutoff(baseline, this.summaryPrefix())?.boundary;
-          const capture = capturedTools(this.loop().history(), baseline.lane);
-          const first = this.model.requests().length;
-          void task.promise.then(() => {
-            const entry = this.model.promptCache().find((request) => request.request >= first && request.role === 'compaction' && !request.rejected);
-            if (entry && capture) this.compactedTools.set(entry.request, capture);
-            if (boundary !== undefined && entry?.baseline === baseline.index && entry.break?.part === 'history' && entry.explanation === undefined &&
-              this.model.promptDifference(baseline.index, entry.request, boundary) === undefined) {
-              this.model.allowCacheBreak(entry.request, COMPACTION_TAIL_BREAK);
-            }
-          }, () => undefined);
+    this.agent.get(IAgentFullCompactionService).onWillCompact((task) => {
+      if (task.trigger !== 'auto') return;
+      const baseline = this.lastMainRequest(this.loop().getModel());
+      if (baseline === undefined) return;
+      const boundary = this.compactionCutoff(baseline, this.summaryPrefix())?.boundary;
+      const capture = capturedTools(this.loop().history(), baseline.lane);
+      const first = this.model.requests().length;
+      void task.promise.then(() => {
+        const entry = this.model.promptCache().find((request) => request.request >= first && request.role === 'compaction' && !request.rejected);
+        if (entry && capture) this.compactedTools.set(entry.request, capture);
+        if (boundary !== undefined && entry?.baseline === baseline.index && entry.break?.part === 'history' && entry.explanation === undefined &&
+          this.model.promptDifference(baseline.index, entry.request, boundary) === undefined) {
+          this.model.allowCacheBreak(entry.request, COMPACTION_TAIL_BREAK);
         }
-      }
-      await next();
+      }, () => undefined);
     });
   }
 

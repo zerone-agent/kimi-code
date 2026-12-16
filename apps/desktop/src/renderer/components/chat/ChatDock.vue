@@ -166,6 +166,7 @@ function openLatestPlan(): void {
 const composerRef = ref<{
   loadForEdit: (value: string, snapshot?: ComposerDocumentSnapshot) => boolean;
   prependTaskPrompt: (prompt: string) => void;
+  rememberInHistory?: (text: string, snapshot?: ComposerDocumentSnapshot) => void;
   insertQuote: (quote: string, comment?: string, source?: string) => void;
   removeQuote: (source: string, text: string) => boolean;
   insertPathMention: (path: string, kind: 'file' | 'folder') => void;
@@ -210,6 +211,10 @@ function prependTaskPrompt(prompt: string): boolean {
   if (!composerRef.value) return false;
   composerRef.value.prependTaskPrompt(prompt);
   return true;
+}
+
+function rememberInHistory(text: string, snapshot?: ComposerDocumentSnapshot): void {
+  composerRef.value?.rememberInHistory?.(text, snapshot);
 }
 
 function insertQuote(quote: string, comment?: string, source?: string): boolean {
@@ -436,7 +441,7 @@ onUnmounted(() => {
   workBodyResizeObserver = null;
 });
 
-defineExpose({ loadForEdit, prependTaskPrompt, insertQuote, removeQuote, insertScreenshotAnnotation, insertPathMention, addFiles, hasInsertableComposer, loadAttachmentsForEdit, restoreDraftEntries, focus, openModelMenu: (targetSid?: string) => composerRef.value?.openModelMenu?.(targetSid), anyPopupOpen, needsAttention: composerHidden, isEmpty, clearAfterDispatch });
+defineExpose({ loadForEdit, rememberInHistory, prependTaskPrompt, insertQuote, removeQuote, insertScreenshotAnnotation, insertPathMention, addFiles, hasInsertableComposer, loadAttachmentsForEdit, restoreDraftEntries, focus, openModelMenu: (targetSid?: string) => composerRef.value?.openModelMenu?.(targetSid), anyPopupOpen, needsAttention: composerHidden, isEmpty, clearAfterDispatch });
 </script>
 
 <template>

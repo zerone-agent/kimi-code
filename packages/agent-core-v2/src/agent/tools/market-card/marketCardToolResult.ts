@@ -1,14 +1,14 @@
+import type { AgentToolResultData } from '#/agent/toolExecutor/toolResult';
 import { createHash } from 'node:crypto';
 
 import type { MarketRunAccepted } from '#/app/marketCards/marketCard';
-import type { ExecutableToolResult } from '#/tool/toolContract';
 
 export function marketCardToolKey(sessionId: string, toolCallId: string): string {
   const digest = createHash('sha256').update(JSON.stringify([sessionId, toolCallId])).digest('hex');
   return `tool:${digest}`;
 }
 
-export function marketCardToolResult(workspaceId: string, { card, runId }: MarketRunAccepted): ExecutableToolResult {
+export function marketCardToolResult(workspaceId: string, { card, runId }: MarketRunAccepted): AgentToolResultData {
   if (!card.identity || card.integrityError !== undefined || card.workspaceId !== workspaceId) {
     return { isError: true, output: 'The saved market card could not be verified.' };
   }

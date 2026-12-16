@@ -69,6 +69,7 @@ const uploadedManifestSchema = z.strictObject({
 }).refine(({ mcpServers, skill, verifyMcp }) =>
   (mcpServers !== undefined || skill !== undefined) && (!verifyMcp || mcpServers !== undefined),
 );
+type PluginsRouteHost = GetRouteHost & PostRouteHost;
 
 const pluginActions: ActionTable<'enable' | 'disable' | 'remove', PluginActionExtra> = {
   enable: { handle: enablePluginAction },
@@ -219,7 +220,7 @@ function toMarketplaceDistributionWire(
 }
 
 export function registerPluginsRoutes(
-  app: GetRouteHost & PostRouteHost,
+  app: PluginsRouteHost,
   core: Scope,
 ): void {
   const marketplaceRoute = defineRoute(

@@ -66,11 +66,15 @@ import {
   isBrowserOverlayClosed,
   isBrowserOverlayDialogAction,
   isBrowserOverlayDialogClosed,
+  isBrowserOverlayHostConfirm,
+  asBrowserOverlayHostConfirmResult,
   type BrowserOverlayAction,
   type BrowserOverlayClosed,
   type BrowserOverlayDialogAction,
   type BrowserOverlayDialogClosed,
   type BrowserOverlayDialogRequest,
+  type BrowserOverlayHostConfirm,
+  type BrowserOverlayHostConfirmResult,
   type BrowserOverlayMenuRequest,
 } from '../../../shared/browser-overlay';
 import {
@@ -188,8 +192,11 @@ export type BrowserBridge = PreviewChatBridge & {
   onBrowserOverlayClosed: (cb: (payload: BrowserOverlayClosed) => void) => () => void;
   browserOverlayOpenDialog: (request: BrowserOverlayDialogRequest) => void;
   browserOverlayCloseDialog: (dialogId: string) => void;
+  browserOverlayDismissDialog: (dialogId: string) => void;
   onBrowserOverlayDialogAction: (cb: (payload: BrowserOverlayDialogAction) => void) => () => void;
   onBrowserOverlayDialogClosed: (cb: (payload: BrowserOverlayDialogClosed) => void) => () => void;
+  onBrowserOverlayHostConfirm: (cb: (payload: BrowserOverlayHostConfirm) => void) => () => void;
+  browserOverlayResolveHostConfirm: (payload: BrowserOverlayHostConfirmResult) => void;
 };
 
 export const browserBridge: BrowserBridge = {
@@ -588,13 +595,19 @@ export const browserBridge: BrowserBridge = {
     return () => ipcRenderer.removeListener('kimi:browser-overlay-closed', listener);
   },
   browserOverlayOpenDialog: (request) => {
-    if (asBrowserOverlayDialogRequest(request) !== null) {
-      ipcRenderer.send('kimi:browser-overlay-dialog-open', request);
+    const sanitized = asBrowserOverlayDialogRequest(request);
+    if (sanitized !== null) {
+      ipcRenderer.send('kimi:browser-overlay-dialog-open', sanitized);
     }
   },
   browserOverlayCloseDialog: (dialogId) => {
     if (asBrowserOverlayMenuId(dialogId) !== null) {
       ipcRenderer.send('kimi:browser-overlay-dialog-close', dialogId);
+    }
+  },
+  browserOverlayDismissDialog: (dialogId) => {
+    if (asBrowserOverlayMenuId(dialogId) !== null) {
+      ipcRenderer.send('kimi:browser-overlay-dialog-dismiss', dialogId);
     }
   },
   onBrowserOverlayDialogAction: (cb) => {
@@ -610,5 +623,17 @@ export const browserBridge: BrowserBridge = {
     };
     ipcRenderer.on('kimi:browser-overlay-dialog-closed', listener);
     return () => ipcRenderer.removeListener('kimi:browser-overlay-dialog-closed', listener);
+  },
+  onBrowserOverlayHostConfirm: (cb) => {
+    const listener = (_event: unknown, payload: unknown) => {
+      if (isBrowserOverlayHostConfirm(payload)) cb(payload);
+    };
+    ipcRenderer.on('kimi:browser-overlay-host-confirm', listener);
+    return () => ipcRenderer.removeListener('kimi:browser-overlay-host-confirm', listener);
+  },
+  browserOverlayResolveHostConfirm: (payload) => {
+    if (asBrowserOverlayHostConfirmResult(payload) !== null) {
+      ipcRenderer.send('kimi:browser-overlay-host-confirm-result', payload);
+    }
   },
 };

@@ -109,8 +109,8 @@ vi.mock('@moonshot-ai/app-components', async (importOriginal) => {
     ChatPane: {
       props: ['turns', 'hasMoreMessages', 'queued'],
       emits: ['loadOlderMessages', 'editQueued'],
-      setup: (props: { turns: ChatTurn[]; hasMoreMessages: boolean; queued?: unknown[] }, { emit }: { emit: (event: string, ...args: unknown[]) => void }) => () => h('div', { 'data-test-chat': '', class: 'chat' }, [
-        props.queued?.length ? h('button', { type: 'button', 'aria-label': 'Edit queued prompt', onClick: () => emit('editQueued', 0) }) : null,
+      setup: (props: { turns: ChatTurn[]; hasMoreMessages: boolean; queued?: { id: string }[] }, { emit }: { emit: (event: string, ...args: unknown[]) => void }) => () => h('div', { 'data-test-chat': '', class: 'chat' }, [
+        props.queued?.length ? h('button', { type: 'button', 'aria-label': 'Edit queued prompt', onClick: () => emit('editQueued', props.queued?.[0]?.id) }) : null,
         props.hasMoreMessages ? h('button', { type: 'button', 'aria-label': 'Load older messages', onClick: () => emit('loadOlderMessages') }) : null,
         ...props.turns.map(turn => h('div', { 'data-turn-id': turn.id }, turn.text)),
       ]),
@@ -171,6 +171,7 @@ let host: HTMLDivElement | undefined;
 
 beforeEach(() => {
   initClientApi(createFakeKimiWebApi());
+  document.elementFromPoint = () => null;
   vi.stubGlobal('ResizeObserver', class { observe(): void {} unobserve(): void {} disconnect(): void {} });
   mockWorkspacesView.value = [];
   mockActiveWorkspaceId.value = null;
@@ -185,7 +186,7 @@ beforeEach(() => {
   mockRespondApproval.mockReset();
   mockHasMoreMessages.value = false;
   mockLoadOlderMessages.mockReset().mockResolvedValue(undefined);
-  mockUnqueue.mockReset();
+  mockUnqueue.mockReset().mockResolvedValue(true);
   mockToast.mockReset();
   workspacesStore().workspaces = [];
   useNewSessionEnvironment().reset();
@@ -206,7 +207,7 @@ function sshHost(id: string, extra: Partial<AppHost> = {}): AppHost {
   return { id, host: `${id}.example.test`, status: 'ready', ...extra };
 }
 
-function mountPane(component: unknown, options: { panel?: PanelApi; mobile?: boolean; mainView?: Ref<'chat' | 'taskCenter'>; workbench?: boolean; standardWorkbenchLayout?: boolean; createWorkbenchOnSubmit?: boolean; workbenchOptions?: { id: string; name: string }[]; onSelectWorkbench?: (id: string) => void; queued?: Array<{ text: string; attachments: [] }> } = {}) {
+function mountPane(component: unknown, options: { panel?: PanelApi; mobile?: boolean; mainView?: Ref<'chat' | 'taskCenter'>; workbench?: boolean; standardWorkbenchLayout?: boolean; createWorkbenchOnSubmit?: boolean; workbenchOptions?: { id: string; name: string }[]; onSelectWorkbench?: (id: string) => void; queued?: Array<{ id: string; text: string; attachments: [] }> } = {}) {
   const onSelectWorkspace = vi.fn();
   const onAddWorkspace = vi.fn();
   const onOpenWorkspaceFiles = vi.fn();
@@ -1011,7 +1012,7 @@ it('keeps a workbench draft when the user opens a queued prompt for editing', as
   showLocalProject();
   mockActiveSessionId.value = 'session-example';
   mockTurns.value = [{ id: 'example', role: 'user', no: 1, text: 'Earlier message' }];
-  const { el } = mountPane(DesktopConversationPane, { workbench: true, queued: [{ text: 'Failed prompt', attachments: [] }] });
+  const { el } = mountPane(DesktopConversationPane, { workbench: true, queued: [{ id: 'queued-example', text: 'Failed prompt', attachments: [] }] });
   await nextTick();
   const input = el.querySelector<HTMLTextAreaElement>('textarea[aria-label="Test prompt"]')!;
   input.value = 'Current draft';
@@ -1029,12 +1030,11 @@ it('loads a queued prompt when the workbench composer is empty', async () => {
   showLocalProject();
   mockActiveSessionId.value = 'session-example';
   mockTurns.value = [{ id: 'example', role: 'user', no: 1, text: 'Earlier message' }];
-  const { el } = mountPane(DesktopConversationPane, { workbench: true, queued: [{ text: 'Failed prompt', attachments: [] }] });
+  const { el } = mountPane(DesktopConversationPane, { workbench: true, queued: [{ id: 'queued-example', text: 'Failed prompt', attachments: [] }] });
   await nextTick();
   const input = el.querySelector<HTMLTextAreaElement>('textarea[aria-label="Test prompt"]')!;
   el.querySelector<HTMLButtonElement>('[aria-label="Edit queued prompt"]')!.click();
-  await nextTick();
-  expect(input.value).toBe('Failed prompt');
-  expect(mockUnqueue).toHaveBeenCalledExactlyOnceWith(0);
+  await vi.waitFor(() => expect(input.value).toBe('Failed prompt'));
+  expect(mockUnqueue).toHaveBeenCalledExactlyOnceWith('queued-example');
   expect(mockToast).not.toHaveBeenCalled();
 });

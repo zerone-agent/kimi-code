@@ -1,10 +1,12 @@
+import { executeWorkbenchAction, type WorkbenchPreparation } from '#/agent/tools/workbenchAction';
+import type { ToolPrepareContext } from '@moonshot-ai/core/tool/types';
+import { syntheticToolFailure } from '#/agent/toolExecutor/toolPrepared';
 import type { AgentToolContribution } from '#/agent/toolRegistry/toolContribution';
 import { marketDataErrorMessage } from '#/app/marketCards/kimiDatasource';
 import { IMarketCardService } from '#/app/marketCards/marketCardService';
 import { ISessionContext } from '#/session/sessionContext/sessionContext';
 import { toInputJsonSchema } from '#/tool/input-schema';
 import { literalRulePattern } from '#/tool/rule-match';
-import type { ToolExecution } from '#/tool/toolContract';
 
 import { CreateMarketCardInputSchema, ICreateMarketCardTool, type CreateMarketCardInput } from './create-market-card';
 import DESCRIPTION from './create-market-card.md?raw';
@@ -22,39 +24,41 @@ export class CreateMarketCardTool implements ICreateMarketCardTool {
     @IMarketCardService private readonly cards: IMarketCardService,
   ) {}
 
-  resolveExecution(args: CreateMarketCardInput): ToolExecution {
+  readonly execute = executeWorkbenchAction;
+
+  prepare({ args }: ToolPrepareContext<CreateMarketCardInput>): WorkbenchPreparation {
     const parsed = CreateMarketCardInputSchema.safeParse(args);
     if (!parsed.success) {
-      return { isError: true, output: 'Invalid market card input. Provide a security code, a valid YYYY-MM-DD date, and an adjustment.' };
+      return syntheticToolFailure('Invalid market card input. Provide a security code, a valid YYYY-MM-DD date, and an adjustment.', undefined);
     }
 
     const { security_code, requested_date, adjustment, title } = parsed.data;
     const detail = { security_code, requested_date, adjustment, ...(title === undefined ? {} : { title }) };
     const summary = `Save a market card for ${security_code} on ${requested_date}`;
 
-    return {
-      description: summary,
-      display: { kind: 'generic', summary, detail },
-      approvalRule: literalRulePattern(this.name, JSON.stringify(detail)),
-      execute: async ({ toolCallId, signal }) => {
-        signal.throwIfAborted();
-        const { sessionId, workspaceId } = this.session;
-        try {
-          const accepted = await this.cards.create(workspaceId, {
-            securityCode: security_code,
-            requestedDate: requested_date,
-            adjustment,
-            ...(title === undefined ? {} : { title }),
-            sourceSessionId: sessionId,
-            idempotencyKey: marketCardToolKey(sessionId, toolCallId),
-          }, signal);
-          return marketCardToolResult(workspaceId, accepted);
-        } catch (error) {
+    return { type: 'execute', prepared: {
+        description: summary,
+        display: { kind: 'generic', summary, detail },
+        approvalRule: literalRulePattern(this.name, JSON.stringify(detail)),
+        run: async ({ toolCallId, signal }) => {
           signal.throwIfAborted();
-          return { isError: true, output: marketDataErrorMessage(error) ?? 'The market card could not be saved.' };
-        }
-      },
-    };
+          const { sessionId, workspaceId } = this.session;
+          try {
+            const accepted = await this.cards.create(workspaceId, {
+              securityCode: security_code,
+              requestedDate: requested_date,
+              adjustment,
+              ...(title === undefined ? {} : { title }),
+              sourceSessionId: sessionId,
+              idempotencyKey: marketCardToolKey(sessionId, toolCallId),
+            }, signal);
+            return marketCardToolResult(workspaceId, accepted);
+          } catch (error) {
+            signal.throwIfAborted();
+            return { isError: true, output: marketDataErrorMessage(error) ?? 'The market card could not be saved.' };
+          }
+        },
+    } };
   }
 }
 
