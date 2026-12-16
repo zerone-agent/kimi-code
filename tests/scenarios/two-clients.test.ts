@@ -13,6 +13,41 @@ import { scenarioFixtures, type ScenarioFixtures } from './support/scenario';
 const test = base.extend<ScenarioFixtures>(scenarioFixtures());
 const processTest = base.extend<HomeFixtures & ModelFixtures>({ ...homeFixtures(), ...modelFixtures() });
 
+test('shares a paused prompt queue across interruption and reconnect and drains once on resume', { timeout: 30_000 }, async ({ kap, model }) => {
+  model.script(held('first-answer', say('Late answer')), say('Second answer'), say('Third answer'));
+  const { id } = await kap.createSession();
+  const a = await kap.connect();
+  const b = await kap.connect();
+  await Promise.all([a.subscribe(id), b.subscribe(id)]);
+  const queue = `/api/v1/sessions/${id}/agents/main/queue`;
+  try {
+    await kap.prompt(id, 'First', { promptId: 'p_first' });
+    await model.hold('first-answer').reached();
+    await kap.prompt(id, 'Second', { promptId: 'p_second' });
+    expect(await kap.rest.post(queue, { paused: true })).toEqual({ paused: true });
+    for (const client of [a, b]) {
+      expect(await client.waitFor(frame => frame.type === 'queue' && frame['paused'] === true))
+        .toMatchObject({ inputs: [{ prompt_id: 'p_second' }] });
+    }
+    await kap.rest.post(`/api/v1/sessions/${id}/prompts/p_first:abort`, {});
+    await a.waitFor(frame => frame.type === 'turn.ended');
+    expect(await kap.prompt(id, 'Third', { promptId: 'p_third' })).toMatchObject({ accepted_as: 'queue' });
+    const reconnected = await kap.connect();
+    await reconnected.subscribe(id);
+    expect(await reconnected.waitFor(frame => frame.type === 'queue')).toMatchObject({
+      paused: true, inputs: [{ prompt_id: 'p_second' }, { prompt_id: 'p_third' }],
+    });
+    expect(model.requests('main')).toHaveLength(1);
+    const after = b.mark();
+    expect(await kap.rest.post(queue, { paused: false })).toEqual({ paused: false });
+    await b.waitFor(frame => frame.type === 'queue' && frame['paused'] === false, { after });
+  } finally {
+    model.hold('first-answer').release();
+  }
+  await kap.waitIdle(id);
+  expect(model.requests('main').map(request => request.userTextsSinceReply.at(-1))).toEqual(['First', 'Second', 'Third']);
+});
+
 test('lets a second client approve a tool once and shows both clients the resolution', { timeout: 30_000 }, async ({ kap, model }) => {
   model.script(bash("printf 'approved\\n' >> approval-runs.txt; cat approval-runs.txt"), say('Approved and finished.'));
   const session = await kap.createSession();

@@ -55,6 +55,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 
 import { type RunningServer, startServer } from '../src/start';
 import { projectPromptSnapshot, watchPromptSettlements } from '../src/routes/prompts';
+import { SessionAgentFeed } from '../src/transport/ws/v1/sessionAgentFeed';
 import { TEST_HOST_IDENTITY } from './helpers/hostIdentity';
 import { authHeaders } from './helpers/auth';
 
@@ -328,6 +329,52 @@ describe('server-v2 /api/v1 prompts', () => {
     if (agent === undefined) throw new Error(`main agent of session ${sessionId} not found`);
     await agent.accessor.get(IAgentLoopService).setModel(model);
   }
+
+  it('shares queue pause across requests and releases pending prompts on resume', async () => {
+    const restoreModel = stubUnreachableModel();
+    const feeds: SessionAgentFeed[] = [];
+    try {
+      const id = await createSession(home as string);
+      await createMainAgent(id);
+      const agents = getLiveSessionById(server!.core.accessor, id)!.accessor.get(IAgentLifecycleService);
+      const loop = agents.handleOf('main')!.accessor.get(IAgentLoopService);
+      const subscribe = () => {
+        const states: boolean[] = [];
+        const feed = new SessionAgentFeed(id, agents, (_, frame) => {
+          if (frame.type === 'queue') states.push(frame.paused === true);
+        });
+        feeds.push(feed);
+        return { states, snapshot: () => feed.snapshot('main').find((frame) => frame.type === 'queue') };
+      };
+      const setPaused = (paused: boolean) => call<{ paused: boolean }>('POST', `/api/v1/sessions/${id}/agents/main/queue`, { paused });
+      expect((await setPaused(true)).body.data.paused).toBe(false);
+      const gate = loop.acquireGate()!;
+      loop.submit({ role: 'user', content: [{ type: 'text', text: 'first' }], attributes: { promptId: 'p_first' } });
+      const first = subscribe();
+      const second = subscribe();
+      expect(first.snapshot()?.paused).toBe(false);
+      expect((await setPaused(true)).body.data.paused).toBe(true);
+      expect(first.states.at(-1)).toBe(true);
+      expect(second.states.at(-1)).toBe(true);
+      const reconnect = subscribe();
+      expect(reconnect.snapshot()).toMatchObject({ paused: true, inputs: [{ prompt_id: 'p_first' }] });
+      gate.dispose();
+      const next = await call<PromptItemWire>('POST', `/api/v1/sessions/${id}/prompts`, {
+        content: [{ type: 'text', text: 'second' }],
+      });
+      expect(next.body.data.status).toBe('queued');
+      expect(loop.loop.state.inbox.normal).toHaveLength(2);
+      expect((await setPaused(false)).body.data.paused).toBe(false);
+      expect(first.states.at(-1)).toBe(false);
+      expect(second.states.at(-1)).toBe(false);
+      expect(reconnect.states.at(-1)).toBe(false);
+      await loop.settled();
+      expect(loop.loop.state.inbox.normal).toHaveLength(0);
+    } finally {
+      for (const feed of feeds) feed.dispose();
+      restoreModel();
+    }
+  });
 
   it('submits a prompt and lists it as active', async () => {
     const restoreModel = stubUnreachableModel();

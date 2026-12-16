@@ -2348,24 +2348,28 @@ async function handleEditMessage(payload: {
 
 async function handleInterrupt(): Promise<void> {
   const sid = client.activeSessionId.value;
-  if (showNativeWorkbench.value && sid && client.queued.value.length > 0 && !client.pauseWorkbenchQueue(sid)) {
-    client.notify({ severity: 'warning', title: '暂停队列未能保存，刷新或关闭页面可能丢失等待项。' });
-  }
-  await client.abortCurrentPrompt();
+  const pauseQueue = showNativeWorkbench.value && sid && (client.queued.value.length > 0 || promptStore().serverQueuePaused.has(sid));
+  await client.abortCurrentPrompt(pauseQueue ? {
+    onPauseFailure: () => client.notify({ severity: 'warning', title: '未能确认队列已暂停，请检查等待项后重试。' }),
+  } : undefined);
 }
 
+const sharedQueuePaused = computed(() => {
+  const sid = client.activeSessionId.value;
+  return Boolean(sid && promptStore().serverQueuePaused.get(sid));
+});
 const workbenchQueuePaused = computed(() => {
   const sid = activeSecuritiesSession()?.kimiSessionId;
-  return Boolean(showNativeWorkbench.value && sid && promptStore().workbenchPausedSessions.has(sid));
+  return sharedQueuePaused.value || Boolean(showNativeWorkbench.value && sid && sid === client.activeSessionId.value && promptStore().workbenchPausedSessions.has(sid));
 });
 const workbenchQueueStorageFailed = computed(() => {
   const sid = activeSecuritiesSession()?.kimiSessionId;
   return Boolean(showNativeWorkbench.value && sid && promptStore().workbenchQueueStorageFailures.has(sid));
 });
-function handleWorkbenchResumeQueue(): void {
-  const sid = activeSecuritiesSession()?.kimiSessionId;
-  if (showNativeWorkbench.value && sid && client.activeSessionId.value === sid && !client.resumeWorkbenchQueue(sid)) {
-    client.notify({ severity: 'warning', title: '无法更新暂停队列的浏览器存储，请检查后重试。' });
+async function handleWorkbenchResumeQueue(): Promise<void> {
+  const sid = client.activeSessionId.value;
+  if (sid && workbenchQueuePaused.value && !(await client.resumeWorkbenchQueue(sid))) {
+    client.notify({ severity: 'warning', title: '未能恢复队列，请检查连接和本地存储后重试。' });
   }
 }
 
@@ -3679,7 +3683,7 @@ const conversationPaneBindings = computed(() => ({
       v-show="mainView === 'chat' && (!workbenchState.builder || activeSecuritiesSession()?.workbenchAuthoring)"
       v-bind="conversationPaneBindings"
     >
-      <template v-if="standardWorkbenchConversation" #workbench-notice>
+      <template v-if="standardWorkbenchConversation || (!showNativeWorkbench && sharedQueuePaused)" #workbench-notice>
         <p v-if="workbenchQueuePaused" role="status">
           队列已暂停，等待继续。
           <button type="button" @click="handleWorkbenchResumeQueue">继续队列</button>

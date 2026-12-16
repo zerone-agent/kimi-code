@@ -3743,6 +3743,23 @@ POST /api/v1/sessions response 200<code=40920>.msg: string
 POST /api/v1/sessions response 200<code=40920>.request_id: string
 POST /api/v1/sessions response 200<code=40920>: object closed
 POST /api/v1/sessions response 200<code=40938>: shape 3a0bc7bd
+POST /api/v1/sessions/{session_id}/agents/{agent_id}/queue param path:agent_id: string minLength=1
+POST /api/v1/sessions/{session_id}/agents/{agent_id}/queue param path:session_id: string minLength=1
+POST /api/v1/sessions/{session_id}/agents/{agent_id}/queue request.paused: boolean
+POST /api/v1/sessions/{session_id}/agents/{agent_id}/queue request: object
+POST /api/v1/sessions/{session_id}/agents/{agent_id}/queue response 200: oneOf
+POST /api/v1/sessions/{session_id}/agents/{agent_id}/queue response 200<code=0>.code: enum 0
+POST /api/v1/sessions/{session_id}/agents/{agent_id}/queue response 200<code=0>.data.paused: boolean
+POST /api/v1/sessions/{session_id}/agents/{agent_id}/queue response 200<code=0>.data: object closed
+POST /api/v1/sessions/{session_id}/agents/{agent_id}/queue response 200<code=0>.details: any optional
+POST /api/v1/sessions/{session_id}/agents/{agent_id}/queue response 200<code=0>.msg: string
+POST /api/v1/sessions/{session_id}/agents/{agent_id}/queue response 200<code=0>.request_id: string
+POST /api/v1/sessions/{session_id}/agents/{agent_id}/queue response 200<code=0>: object closed
+POST /api/v1/sessions/{session_id}/agents/{agent_id}/queue response 200<code=40001>: shape a642160a
+POST /api/v1/sessions/{session_id}/agents/{agent_id}/queue response 200<code=40401>: shape 2bda561c
+POST /api/v1/sessions/{session_id}/agents/{agent_id}/queue response 200<code=40930>: shape 9d70335c
+POST /api/v1/sessions/{session_id}/agents/{agent_id}/queue response 200<code=40931>: shape 212b52bd
+POST /api/v1/sessions/{session_id}/agents/{agent_id}/queue response 200<code=40932>: shape e9b3b59d
 POST /api/v1/sessions/{session_id}/agents/{agent_id}/queue/{tail} param path:agent_id: string minLength=1
 POST /api/v1/sessions/{session_id}/agents/{agent_id}/queue/{tail} param path:session_id: string minLength=1
 POST /api/v1/sessions/{session_id}/agents/{agent_id}/queue/{tail} param path:tail: string minLength=1
@@ -3763,6 +3780,7 @@ POST /api/v1/sessions/{session_id}/agents/{agent_id}/queue/{tail} response 200<c
 POST /api/v1/sessions/{session_id}/agents/{agent_id}/queue/{tail} response 200<code=40931>: shape 212b52bd
 POST /api/v1/sessions/{session_id}/agents/{agent_id}/queue/{tail} response 200<code=40932>: shape e9b3b59d
 POST /api/v1/sessions/{session_id}/agents/{agent_id}/queue/{tail}: operation
+POST /api/v1/sessions/{session_id}/agents/{agent_id}/queue: operation
 POST /api/v1/sessions/{session_id}/agents/{agent_id}:close param path:agent_id: string minLength=1
 POST /api/v1/sessions/{session_id}/agents/{agent_id}:close param path:session_id: string minLength=1
 POST /api/v1/sessions/{session_id}/agents/{agent_id}:close response 200: oneOf
@@ -5952,6 +5970,7 @@ ws server message queue.inputs[].skills: array optional
 ws server message queue.inputs[].skills[]: shape abe2bf45
 ws server message queue.inputs[].user_message_id: string minLength=1 optional
 ws server message queue.inputs[]: object
+ws server message queue.paused: boolean optional
 ws server message queue.session_id: string minLength=1
 ws server message queue.type: const "queue"
 ws server message queue: object

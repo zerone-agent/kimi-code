@@ -95,6 +95,7 @@ export const queueEventMessageSchema = z.object({
   type: z.literal('queue'),
   ...agentFrameFields,
   inputs: z.array(queuedInputSchema),
+  paused: z.boolean().optional(),
   canceled_prompt_ids: z.array(z.string().min(1)).optional(),
 });
 export type QueueEventMessage = z.infer<typeof queueEventMessageSchema>;

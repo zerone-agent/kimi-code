@@ -136,6 +136,17 @@ class LoopMailbox {
   private normal: UserMessage[];
   private outbox: OutboxEntry[];
   private reminders: RemindMessage[];
+  private paused = false;
+
+  get queuePaused(): boolean {
+    return this.paused;
+  }
+
+  setQueuePaused(paused: boolean): void {
+    if (!this.hasNormal || this.paused === paused) return;
+    this.paused = paused;
+    this.onQueueChange();
+  }
 
   constructor(
     input: LoopInput['inbox'],
@@ -156,7 +167,7 @@ class LoopMailbox {
   }
 
   get hasTrigger(): boolean {
-    return this.normal.length > 0 || this.outbox.length > 0;
+    return (!this.paused && this.hasNormal) || this.hasNotify;
   }
 
   get hasNormal(): boolean {
@@ -233,6 +244,7 @@ class LoopMailbox {
     }
     const moved = new Set(messages);
     this.normal = this.normal.filter((message) => !moved.has(message));
+    if (!this.hasNormal) this.paused = false;
     this.outbox.push(...messages.map((message) => ({ message, steer: true })));
     this.onQueueChange();
     const ack: LoopAck<'prompt.steered'> = { type: 'prompt.steered', promptIds: ids, messages };
@@ -247,6 +259,7 @@ class LoopMailbox {
     const canceled = removedNormal || outbox.length !== this.outbox.length;
     if (removedNormal) {
       this.normal = normal;
+      if (!this.hasNormal) this.paused = false;
       this.onQueueChange();
     }
     this.outbox = outbox;
@@ -279,6 +292,7 @@ class LoopMailbox {
   clearTriggers(): void {
     if (this.normal.length > 0) {
       this.normal = [];
+      this.paused = false;
       this.onQueueChange();
     }
     this.outbox = [];
@@ -300,7 +314,7 @@ class LoopMailbox {
 
   take(id: number, isolateNormal = false): TurnInput | undefined {
     if (this.outbox.some((entry) => entry.steer)) return this.takeOutbox(id);
-    const normalHead = this.normal[0];
+    const normalHead = this.paused ? undefined : this.normal[0];
     if (normalHead !== undefined) {
       this.normal = this.normal.slice(1);
       this.onQueueChange();
@@ -654,7 +668,7 @@ class LoopActor implements Loop {
     if (!this.open()) return false;
     if (state.status !== 'idle' || state.pendingContinue !== undefined) return true;
     if (this.durable.unfinished !== undefined || this.hasPendingCompletions || this.completionHandoff) return true;
-    if (this.mailbox.hasTrigger) return true;
+    if (this.mailbox.hasNormal || this.mailbox.hasNotify) return true;
     return !this.held && this.mailbox.hasReminders;
   }
 
@@ -735,6 +749,19 @@ class LoopActor implements Loop {
     return this.actor.act(() => {
       if (!this.open()) return false;
       return this.mailbox.move(promptId, beforePromptId);
+    });
+  }
+
+  get queuePaused(): boolean {
+    return this.mailbox.queuePaused;
+  }
+
+  setQueuePaused(paused: boolean): void {
+    if (!this.open()) return;
+    this.actor.act(() => {
+      if (!this.open() || this.mailbox.queuePaused === paused) return;
+      this.mailbox.setQueuePaused(paused);
+      if (!paused) this.releaseIntake();
     });
   }
 

@@ -782,7 +782,7 @@ export function usePromptPipeline(rawState: ExtendedState, deps: PromptPipelineD
   }
 
   function deliveryForSend(sid: string): PromptDelivery {
-    if (!steersIntoRunningTurn(sid)) return 'queue';
+    if (promptStore().serverQueuePaused.get(sid) || !steersIntoRunningTurn(sid)) return 'queue';
     return isMainWaitForWaiting?.(sid) === true ? 'queue' : 'steer';
   }
 
@@ -809,7 +809,7 @@ export function usePromptPipeline(rawState: ExtendedState, deps: PromptPipelineD
 
     if (worktreeBlocksSend(sid)) return 'rejected';
     if (queueHeld(sid) || promptStore().workbenchPausedSessions.has(sid) ||
-        (opts?.workbench && mainBusy(sid) && (opts.forceQueue || deliveryForSend(sid) === 'queue'))) {
+        (opts?.workbench && !promptStore().serverQueuePaused.has(sid) && mainBusy(sid) && (opts.forceQueue || deliveryForSend(sid) === 'queue'))) {
       enqueue(prompt, editText);
       return 'queued';
     }
@@ -951,21 +951,47 @@ export function usePromptPipeline(rawState: ExtendedState, deps: PromptPipelineD
     resumeQueueIfIdle(sid);
   }
 
-  function pauseWorkbenchQueue(sid: string): boolean {
-    return promptStore().pauseWorkbenchQueue(sid);
+  async function pauseWorkbenchQueue(sid: string): Promise<boolean> {
+    const store = promptStore();
+    const localSaved = !store.queuedBySession[sid]?.length || store.pauseWorkbenchQueue(sid);
+    if (store.serverQueuePaused.get(sid) !== false) return localSaved;
+    try {
+      await getClientApi().setQueuePaused(sid, MAIN_AGENT_ID, true);
+      return localSaved;
+    } catch (err) {
+      pushOperationFailure('pauseWorkbenchQueue', err, { sessionId: sid });
+      return false;
+    }
   }
 
-  function resumeWorkbenchQueue(sid: string): boolean {
+  async function resumeWorkbenchQueue(sid: string): Promise<boolean> {
+    if (promptStore().serverQueuePaused.get(sid)) {
+      try {
+        const result = await getClientApi().setQueuePaused(sid, MAIN_AGENT_ID, false);
+        return !result.paused;
+      } catch (err) {
+        pushOperationFailure('resumeWorkbenchQueue', err, { sessionId: sid });
+        return false;
+      }
+    }
     if (!promptStore().resumeWorkbenchQueue(sid)) return false;
     resumeQueueIfIdle(sid);
     return true;
   }
 
-  async function abortCurrentPrompt(): Promise<boolean> {
+  async function abortCurrentPrompt(workbench?: { onPauseFailure: () => void }): Promise<boolean> {
     const sid = sessionsStore().activeSessionId;
     if (!sid) return false;
     if (isSessionWorktreeSettingUp(sessionOf(sid))) return runSessionWorktreeAction(sid, 'cancel');
     const promptId = promptIdToAbort?.(sid);
+    if (workbench) {
+      const turnId = lastAgentTurnId?.(sid);
+      if (!(await pauseWorkbenchQueue(sid))) {
+        workbench.onPauseFailure();
+        return false;
+      }
+      if (sessionsStore().activeSessionId !== sid || lastAgentTurnId?.(sid) !== turnId || promptIdToAbort?.(sid) !== promptId) return false;
+    }
     const api = getClientApi();
 
     if (promptId !== undefined) {

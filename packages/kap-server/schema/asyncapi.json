@@ -984,6 +984,9 @@
               },
               "type": "array"
             },
+            "paused": {
+              "type": "boolean"
+            },
             "session_id": {
               "minLength": 1,
               "type": "string"

@@ -1159,6 +1159,7 @@ export interface KimiEventHandlers {
     agentId: string,
     inputs: readonly AppQueuedInput[],
     canceledPromptIds?: readonly string[],
+    paused?: boolean,
   ): void;
   onTaskOutput?(sessionId: string, agentId: string, taskId: string, offset: number, text: string): void;
   onTaskOutputFailed?(sessionId: string, agentId: string, taskId: string): void;
@@ -1896,6 +1897,7 @@ export interface KimiWebApi {
   steerPrompts(sessionId: string, promptIds: string[]): Promise<{ steered: boolean; promptIds: string[] }>;
   abortPrompt(sessionId: string, promptId: string): Promise<{ aborted: boolean }>;
   abortQueuedPrompt(sessionId: string, agentId: string, promptId: string): Promise<{ aborted: boolean }>;
+  setQueuePaused(sessionId: string, agentId: string, paused: boolean): Promise<{ paused: boolean }>;
   moveQueuedPrompt(sessionId: string, agentId: string, promptId: string, beforePromptId?: string): Promise<void>;
   cancelSession(sessionId: string, options?: { agentId?: string; includeBackground?: boolean }): Promise<{ cancelled: boolean }>;
   continueSession(sessionId: string): Promise<{ continued: true }>;

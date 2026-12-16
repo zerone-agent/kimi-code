@@ -73,6 +73,7 @@ function emptyDaemon(): KimiWebApi {
     steerPrompts: () => notScripted('steerPrompts'),
     abortPrompt: () => notScripted('abortPrompt'),
     abortQueuedPrompt: () => notScripted('abortQueuedPrompt'),
+    setQueuePaused: () => notScripted('setQueuePaused'),
     moveQueuedPrompt: () => notScripted('moveQueuedPrompt'),
     cancelSession: () => notScripted('cancelSession'),
     continueSession: () => notScripted('continueSession'),

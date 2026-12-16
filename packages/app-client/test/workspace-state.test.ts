@@ -55,6 +55,7 @@ const apiMock = {
   updateSession: vi.fn(),
   submitPrompt: vi.fn(),
   steerPrompts: vi.fn(),
+  setQueuePaused: vi.fn(),
   moveQueuedPrompt: vi.fn(),
   respondQuestion: vi.fn(),
   respondApproval: vi.fn(),

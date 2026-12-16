@@ -365,7 +365,8 @@ class AgentWatch implements IDisposable {
   }
 
   private queueMessage(): QueueEventMessage {
-    return { type: 'queue', ...this.frameFields(), inputs: readQueueItems(this.handle) };
+    const paused = optionalService(this.handle, IAgentLoopService)?.loop?.queuePaused ?? false;
+    return { type: 'queue', ...this.frameFields(), inputs: readQueueItems(this.handle), paused };
   }
 
   private frameFields(): { session_id: string; agent_id: string; event_created_at: string } {
@@ -390,7 +391,7 @@ function todoKey(message: TodoEventMessage): string {
 }
 
 function queueKey(message: QueueEventMessage): string {
-  return JSON.stringify(message.inputs);
+  return JSON.stringify([message.paused, message.inputs]);
 }
 
 function loopRunning(handle: IAgentScopeHandle): boolean {

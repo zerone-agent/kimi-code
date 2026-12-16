@@ -57,6 +57,7 @@ export const usePromptStore = defineStore('kimi.prompt', () => {
 
   const queueFlushFailures = new Map<string, { key: string; count: number }>();
   const compactFlushHeldSessions = new Set<string>();
+  const serverQueuePaused = reactive(new Map<string, boolean>());
   const workbenchPausedSessions = reactive(new Set<string>());
   const workbenchQueueStorageFailures = reactive(new Set<string>());
   const workbenchQueuesSaved = new Set<string>();
@@ -95,7 +96,7 @@ export const usePromptStore = defineStore('kimi.prompt', () => {
     }
   }
 
-  function setQueue(sid: string, inputs: readonly AppQueuedInput[], canceledPromptIds: readonly string[] = []): void {
+  function setQueue(sid: string, inputs: readonly AppQueuedInput[], canceledPromptIds: readonly string[] = [], paused?: boolean): void {
     const withdrawn = queueSnapshotWaiters.get(sid);
     queueSnapshotWaiters.delete(sid);
     const previous = queueBySession.value[sid] ?? [];
@@ -104,6 +105,8 @@ export const usePromptStore = defineStore('kimi.prompt', () => {
       confirmedQueueBySession.set(sid, inputs);
       showQueue(sid, inputs);
     }
+    if (paused === undefined) serverQueuePaused.delete(sid);
+    else serverQueuePaused.set(sid, paused);
     const current = optimisticMessagesBySession.value[sid];
     if (current === undefined) return;
     const listed = new Set(inputs.map((input) => input.promptId));
@@ -135,6 +138,7 @@ export const usePromptStore = defineStore('kimi.prompt', () => {
   }
 
   function clearQueue(sid: string): void {
+    serverQueuePaused.delete(sid);
     confirmedQueueBySession.delete(sid);
     if (queueBySession.value[sid] === undefined) return;
     const next = { ...queueBySession.value };
@@ -531,6 +535,7 @@ export const usePromptStore = defineStore('kimi.prompt', () => {
     queueFlushFailureFor,
     noteQueueFlushFailure,
     clearQueueFlushFailure,
+    serverQueuePaused,
     workbenchPausedSessions,
     workbenchQueueStorageFailures,
     pauseWorkbenchQueue,

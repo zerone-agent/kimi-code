@@ -368,6 +368,35 @@ export function registerPromptsRoutes(app: PromptRouteHost, core: Scope, convers
   );
   app.post(actionRoute.path, actionRoute.options, actionRoute.handler as Parameters<PromptRouteHost['post']>[2]);
 
+  const queueStateRoute = defineRoute(
+    {
+      method: 'POST',
+      path: '/sessions/{session_id}/agents/{agent_id}/queue',
+      params: z.object({ session_id: z.string().min(1), agent_id: z.string().min(1) }),
+      body: z.object({ paused: z.boolean() }),
+      success: { data: z.object({ paused: z.boolean() }) },
+      errors: {
+        [ErrorCode.VALIDATION_FAILED]: {},
+        [ErrorCode.SESSION_NOT_FOUND]: {},
+        ...sessionConflictErrors,
+      },
+      description: 'Pause or resume normal prompt delivery for all clients. An empty queue cannot be paused.',
+      tags: ['prompts'],
+      operationId: 'setQueuePaused',
+    },
+    async (req, reply) => {
+      try {
+        const { session_id, agent_id } = req.params;
+        const { prompt } = await resolvePrompt(core, session_id, agent_id);
+        prompt.loop.setQueuePaused(req.body.paused);
+        reply.send(okEnvelope({ paused: prompt.loop.queuePaused }, req.id));
+      } catch (error) {
+        sendMappedError(reply, req, error);
+      }
+    },
+  );
+  app.post(queueStateRoute.path, queueStateRoute.options, queueStateRoute.handler as Parameters<PromptRouteHost['post']>[2]);
+
   const queueActionRoute = defineRoute(
     {
       method: 'POST',

@@ -1019,6 +1019,13 @@ export class DaemonKimiWebApi implements KimiWebApi {
     return { aborted: data.aborted };
   }
 
+  async setQueuePaused(sessionId: string, agentId: string, paused: boolean): Promise<{ paused: boolean }> {
+    return this.http.post<{ paused: boolean }>(
+      `/sessions/${encodeURIComponent(sessionId)}/agents/${encodeURIComponent(agentId)}/queue`,
+      { paused },
+    );
+  }
+
   async moveQueuedPrompt(
     sessionId: string,
     agentId: string,
@@ -2820,7 +2827,7 @@ export class DaemonKimiWebApi implements KimiWebApi {
             handlers.onAgentTodos?.(sessionId, agentId, frame.items);
             return;
           case 'queue':
-            handlers.onAgentQueue?.(sessionId, agentId, frame.inputs.map(toAppQueuedInput), frame.canceled_prompt_ids);
+            handlers.onAgentQueue?.(sessionId, agentId, frame.inputs.map(toAppQueuedInput), frame.canceled_prompt_ids, frame.paused);
             return;
         }
       },

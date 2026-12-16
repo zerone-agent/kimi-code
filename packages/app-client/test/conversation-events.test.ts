@@ -175,6 +175,7 @@ async function boot(
     })),
     getSession: vi.fn(async (id: string) => ({ ...session(id) })),
     submitPrompt,
+    setQueuePaused: vi.fn(async (_sid, _agent, paused: boolean) => ({ paused })),
     getSessionGoal: vi.fn(async () => null),
     getSessionWarnings,
     getGitStatus,
@@ -243,7 +244,8 @@ async function boot(
     sid: string,
     inputs: Parameters<NonNullable<KimiEventHandlers['onAgentQueue']>>[2],
     canceledPromptIds?: Parameters<NonNullable<KimiEventHandlers['onAgentQueue']>>[3],
-  ) => handlers!.onAgentQueue?.(sid, 'main', inputs, canceledPromptIds);
+    paused?: boolean,
+  ) => handlers!.onAgentQueue?.(sid, 'main', inputs, canceledPromptIds, paused);
 
   return { api, client, connection, submitPrompt, frame, startTurn, endTurn, agentStatus, event, queue, sentPromptId, warningsStore, turnEndReads };
 }
@@ -266,7 +268,7 @@ describe('conversation events in the client', () => {
       });
       expect(promptStore().retainFailedWorkbenchPrompt('s1', prompt)).toBe(true);
       expect(h.submitPrompt).not.toHaveBeenCalled();
-      expect(h.client.resumeWorkbenchQueue('s1')).toBe(true);
+      expect(await h.client.resumeWorkbenchQueue('s1')).toBe(true);
       await vi.waitFor(() => expect(h.submitPrompt).toHaveBeenCalledTimes(1));
       const sent = h.submitPrompt.mock.calls[0]![1];
       expect(sent.skills).toEqual([{ name: 'demo-retry-check', path: '/skill/SKILL.md', args: '原问题' }]);
@@ -497,6 +499,51 @@ describe('conversation events in the client', () => {
     await vi.waitFor(() => expect(h.warningsStore().warnings).toContainEqual(told));
   });
 
+  it('does not interrupt a different turn after waiting for a workbench pause', async () => {
+    const h = await boot();
+    h.startTurn('s1', 0, 'p_first', 'first');
+    h.queue('s1', [], undefined, false);
+    const abort = vi.fn(async () => ({ aborted: true }));
+    h.api.abortPrompt = abort;
+    const onPauseFailure = vi.fn();
+    const interrupt = h.client.abortCurrentPrompt({ onPauseFailure });
+    h.endTurn('s1', 0, 'completed');
+    h.startTurn('s1', 1, 'p_second', 'second');
+    await expect(interrupt).resolves.toBe(false);
+    expect(onPauseFailure).not.toHaveBeenCalled();
+    expect(abort).not.toHaveBeenCalled();
+  });
+
+  it('mirrors workbench submissions, pause and remote resume without replaying accepted prompts', async () => {
+    const h = await boot();
+    h.queue('s1', [], undefined, false);
+    h.startTurn('s1', 0, 'p_first', 'first');
+    const send = (text: string) => h.client.sendPrompt(h.client.createPromptEnvelope({ text }), text, { forceQueue: true, workbench: true });
+    h.submitPrompt.mockImplementation(async (_sid, input) => ({
+      promptId: input.promptId!, userMessageId: input.promptId!, status: 'queued', acceptedAs: 'queue',
+    }));
+    await expect(send('next')).resolves.toBe('queued');
+    expect(h.submitPrompt).toHaveBeenCalledTimes(1);
+    const next = { promptId: h.sentPromptId(0), content: [{ type: 'text' as const, text: 'next' }], createdAt: AT };
+    h.queue('s1', [next], undefined, false);
+    expect(await h.client.pauseWorkbenchQueue('s1')).toBe(true);
+    expect(h.api.setQueuePaused).toHaveBeenCalledWith('s1', 'main', true);
+    h.queue('s1', [next], undefined, true);
+    h.endTurn('s1', 0, 'interrupted');
+    await expect(send('later')).resolves.toBe('queued');
+    expect(h.submitPrompt).toHaveBeenCalledTimes(2);
+    const { promptStore } = await import('../src/stores/prompt');
+    expect(promptStore().serverQueuePaused.get('s1')).toBe(true);
+    expect(promptStore().queuedBySession.s1 ?? []).toEqual([]);
+    expect(h.client.queued.value.map((item) => item.text)).toEqual(['next']);
+    expect(await h.client.resumeWorkbenchQueue('s1')).toBe(true);
+    expect(h.api.setQueuePaused).toHaveBeenLastCalledWith('s1', 'main', false);
+    h.queue('s1', [], undefined, false);
+    expect(promptStore().serverQueuePaused.get('s1')).toBe(false);
+    expect(h.client.queued.value).toEqual([]);
+    expect(h.submitPrompt).toHaveBeenCalledTimes(2);
+  });
+
   it('keeps a workbench queue paused after an interrupted turn until explicitly resumed', async () => {
     const h = await boot();
     h.agentStatus('s1', 'idle');
@@ -504,19 +551,19 @@ describe('conversation events in the client', () => {
     h.startTurn('s1', 0, h.sentPromptId(0), 'first');
     await h.client.sendPrompt(h.client.createPromptEnvelope({ text: 'next' }), undefined, { forceQueue: true, workbench: true });
     expect(h.client.queued.value.map((entry) => entry.text)).toEqual(['next']);
-    h.client.pauseWorkbenchQueue('s1');
+    await h.client.pauseWorkbenchQueue('s1');
     h.endTurn('s1', 0, 'interrupted');
     await Promise.resolve();
     expect(h.submitPrompt).toHaveBeenCalledTimes(1);
     expect(h.client.queued.value.map((entry) => entry.text)).toEqual(['next']);
-    h.client.resumeWorkbenchQueue('s1');
+    await h.client.resumeWorkbenchQueue('s1');
     await vi.waitFor(() => expect(h.submitPrompt).toHaveBeenCalledTimes(2));
     expect(h.submitPrompt.mock.calls[1]![1].content).toEqual([{ type: 'text', text: 'next' }]);
   });
 
   it('pausing one workbench session leaves another session queue unchanged', async () => {
     const h = await boot({ sessionIds: ['s1', 's2'] });
-    h.client.pauseWorkbenchQueue('s1');
+    await h.client.pauseWorkbenchQueue('s1');
     await h.client.selectSession('s2');
     await h.client.sendPrompt(h.client.createPromptEnvelope({ text: 'first in s2' }));
     h.startTurn('s2', 0, h.sentPromptId(0), 'first in s2');

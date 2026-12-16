@@ -183,6 +183,8 @@ export interface Loop {
    * cancel, dequeue, restore, reset). Listeners run after actor delivery.
    */
   onDidChangeQueue(listener: () => void): () => void;
+  readonly queuePaused: boolean;
+  setQueuePaused(paused: boolean): void;
   /**
    * Removes the queued message(s) carrying `promptId` from both the normal
    * and the notify inbox and emits `prompt.canceled` (`canceled` reports

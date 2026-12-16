@@ -437,6 +437,60 @@ describe('loop holds and quiesceAndClose', () => {
 });
 
 describe('loop prompt queue', () => {
+  it('keeps the normal queue paused across interrupt, new submissions and reorder until resume', async () => {
+    const seen: string[] = [];
+    const entered = deferred();
+    const release = deferred();
+    const loop = createLoop({
+      requester: fullRequester(async (request) => {
+        const text = extractText(request.content.messages.at(-1)!);
+        seen.push(text);
+        if (text === 'A') {
+          entered.resolve();
+          await release.promise;
+        }
+        return done('reply');
+      }),
+      executor,
+    });
+    try {
+      loop.submit(createUserMessage('A', { promptId: 'p_a' }));
+      await entered.promise;
+      loop.submit(createUserMessage('B', { promptId: 'p_b' }));
+      loop.setQueuePaused(true);
+      loop.abort(undefined, { continue: true });
+      release.resolve();
+      await loop.waitForIdle();
+      loop.submit(createUserMessage('C', { promptId: 'p_c' }));
+      expect(loop.moveQueued('p_c', 'p_b')).toBe(true);
+      await loop.waitForIdle();
+      expect(loop.queuePaused).toBe(true);
+      expect(seen).toEqual(['A']);
+      loop.setQueuePaused(false);
+      await loop.waitForIdle();
+      expect(seen).toEqual(['A', 'C', 'B']);
+    } finally {
+      release.resolve();
+      await loop.close();
+    }
+  });
+
+  it('clears the pause on last withdrawal without releasing unrelated gates', async () => {
+    const loop = createLoop({ requester: fullRequester(() => done('reply')), executor });
+    try {
+      const gate = loop.acquireGate()!;
+      loop.submit(createUserMessage('A', { promptId: 'p_a' }));
+      loop.setQueuePaused(true);
+      expect(loop.queuePaused).toBe(true);
+      loop.cancel('p_a');
+      expect(loop.queuePaused).toBe(false);
+      expect(loop.state.gated).toBe(true);
+      gate.dispose();
+    } finally {
+      await loop.close();
+    }
+  });
+
   it('moves only queued normal prompts and notifies queue changes across the lifecycle', async () => {
     const snapshots: string[][] = [];
     const loop = createLoop({
