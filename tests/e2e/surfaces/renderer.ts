@@ -1012,6 +1012,9 @@ export class RendererSurface implements DriverActionsOn<'desktop' | 'web'> {
     const count = await cards.count();
     if (count === 0) return null;
     const card = cards.nth(count - 1);
+    await this.wait('the newest file change card to finish loading', async () =>
+      (await card.getAttribute('aria-busy')) === 'true' ? undefined : true,
+    );
     const title = squashed((await card.locator(TURN_FILES_TITLE).allTextContents()).join(''));
     const files: string[] = [];
     for (const row of await card.getByRole('listitem').all()) {
@@ -1823,16 +1826,14 @@ export class RendererSurface implements DriverActionsOn<'desktop' | 'web'> {
       throw new Error(`expectFilePreview() found that ${JSON.stringify(path)} is not selected.\n${await this.describe()}`);
     }
     const preview = panel.locator('.file-preview:visible');
-    await this.wait(`the preview of ${JSON.stringify(path)} to finish loading`, async () => {
+    const table = preview.locator('.document-preview-surface').getByRole('table');
+    await this.wait(`the document table of ${JSON.stringify(path)} to finish loading`, async () => {
       if ((await preview.count()) !== 1 || (await preview.getByRole('status').count()) > 0) return undefined;
       const errors = await preview.getByRole('alert').allTextContents();
       if (errors.length > 0) throw new Error(`expectFilePreview() could not load ${JSON.stringify(path)}: ${errors.join('\n')}`);
-      return (await preview.locator('[data-panel-content]:visible').count()) > 0 ? true : undefined;
+      if ((await preview.locator('[data-panel-content]:visible').count()) === 0) return undefined;
+      return (await table.isVisible()) ? true : undefined;
     });
-    const table = preview.locator('.document-preview-surface').getByRole('table');
-    if (!(await table.isVisible())) {
-      throw new Error(`expectFilePreview() found no document table for ${JSON.stringify(path)}.\n${await this.describe()}`);
-    }
     const shown = await table.getByRole('cell').allTextContents();
     for (const cell of cells) {
       if (!shown.includes(cell)) {
