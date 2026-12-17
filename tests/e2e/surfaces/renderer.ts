@@ -2703,13 +2703,22 @@ export class RendererSurface implements Omit<DriverActionsOn<'desktop' | 'web'>,
     await this.awaitWorkspaceReady();
   }
 
-  async awaitWorkspaceReady(): Promise<void> {
-    await this.page.getByRole('button', { name: WORKSPACE_PICKER, exact: true })
-      .getByText(this.workspaceName(), { exact: true })
+  async awaitWorkspaceReady({ externalDesktop = false } = {}): Promise<void> {
+    const picker = this.page.getByRole('button', { name: WORKSPACE_PICKER, exact: true });
+    const ready = picker.getByText(this.workspaceName(), { exact: true })
       .or(this.projectWithActiveSession(this.workspaceName()))
       .filter({ visible: true })
-      .first()
-      .waitFor({ state: 'visible', timeout: TIMEOUTS.server });
+      .first();
+    if (externalDesktop) {
+      const unselected = picker.getByText('请选择工作台', { exact: true });
+      await ready.or(unselected).first().waitFor({ state: 'visible', timeout: TIMEOUTS.server });
+      if (await unselected.isVisible() && !(await ready.isVisible())) {
+        const project = this.projectGroup(this.workspaceName());
+        await project.getByText(this.workspaceName(), { exact: true }).first().hover({ timeout: TIMEOUTS.server });
+        await project.getByRole('button', { name: 'New session in this project', exact: true }).click({ timeout: TIMEOUTS.wait });
+      }
+    }
+    await ready.waitFor({ state: 'visible', timeout: TIMEOUTS.server });
   }
 
   async addWorkspace(): Promise<void> {

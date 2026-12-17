@@ -179,7 +179,7 @@ class DesktopDriver extends PageDriver {
   }
 
   private async finishStartup(page: Page): Promise<void> {
-    if (!this.reopening) await this.window().awaitWorkspaceReady();
+    if (!this.reopening) await this.window().awaitWorkspaceReady({ externalDesktop: Boolean(this.external) });
     await page.getByRole('status', { name: 'Connecting…' }).first().waitFor({ state: 'hidden', timeout: TIMEOUTS.server });
     await page.getByRole('combobox', { name: 'Message input' }).waitFor({ state: 'visible', timeout: TIMEOUTS.server });
     if (this.reopening) await this.awaitResumed(this.lastPrompt);
