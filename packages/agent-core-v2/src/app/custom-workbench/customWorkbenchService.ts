@@ -6,8 +6,8 @@ import { z } from 'zod';
 
 import { Emitter } from '#/_base/event';
 import { createDecorator } from '#/_base/di/instantiation';
-import { KIMI_PLUGIN_ROOT_PATH, parseManifest } from '#/app/plugin/manifest';
-import { IPluginService } from '#/app/plugin/plugin';
+import { KIMI_PLUGIN_ROOT_PATH, parseManifest } from '#/features/plugin/app/manifest';
+import { IPluginService } from '#/features/plugin/app/plugin';
 import { IProjectInstanceManager } from '#/project/projectInstance/projectInstanceManager';
 import { KimiDatasourceConnection, marketDataErrorMessage } from '#/app/marketCards/kimiDatasource';
 import { readWorkbenchQuery } from './workbenchQueries';

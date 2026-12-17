@@ -84,7 +84,7 @@ import {
   resolveEffortDescription,
   thinkingLevelForModelSwitch,
 } from '@moonshot-ai/app-core/lib';
-import { openAgentSettings, openHostSettings, useInlineSlashTrigger, useInputHistory, useIsMobile, useRunningSendMode, useSlashMenu } from '@moonshot-ai/app-client/composables';
+import { openAgentSettings, openHostSettings, useInlineSlashTrigger, useInputHistory, useIsMobile, useRunningSendMode, useSlashMenu, useWorkspaceFiles, useWorkspaceViews } from '@moonshot-ai/app-client/composables';
 import { useMentionMenu, type MentionEntry } from '@moonshot-ai/app-client/composables';
 import { useComposerDraft } from '@moonshot-ai/app-client/composables';
 import { useAttachmentUpload, usePasteImageAutoMention } from '@moonshot-ai/app-client/composables';
@@ -211,6 +211,7 @@ const uiDocument = useUiDocument();
 const uiWindow = computed(() => uiDocument.value.defaultView ?? window);
 const nativeMenuDocument = computed(() => uiDocument.value === document);
 const client = useKimiWebClient();
+const { activeWorkspaceId, visibleWorkspace } = useWorkspaceViews();
 
 const sessionId = client.activeSessionId;
 const scopeId = computed(() => props.draftScopeKey ?? sessionId.value);
@@ -226,7 +227,7 @@ const sending = computed(() => !isSideChat.value && client.inFlight.value);
 const queued = client.queued;
 const compacting = computed(() => client.compaction?.value?.status === 'running');
 const compactPhase = computed(() => resolveCompactPhase(client.compaction?.value, client.pendingCompaction?.value));
-const searchFiles = client.searchFiles;
+const { searchFiles } = useWorkspaceFiles();
 const uploadImage = client.uploadImage;
 const status = client.status;
 const thinking = client.thinking;
@@ -376,7 +377,7 @@ const placeholder = computed(() =>
 const emit = defineEmits<ComposerEmits>();
 
 const browserReferenceHost = useComposerBrowserReferenceHost();
-const browserDetails = useBrowserReferenceDetails(() => JSON.stringify([sessionId.value, client.activeWorkspaceId.value]));
+const browserDetails = useBrowserReferenceDetails(() => JSON.stringify([sessionId.value, activeWorkspaceId.value]));
 const browserReferences = ref<BrowserReference[]>([]);
 const browserCaptures = ref<BrowserCapture[]>([]);
 
@@ -736,14 +737,14 @@ async function showBrowserReference(id: string, anchor?: HTMLElement): Promise<v
     return;
   }
   const originScope = attachmentScope();
-  const originWorkspace = client.activeWorkspaceId.value;
+  const originWorkspace = activeWorkspaceId.value;
   const ed = editor;
   const image = attachmentEntries.value.find((entry) => entry.attId === capture.screenshot?.attachmentId);
   const screenshotState = capture.screenshot === undefined ? undefined : image?.uploading ? 'uploading' : image?.fileId === undefined || image.error !== undefined ? 'failed' : undefined;
   const result = browserReferenceHost === null
     ? await browserDetails.open({ reference, capture, thumbnail: image?.thumbnailUrl, screenshotState, canRetry: image !== undefined && browserScreenshotRecovery.canRecover(originScope, image.attId, { readRemote: readRemoteBrowserScreenshot }) })
     : await browserReferenceHost.edit(reference, capture, image?.thumbnailUrl, false, screenshotState, browserReferenceAnchor(anchor));
-  if (result === null || editor !== ed || originScope !== attachmentScope() || client.activeWorkspaceId.value !== originWorkspace) return;
+  if (result === null || editor !== ed || originScope !== attachmentScope() || activeWorkspaceId.value !== originWorkspace) return;
   ed?.updateBrowserReference(id, result.comment, result.includeScreenshot);
   if (result.retryScreenshot && image !== undefined) await recoverBrowserScreenshot(image.attId, true);
   if (result.locate && browserReferenceHost !== null && !(await browserReferenceHost.locate(capture))) client.notify({ severity: 'warning', title: t('browserReference.stale') });
@@ -1013,6 +1014,7 @@ watch(locale, () => {
 
 const history = useInputHistory({
   text, editorRef, sessionId: () => scopeId.value,
+  workspaceId: () => activeWorkspaceId.value ?? undefined,
   hasAttachments: () => activeAttachmentEntries.value.length > 0,
   getSnapshot: () => editor?.getSnapshot(),
   onRecall: (value, snapshot, sid) => {
@@ -1102,7 +1104,7 @@ const {
   text,
   editorRef,
   skills: () => visibleSkills.value,
-  currentDir: () => status.value.cwd || client.visibleWorkspace.value?.root,
+  currentDir: () => status.value.cwd || visibleWorkspace.value?.root,
   inlineSlashEnabled: () => inlineSlashTrigger.value,
   insertSkillMention: insertMentionEntry,
   replaceText: (value, range) => editor?.replaceTextRange(range, value),
@@ -1309,7 +1311,7 @@ function insertFolderPaths(paths: string[]): void {
   const ed = editor;
   resetHistoryBrowse();
   if (!ed) return;
-  if (client.visibleWorkspace.value?.hostId !== undefined) {
+  if (visibleWorkspace.value?.hostId !== undefined) {
     client.notify({ severity: 'warning', title: t('composer.localFolderOnRemote') });
     return;
   }
@@ -2601,7 +2603,7 @@ watch(addMenuOpen, (open, _, cleanup) => {
   skillRefreshFailed.value = false;
   if (skillsLoaded.value && props.workbenchSkillCatalog) {
     const sid = client.activeSessionId.value;
-    const wid = client.activeWorkspaceId.value;
+    const wid = activeWorkspaceId.value;
     const refresh = sid ? providerCatalog.loadSkillsForSession(sid)
       : wid && client.activeWorkspaceTrust?.value === true ? providerCatalog.loadSkillsForWorkspace(wid) : undefined;
     let current = true;
@@ -3347,7 +3349,7 @@ onUnmounted(() => {
 });
 const { fontScale } = useAppearance();
 const hostSetupId = computed(() => {
-  const hostId = client.visibleWorkspace?.value?.hostId;
+  const hostId = visibleWorkspace.value?.hostId;
   if (hostId === undefined || hostsStore().displayState(hostId) !== 'ready') return undefined;
   return hostsStore().needsLogin(hostId) ? hostId : undefined;
 });

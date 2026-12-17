@@ -1,12 +1,14 @@
 <script setup lang="ts">
 import { computed, nextTick, onUnmounted, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
-import { useConfirmDialog, useIsMobile, useWarningActions } from '@moonshot-ai/app-client/composables';
+import { useConfirmDialog, useFileDiffs, useIsMobile, useWarningActions, useWorkspaceViews } from '@moonshot-ai/app-client/composables';
+import { filesStore } from '@moonshot-ai/app-client/stores';
 import { useKimiWebClient } from '@moonshot-ai/app-client/client';
 import type { usePanelTabs } from '@moonshot-ai/app-client/composables';
 import type { FileData, FilePreviewRequest } from '@moonshot-ai/app-core/client';
 import { hasDesktopBridge } from '@moonshot-ai/app-core/lib';
 import { ResizeHandle, useFileStaleness } from '@moonshot-ai/app-components';
+import { useTerminalArea } from '../../composables/terminalStartup';
 import { useNativeTerminal } from '../../composables/useNativeTerminal';
 import { useNativePreviewChat } from '../../composables/useNativePreviewChat';
 import { createTerminalCloseGuard } from '../../lib/terminalCloseGuard';
@@ -57,6 +59,8 @@ const { t } = useI18n();
 const { pushOperationFailure } = useWarningActions();
 const isMobile = useIsMobile();
 const client = useKimiWebClient();
+const { activeWorkspaceId } = useWorkspaceViews();
+const { loadFileDiff } = useFileDiffs();
 const rootEl = ref<HTMLElement | null>(null);
 const shellEl = ref<HTMLElement | null>(null);
 const contentVisible = ref(props.panel.panelVisible.value);
@@ -95,14 +99,14 @@ async function requestClose(action: PanelCloseAction, id?: string): Promise<void
   const targets = panelCloseTargets(presentedTabs.value, action, id);
   if (targets.length === 0) return;
   const session = client.activeSessionId.value;
-  const workspace = client.activeWorkspaceId.value;
+  const workspace = activeWorkspaceId.value;
   const approved = await approveClose(targets.map(tab => ({
     id: tab.id, title: tab.presentation?.title ?? tab.title,
     ptyId: tab.type === 'term' ? (tab.payload as TermTabPayload | undefined)?.ptyId : undefined,
   })));
-  if (!approved || session !== client.activeSessionId.value || workspace !== client.activeWorkspaceId.value) return;
+  if (!approved || session !== client.activeSessionId.value || workspace !== activeWorkspaceId.value) return;
   const sideChatApproved = await approveSideChatClose(targets);
-  if (!sideChatApproved || session !== client.activeSessionId.value || workspace !== client.activeWorkspaceId.value) return;
+  if (!sideChatApproved || session !== client.activeSessionId.value || workspace !== activeWorkspaceId.value) return;
   for (const tab of targets) {
     if (props.panel.panelTabs.value.some(current => current.id === tab.id && current.payload === tab.payload)) props.panel.closeTab(tab.id);
   }
@@ -112,21 +116,22 @@ async function requestClose(action: PanelCloseAction, id?: string): Promise<void
 const staleness = useFileStaleness({ turns: client.turns, sessionId: client.activeSessionId, cwd: computed(() => client.status.value.cwd) });
 
 const diffTracker = staleness.createTracker('diff', () => {
-  const rel = client.selectedDiffPath.value;
+  const rel = filesStore().selectedDiffPath;
   if (!rel) return [];
-  const cwd = client.selectedDiffRoot.value ?? client.status.value.cwd;
+  const cwd = filesStore().selectedDiffRoot ?? client.status.value.cwd;
   return [rel, cwd ? (/[/\\]$/.test(cwd) ? `${cwd}${rel}` : `${cwd}/${rel}`) : null];
 });
 let diffStartMarkers: ReadonlyMap<string, string> | undefined;
 watch(
-  () => client.fileDiffLoadStartedSeq.value,
+  () => filesStore().fileDiffLoadStartedSeq,
   () => { diffStartMarkers = staleness.markers.value; },
 );
 watch(
-  () => client.fileDiffLoadedSeq.value,
+  () => filesStore().fileDiffLoadedSeq,
   () => diffTracker.markLoaded(diffStartMarkers),
 );
-if (client.selectedDiffPath.value) void client.loadFileDiff(client.selectedDiffPath.value, { preserveCurrent: true, root: client.selectedDiffRoot.value });
+const restoredDiffPath = filesStore().selectedDiffPath;
+if (restoredDiffPath) void loadFileDiff(restoredDiffPath, { preserveCurrent: true, root: filesStore().selectedDiffRoot });
 
 const adapterCtx: PanelAdapterCtx = {
   panel: props.panel,
@@ -247,11 +252,11 @@ async function runBrowserTabAction(tabId: string, action: BrowserTabAction): Pro
   if (action === 'duplicate') {
     const bridge = getNativeBrowserBridge();
     if (bridge === null) return;
-    const session = client.activeSessionId.value, workspace = client.activeWorkspaceId.value;
+    const session = client.activeSessionId.value, workspace = activeWorkspaceId.value;
     const interaction = props.panel.panelInteractionVersion.value;
     const browserId = createBrowserId();
     const state = await bridge.browserClone(payload.browserId, browserId);
-    if (client.activeSessionId.value !== session || client.activeWorkspaceId.value !== workspace || !props.panel.panelTabs.value.some(tab => tab.id === tabId)) {
+    if (client.activeSessionId.value !== session || activeWorkspaceId.value !== workspace || !props.panel.panelTabs.value.some(tab => tab.id === tabId)) {
       bridge.browserClose(browserId);
       return;
     }
@@ -314,12 +319,12 @@ async function onAddTab(type: PanelLauncherType): Promise<void> {
     if (props.canOpenWorkbench) props.panel.openTab('workbench');
     return;
   }
-  if (type === 'dashboard' && !client.activeWorkspaceId.value) return;
+  if (type === 'dashboard' && !activeWorkspaceId.value) return;
   const launcherHadFocus =
     document.activeElement instanceof HTMLElement &&
     document.activeElement.closest('.pl') !== null;
   const sessionAtCall = client.activeSessionId.value;
-  const workspaceAtCall = client.activeWorkspaceId.value;
+  const workspaceAtCall = activeWorkspaceId.value;
   if (type === 'browser') {
     const tab = props.panel.openTab('browser', {
       browserId: createBrowserId(),
@@ -362,7 +367,7 @@ async function onAddTab(type: PanelLauncherType): Promise<void> {
       if (result?.sessionId != null && result.sessionId !== client.activeSessionId.value) return;
     } else if (
       client.activeSessionId.value !== sessionAtCall ||
-      (sessionAtCall === null && client.activeWorkspaceId.value !== workspaceAtCall)
+      (sessionAtCall === null && activeWorkspaceId.value !== workspaceAtCall)
     ) {
       return;
     }
@@ -408,6 +413,8 @@ const nativeChatHost = useNativePreviewChat(nativeChatActive, shellEl);
 const pfcHostEl = computed(() => nativeChatHost.value ?? inlinePfcHostEl.value);
 defineExpose({ focusSideChatInput, openBrowserUrl, browserShortcut, requestClose, openLauncherTab: onAddTab, syncActiveBrowserBounds, rootEl, pfcHostEl, activeFile });
 const pfcHostH = ref(0);
+const terminalArea = ref<HTMLElement | null>(null);
+useTerminalArea('panelTabs', terminalArea, () => !props.panel.panelVisible.value || props.layoutMoving, pfcHostH);
 let pfcHostRO: ResizeObserver | null = null;
 watch(inlinePfcHostEl, (el) => {
   pfcHostRO?.disconnect();
@@ -489,8 +496,8 @@ watch(
         :visible="panel.panelVisible.value"
         :can-expand="!isMobile && props.panel.panelCanExpand.value"
         :can-open-workbench="canOpenWorkbench"
-        :can-open-files="Boolean(client.activeWorkspaceId.value)"
-        :can-open-dashboard="Boolean(client.activeWorkspaceId.value)"
+        :can-open-files="Boolean(activeWorkspaceId)"
+        :can-open-dashboard="Boolean(activeWorkspaceId)"
         :can-open-browser="canOpenBrowser"
         :can-open-diff="Boolean(client.activeSessionId.value)"
         :can-open-term="canOpenTerm"
@@ -509,7 +516,7 @@ watch(
         @toggle-expanded="panel.toggleExpanded()"
         @hide="panel.hidePanel()"
       />
-      <div class="pt-body">
+      <div ref="terminalArea" class="pt-body">
         <div v-show="canOpenWorkbench && panel.panelVisible.value && panel.activeTab.value?.type === 'workbench'" id="workbench-panel-target" />
         <FilePreviewTab
           v-for="tab in fileTabs"
@@ -574,8 +581,8 @@ watch(
         <PanelLauncher
           v-if="!activeBinding && panel.panelTabs.value.length === 0"
           :can-open-workbench="canOpenWorkbench"
-          :can-open-files="Boolean(client.activeWorkspaceId.value)"
-          :can-open-dashboard="Boolean(client.activeWorkspaceId.value)"
+          :can-open-files="Boolean(activeWorkspaceId)"
+          :can-open-dashboard="Boolean(activeWorkspaceId)"
           :can-open-browser="canOpenBrowser"
           :can-open-diff="Boolean(client.activeSessionId.value)"
           :can-open-term="canOpenTerm"

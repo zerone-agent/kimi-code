@@ -1,22 +1,13 @@
 import { createSessionRoute } from './sessionRoute';
 import { createSessionSelection, type SessionSelectionDeps } from './sessionSelection';
-import type { ExtendedState } from './types';
-
 export function createSessionNavigation(
-  rawState: ExtendedState,
-  deps: Omit<SessionSelectionDeps, 'writeSessionUrl' | 'setMainView' | 'setSessionLoading'>,
+  deps: Omit<SessionSelectionDeps, 'writeSessionUrl'>,
 ) {
   const sessionSelection = createSessionSelection({
     ...deps,
     writeSessionUrl: (sessionId, mode, source) => sessionRoute.writeSessionUrl(sessionId, mode, source),
-    setMainView: (view) => {
-      rawState.mainView = view;
-    },
-    setSessionLoading: (loading) => {
-      rawState.sessionLoading = loading;
-    },
   });
-  const sessionRoute = createSessionRoute(rawState, {
+  const sessionRoute = createSessionRoute( {
     boundTaskSource: sessionSelection.boundTaskSource,
     openTaskSession: sessionSelection.openTaskSession,
     beginNavigation: sessionSelection.beginNavigation,

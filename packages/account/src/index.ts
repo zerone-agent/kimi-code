@@ -344,3 +344,12 @@ export type {
   AgentRunsSsoUserInfoResult,
   AgentRunsUserInfo,
 } from './agentruns-sso';
+export {
+  CLIENT_CONFIGS_PATH,
+  RESOURCE_CONFIGS_PATH,
+  ClientConfigClient,
+} from './client-configs';
+export type {
+  ClientConfigEnvironment,
+  ClientConfigFetchOptions,
+} from './client-configs';

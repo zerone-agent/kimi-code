@@ -23,7 +23,7 @@ vi.mock('@moonshot-ai/app-client/composables', async (importOriginal) => ({
     return { workspacesView, workspaceById: computed(() => new Map(workspacesView.value.map(project => [project.id, project]))) };
   },
 }));
-vi.mock('@moonshot-ai/app-client/client', () => ({ useKimiWebClient: () => client, getClientApi: () => api, getDeviceApi: device }));
+vi.mock('@moonshot-ai/app-client/client', () => ({ useKimiWebClient: () => client, useWorkbenchClient: () => client, getClientApi: () => api, getDeviceApi: device }));
 vi.mock('@moonshot-ai/app-client/stores', () => ({ connectionStore: () => ({ get connection() { return connection.value; } }),
   sessionsStore: () => ({ sessions: [session] }),
   hostsStore: () => ({ displayState: () => 'ready', hostLabel: (id: string) => `Device ${id}` }),

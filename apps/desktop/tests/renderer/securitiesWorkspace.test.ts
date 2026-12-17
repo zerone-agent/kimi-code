@@ -20,6 +20,7 @@ vi.mock('@moonshot-ai/app-client/client', () => ({
 vi.mock('@moonshot-ai/app-client/composables', () => ({
   CUSTOM_INSTALL_ROW_ID: '__custom__',
   pluginRowShowsInstall: (row: PluginViewModel) => row.catalogEntry !== undefined && (!row.installedPlugin || row.updateAvailable),
+  useWorkspaceViews: () => fakes.client,
   usePlugins: () => fakes.plugins,
   useMcpAuthorization: () => fakes.authorization,
 }));

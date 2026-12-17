@@ -16,14 +16,12 @@ vi.mock('@moonshot-ai/app-client/client', async (importOriginal) => {
     ...actual,
     useKimiWebClient: () => ({
       activeSessionId: clientState.activeSessionId!,
-      activeWorkspaceId: vue.ref('ws-1'),
       activity: vue.ref('idle'),
       working: vue.ref(false),
       activeSessionEnvironment: vue.ref('local'),
       isStartingFirstPrompt: vue.ref(false),
       inFlight: vue.ref(false),
       queued: vue.ref([]),
-      searchFiles: vi.fn(async () => []),
       uploadImage: vi.fn(),
       status: vue.ref({}),
       thinking: vue.ref('high'),
@@ -58,7 +56,7 @@ vi.mock('@moonshot-ai/app-client/client', async (importOriginal) => {
 
 import { createKimiI18n } from '@moonshot-ai/app-i18n';
 import { initClientApi, resetClientApi } from '@moonshot-ai/app-client/client';
-import { createFakeKimiWebApi } from '@moonshot-ai/app-client/testing';
+import { createFakeKimiWebApi, showOnlyWorkspace } from '@moonshot-ai/app-client/testing';
 import { composerSchema, createComposerSnapshot, serializeMention, serializePastedText, textToDoc, type ComposerDocumentSnapshot } from '@moonshot-ai/app-composer/model';
 import { createComposerEditor, discardStashedEditorState } from '@moonshot-ai/app-composer/runtime';
 import Composer from '../src/composer/Composer.vue';
@@ -103,6 +101,7 @@ beforeEach(() => {
   Object.defineProperty(Range.prototype, 'getClientRects', { configurable: true, value: () => [new DOMRect(0, 0, 10, 20)] });
   Object.defineProperty(Range.prototype, 'getBoundingClientRect', { configurable: true, value: () => new DOMRect(0, 0, 10, 20) });
   vi.spyOn(window, 'scrollBy').mockImplementation(() => {});
+  showOnlyWorkspace('ws-1');
   const storage = new Map<string, string>();
   vi.stubGlobal('localStorage', {
     getItem: (key: string) => storage.get(key) ?? null,

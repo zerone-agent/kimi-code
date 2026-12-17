@@ -11,6 +11,7 @@ import { track } from '../contracts';
 import { startSessionOpenTiming } from '../lib/perfTracking';
 import { filesStore } from '../stores/files';
 import { sessionListStore } from '../stores/sessionList';
+import { sessionShellStore } from '../stores/sessionShell';
 import { sessionViewsStore } from '../stores/sessionViews';
 import { sessionsStore } from '../stores/sessions';
 import { useSessionInfo } from '../composables/useSessionInfo';
@@ -33,8 +34,6 @@ export interface SessionSelectionDeps {
   appendSession: (session: AppSession) => void;
   setActiveSessionId: (id: string | undefined) => void;
   writeSessionUrl: (sessionId: string | undefined, mode: SessionUrlMode, taskSource?: TaskSessionSource) => void;
-  setMainView: (view: 'chat' | 'sessionAdmin') => void;
-  setSessionLoading: (loading: boolean) => void;
 }
 
 export function createSessionSelection(deps: SessionSelectionDeps) {
@@ -129,10 +128,10 @@ export function createSessionSelection(deps: SessionSelectionDeps) {
     const loadingForBaseline = !messagesLoaded;
     try {
       if (loadingForBaseline) deps.prefetchMainConversation?.(sessionId);
-      if ((opts?.urlMode ?? 'push') === 'push' || opts?.taskSource) deps.setMainView('chat');
+      if ((opts?.urlMode ?? 'push') === 'push' || opts?.taskSource) sessionShellStore().mainView = 'chat';
       deps.writeSessionUrl(sessionId, opts?.urlMode ?? 'push', opts?.taskSource);
       const generation = ++selectionGeneration;
-      deps.setSessionLoading(loadingForBaseline);
+      sessionShellStore().sessionLoading = loadingForBaseline;
       sessionReadScope.activate(sessionId);
       deps.setActiveSessionId(sessionId);
       if (!opts?.skipTrack && isResumedNavigation) {
@@ -159,7 +158,7 @@ export function createSessionSelection(deps: SessionSelectionDeps) {
       const baselinePromise = deps.whenMainConversationLoaded?.(sessionId) ?? Promise.resolve();
       if (loadingForBaseline) {
         const finishLoading = () => {
-          if (generation === selectionGeneration && sessionsStore().activeSessionId === sessionId) deps.setSessionLoading(false);
+          if (generation === selectionGeneration && sessionsStore().activeSessionId === sessionId) sessionShellStore().sessionLoading = false;
         };
         void baselinePromise.then(finishLoading, finishLoading);
       }
@@ -173,7 +172,7 @@ export function createSessionSelection(deps: SessionSelectionDeps) {
       pushOperationFailure('selectSession', err, { sessionId });
     } finally {
       if (!loadingForBaseline && sessionsStore().activeSessionId === sessionId) {
-        deps.setSessionLoading(false);
+        sessionShellStore().sessionLoading = false;
       }
     }
   }

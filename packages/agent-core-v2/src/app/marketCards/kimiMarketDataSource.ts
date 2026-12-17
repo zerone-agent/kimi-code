@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { mkdtemp, readdir, realpath, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { IPluginService } from '#/app/plugin/plugin';
+import { IPluginService } from '#/features/plugin/app/plugin';
 import { IHostClock } from '#/os/interface/hostClock';
 import { IProjectInstanceManager } from '#/project/projectInstance/projectInstanceManager';
 import { captureMarketOutput, KimiDatasourceConnection, MarketDataError, MarketSourceError, type DatasourceToolLease } from './kimiDatasource';

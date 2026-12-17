@@ -7,7 +7,7 @@ import { describe, expect, it, test as base, vi } from 'vitest';
 import { call, finishWith, held, reply, say } from '@moonshot-ai/testkit/model';
 
 import { SyncDescriptor } from '#/_base/di/descriptors';
-import { DisposableStore } from '#/_base/di/lifecycle';
+import { Disposable, DisposableStore } from '#/_base/di/lifecycle';
 import type { ISessionScopeHandle, IAgentScopeHandle } from '#/_base/di/scope';
 import {
   createServices,
@@ -26,7 +26,7 @@ import {
   AgentExternalHooksService,
   HookResult,
 } from '#/features/externalHooks/agent/agentExternalHooksService';
-import { IAgentFullCompactionService } from '#/agent/fullCompaction/fullCompaction';
+import { IAgentFullCompactionService } from '#/features/compaction/fullCompaction';
 import {
   IAgentScopeContext,
   makeAgentScopeContext,
@@ -36,8 +36,8 @@ import { CoreLoopEvent } from '#/agent/loop/coreLoopEvent';
 import { IAgentLoopService } from '#/agent/loop/loop';
 import { IAgentPermissionGate } from '#/agent/permissionGate/permissionGate';
 import { PromptQueued } from '#/agent/prompt/promptEvents';
-import { IAgentTaskService } from '#/agent/task/task';
-import { TaskStarted } from '#/agent/task/taskOps';
+import { IAgentTaskService } from '#/features/task/agent/task';
+import { TaskStarted } from '#/features/task/agent/taskOps';
 import {
   PermissionApprovalRequested,
   PermissionApprovalResolved,
@@ -48,15 +48,15 @@ import { stubNativeTool } from '../../tools/fixtures/execute-tool';
 import { IExternalHooksRunnerService } from '#/features/externalHooks/app/externalHooksRunner';
 import { ExternalHooksRunnerService } from '#/features/externalHooks/app/externalHooksRunnerService';
 import { makeHookRunner } from './runner-stub';
-import type { AgentTaskInfo } from '#/agent/task/task';
-import type { FullCompactionTask } from '#/agent/fullCompaction/fullCompaction';
-import type { CompactionResult } from '#/agent/fullCompaction/types';
+import type { AgentTaskInfo } from '#/features/task/agent/task';
+import type { FullCompactionTask } from '#/features/compaction/fullCompaction';
+import type { CompactionResult } from '#/features/compaction/types';
 import { IBootstrapService } from '#/app/bootstrap/bootstrap';
 import { IConfigService } from '#/app/config/config';
 import { IManagedPolicyService } from '#/app/managedPolicy/managedPolicy';
 import { IEventBus, ISessionEventBus } from '#/app/event/eventBus';
 import { AgentEventBusView, EventBusService } from '#/app/event/eventBusService';
-import { IPluginService } from '#/app/plugin/plugin';
+import { IPluginService } from '#/features/plugin/app/plugin';
 import { ISessionManager } from '#/app/sessionManager/sessionManager';
 import { IHostProcessService } from '#/os/interface/hostProcess';
 import { HostProcessService } from '#/os/backends/node-local/hostProcessService';
@@ -73,7 +73,7 @@ import {
   type AgentTaskStartHookContext,
   type AgentTaskStopHookContext,
   ISessionSubagentService,
-} from '#/session/subagent/subagent';
+} from '#/features/subagent/session/subagent';
 import { ISessionExternalHooksService } from '#/features/externalHooks/session/sessionExternalHooks';
 import { SessionExternalHooksService } from '#/features/externalHooks/session/sessionExternalHooksService';
 import {
@@ -293,7 +293,7 @@ function registerHookTestServices(reg: ServiceRegistration, cwd = '/tmp'): void 
   reg.definePartialInstance(ISessionExternalHooksService, {
     takeSessionStartContext: () => undefined,
   });
-  reg.definePartialInstance(IAgentPermissionGate, {});
+  reg.definePartialInstance(IAgentPermissionGate, { registerReviewer: () => Disposable.None });
   reg.definePartialInstance(IAgentTaskService, {});
 }
 
@@ -746,7 +746,7 @@ describe('IExternalHooksRunnerService integration', () => {
           reg.definePartialInstance(ISessionExternalHooksService, {
             takeSessionStartContext: () => undefined,
           });
-          reg.definePartialInstance(IAgentPermissionGate, {});
+          reg.definePartialInstance(IAgentPermissionGate, { registerReviewer: () => Disposable.None });
           reg.definePartialInstance(IAgentFullCompactionService, {
             ...stubCompactionListeners(),
           });
@@ -959,7 +959,7 @@ describe('IExternalHooksRunnerService integration', () => {
           reg.definePartialInstance(ISessionExternalHooksService, {
             takeSessionStartContext: () => undefined,
           });
-          reg.definePartialInstance(IAgentPermissionGate, {});
+          reg.definePartialInstance(IAgentPermissionGate, { registerReviewer: () => Disposable.None });
           reg.definePartialInstance(IAgentFullCompactionService, {
             ...stubCompactionListeners(),
           });
@@ -1639,7 +1639,7 @@ describe('IExternalHooksRunnerService integration', () => {
           reg.definePartialInstance(ISessionExternalHooksService, {
             takeSessionStartContext: () => undefined,
           });
-          reg.definePartialInstance(IAgentPermissionGate, {});
+          reg.definePartialInstance(IAgentPermissionGate, { registerReviewer: () => Disposable.None });
           reg.definePartialInstance(IAgentFullCompactionService, {
             ...stubCompactionListeners(),
           });

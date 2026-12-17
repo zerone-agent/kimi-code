@@ -5,21 +5,16 @@ import { createWorkspaceBoot } from '../client/boot';
 import { createSessionNavigation } from '../client/sessionNavigation';
 import { createSessionActions } from '../client/sessionActions';
 import { usePromptPipeline, type PromptPipelineDeps } from '../client/usePromptPipeline';
-import type { ExtendedState } from '../client/types';
 import { configureWorkspaceHooks } from '../lib/workspaceHooks';
 import { workspaceModeActions } from '../lib/workspaceModeActions';
 import { useGoalActions } from '../composables/useGoalActions';
 import { useWarningActions } from '../composables/useWarningActions';
 import { useWorkspaceLifecycle } from '../composables/useWorkspaceLifecycle';
 import { useWorkspaceNavigation, type WorkspaceNavigation } from '../composables/useWorkspaceNavigation';
-import { useWorkspaceViews } from '../composables/useWorkspaceViews';
 import { useFlatSessions } from '../composables/useFlatSessions';
 import { authStore } from '../stores/auth';
-import { modeStore } from '../stores/mode';
 import { permissionsStore } from '../stores/permissions';
-import { promptStore } from '../stores/prompt';
 import { sessionListStore } from '../stores/sessionList';
-import { sessionsStore } from '../stores/sessions';
 import { warningsStore } from '../stores/warnings';
 
 export interface WorkspaceRigDeps extends Omit<PromptPipelineDeps, 'selectSession' | 'watchDraftEntry'> {
@@ -34,9 +29,9 @@ export interface WorkspaceRigDeps extends Omit<PromptPipelineDeps, 'selectSessio
   markSessionStatusSettled: (sessionId: string) => void;
 }
 
-export function createWorkspaceRig(rawState: ExtendedState, deps: WorkspaceRigDeps) {
-  const { sessionSelection, sessionRoute } = createSessionNavigation(rawState, deps);
-  const promptPipeline = usePromptPipeline(rawState, {
+export function createWorkspaceRig(deps: WorkspaceRigDeps) {
+  const { sessionSelection, sessionRoute } = createSessionNavigation(deps);
+  const promptPipeline = usePromptPipeline({
     sideChat: deps.sideChat,
     modelProvider: deps.modelProvider,
     activity: deps.activity,
@@ -62,7 +57,7 @@ export function createWorkspaceRig(rawState: ExtendedState, deps: WorkspaceRigDe
     promptBacklog: promptPipeline.promptBacklog,
     isCompactionRunning: (sessionId) => deps.isCompacting?.(sessionId) === true,
   });
-  const workspaceBoot = createWorkspaceBoot(rawState, {
+  const workspaceBoot = createWorkspaceBoot({
     connectEventsIfNeeded: deps.connectEventsIfNeeded,
     modelProvider: deps.modelProvider,
     bindSessionRoute: sessionRoute.bindSessionRoute,
@@ -82,24 +77,7 @@ export function createWorkspaceRig(rawState: ExtendedState, deps: WorkspaceRigDe
   configureWorkspaceHooks(deps.persistSessionProfile);
   const { createGoalObjective, createGoal, controlGoal, editGoalObjective } = useGoalActions({ t, promptPipeline });
   const { refreshSessionWarnings } = useWarningActions();
-  const { activeWorkspaceId } = useWorkspaceViews();
   const { ensureFlatSessions, loadMoreFlatSessions } = useFlatSessions();
-
-  async function sendTowerPrompt(text: string, editText?: string): Promise<void> {
-    const sid = sessionsStore().activeSessionId;
-    if (!sid) {
-      const wsId = activeWorkspaceId.value;
-      if (!wsId) return;
-      await promptPipeline.startSessionAndSendPrompt(wsId, promptPipeline.createPromptEnvelope({ text }));
-      return;
-    }
-    const busy = deps.activity.value !== 'idle' || promptStore().inFlightBySession[sid] === true;
-    if (busy && (modeStore().towerModeBySession?.[sid] ?? false)) {
-      await promptPipeline.steerPrompt(promptPipeline.createPromptEnvelope({ text }));
-      return;
-    }
-    await promptPipeline.sendPrompt(promptPipeline.createPromptEnvelope({ text }), editText);
-  }
 
   return {
     initialized: workspaceBoot.initialized,
@@ -160,7 +138,7 @@ export function createWorkspaceRig(rawState: ExtendedState, deps: WorkspaceRigDe
     runSessionWorktreeAction: promptPipeline.runSessionWorktreeAction,
     refreshSessionWarnings,
     markSessionWarningShown: warningsStore().markSessionWarningShown,
-    ...workspaceModeActions(sendTowerPrompt),
+    ...workspaceModeActions(promptPipeline.sendTowerPrompt),
     createGoalObjective,
     createGoal,
     controlGoal,

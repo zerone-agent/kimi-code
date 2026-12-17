@@ -8,7 +8,7 @@ import { dirname, join } from 'node:path';
 import { setTimeout as slowDisk } from 'node:timers/promises';
 import { inflateRawSync } from 'node:zlib';
 import { ISessionMediaStore } from '@moonshot-ai/agent-core-v2/agent/media/sessionMediaStore';
-import { mcpResultToToolResultData } from '@moonshot-ai/agent-core-v2/agent/mcp/output';
+import { mcpResultToToolResultData } from '@moonshot-ai/agent-core-v2/features/mcp/agent/output';
 import { renderToolResultForModel } from '@moonshot-ai/agent-core-v2/agent/contextMemory/toolResultRender';
 import { IReadTool, ReadInputSchema, type ReadInput } from '@moonshot-ai/agent-core-v2/agent/tools/os/read/read';
 import { ToolExecutor } from '@moonshot-ai/core/tool/tool-executor';
@@ -588,7 +588,7 @@ describe('server-v2 /api/v1/sessions', () => {
       { cwd: '/projects/b', metadata: { cwd: '/projects/a' } },
       'cwd (/projects/b) must equal metadata.cwd (/projects/a)',
     ],
-  ])('rejects create when %s disagrees with the other workspace root field (40001)', async (path, request, message) => {
+  ])('rejects create when %s disagrees with the other workspace root field in %j (40001)', async (path, request, message) => {
     const { body } = await postJson<null>('/api/v1/sessions', request);
     expect(body.code).toBe(40001);
     expect(body.details?.[0]).toEqual({ path, message });
@@ -5809,18 +5809,28 @@ describe('POST /api/v1/sessions/{id}:wait and live turns buffer flush', () => {
         toolName: 'Bash',
         action: 'run',
         display: { command: 'echo ok' },
+        approvalDetail: { outcome: 'escalated', risk: 'medium', reason: 'Scope needs confirmation.' },
       },
       tags: { agentId: 'main', sessionId: sid, toolCallId: 'tc_wait_1' },
     });
 
     const approvalWait = (await (await approvalWaitPromise).json()) as Envelope<{
       session: SessionWire;
-      pending_interactions: Array<{ interaction_id: string; kind: string }>;
+      pending_interactions: Array<{
+        interaction_id: string;
+        kind: string;
+        request?: { approval_detail?: unknown };
+      }>;
       timed_out: boolean;
     }>;
     expect(approvalWait.code).toBe(0);
     expect(approvalWait.data.timed_out).toBe(false);
     expect(approvalWait.data.pending_interactions.map((i) => i.interaction_id)).toEqual([parked.id]);
+    expect(approvalWait.data.pending_interactions[0]?.request?.approval_detail).toEqual({
+      outcome: 'escalated',
+      risk: 'medium',
+      reason: 'Scope needs confirmation.',
+    });
 
     await fetch(`${base}/api/v1/sessions/${sid}/interactions/${parked.id}`, {
       method: 'POST',
@@ -5982,6 +5992,35 @@ kapTest('runs a custom workbench records page in a separate open business sessio
     { version: 2, values: { description: '明天回访' } },
     { version: 3, session_id: business.id, values: { description: '准备回访材料' } },
   ]);
+});
+
+kapTest('continues a failed turn woken by an injection prompt', { timeout: 30_000 }, async ({ kap, model }) => {
+  model.script(
+    httpError(400, { message: 'synthetic upstream error' }),
+    say('resumed after injection failure'),
+  );
+  const session = await kap.createSession();
+  const socket = await kap.connect();
+  await socket.subscribe(session.id);
+  const agent = await ensureMainAgent((await resumeSessionById(kap.server.core.accessor, session.id))!);
+  const loop = agent.accessor.get(IAgentLoopService);
+  await loop.ready();
+  const wakeMark = socket.mark();
+  loop.notify({
+    message: {
+      role: 'user',
+      content: [{ type: 'text', text: '1 new tower inbox message' }],
+      origin: { kind: 'injection', variant: 'tower_inbox' },
+    },
+  });
+  await socket.waitFor((frame) => frame.type === 'turn.ended' && frame['session_id'] === session.id, { after: wakeMark });
+  expect((await kap.turns(session.id)).at(-1)).toMatchObject({ status: 'ended', outcome: 'failed', items: [] });
+
+  const continueMark = socket.mark();
+  const continued = await kap.rest.post<{ readonly continued: boolean }>(`/api/v1/sessions/${session.id}:continue`, {});
+  expect(continued).toEqual({ continued: true });
+  await socket.waitFor((frame) => frame.type === 'turn.ended' && frame['session_id'] === session.id, { after: continueMark });
+  expect((await kap.turns(session.id)).at(-1)).toMatchObject({ status: 'ended', outcome: 'completed' });
 });
 
 kapTest('loads a persisted subagent only when the Agent tool resumes it after a restart', { timeout: 30_000 }, async ({ kap, model }) => {

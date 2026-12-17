@@ -850,6 +850,12 @@ export interface ApprovalResponse {
   selectedLabel?: string;
 }
 
+export interface ApprovalReviewDetail {
+  outcome: 'escalated' | 'failed';
+  risk?: 'low' | 'medium' | 'high';
+  reason: string;
+}
+
 export interface AppApprovalRequest {
   approvalId: string;
   sessionId: string;
@@ -859,6 +865,7 @@ export interface AppApprovalRequest {
   toolName: string;
   action: string;
   display: unknown;
+  approvalDetail?: ApprovalReviewDetail;
 }
 
 export interface QuestionOption {
@@ -1236,6 +1243,7 @@ export interface AddProviderModelInput {
   protocol?: ProviderModelProtocol;
   maxOutputSize?: number;
   supportEfforts?: string[];
+  offEffort?: string;
   adaptiveThinking?: boolean;
 }
 
@@ -1272,6 +1280,9 @@ export interface AppCatalogModel {
   maxContextSize: number;
   capabilities?: string[];
   reasoning: boolean;
+  maxOutputSize?: number;
+  supportEfforts?: string[];
+  offEffort?: string;
 }
 
 export interface AppCatalogProvider {
@@ -1388,6 +1399,11 @@ export interface AppConfig {
     force?: boolean;
     defaultEffort?: string;
   } | null;
+  autoReview?: {
+    model?: string;
+    effort?: string;
+    timeoutMs?: number;
+  };
   models?: Record<string, unknown>;
   thinking?: { enabled?: boolean; effort?: string };
   planMode?: boolean;

@@ -13,7 +13,9 @@ import { useSecurities } from './useSecurities';
 const emit = defineEmits<{
   prompt: [skill: SecuritiesSkill, text: string];
 }>();
+import { useWorkspaceViews } from '@moonshot-ai/app-client/composables';
 const client = useKimiWebClient();
+const { activeWorkspaceId, workspacesView } = useWorkspaceViews();
 const { role, skills, error, selectRole, bindWorkspace, workspaceByRole } =
   useSecurities();
 const taskIcons: Partial<Record<string, InstanceType<typeof SecuritiesIcon>['$props']['name']>> = {
@@ -45,7 +47,7 @@ function changeRole(next: SecuritiesRole): void {
   const workspaceId = workspaceByRole.value[next];
   if (
     workspaceId &&
-    client.workspacesView.value.some(
+    workspacesView.value.some(
       (workspace) => workspace.id === workspaceId,
     )
   )
@@ -53,7 +55,7 @@ function changeRole(next: SecuritiesRole): void {
 }
 
 function chooseTask(skill: SecuritiesSkill): void {
-  const workspaceId = client.activeWorkspaceId.value;
+  const workspaceId = activeWorkspaceId.value;
   if (workspaceId && !bindWorkspace(workspaceId)) return;
   emit(
     'prompt',

@@ -10,7 +10,6 @@ const clientState = vi.hoisted(() => ({
   goalMode: null as null | { value: boolean },
   planArmed: null as null | { value: boolean },
   environment: null as null | { value: string },
-  visibleWorkspace: null as null | { value: { hostId?: string } | null },
   searchFiles: null as null | ((query: string) => Promise<unknown[]>),
 }));
 
@@ -23,20 +22,16 @@ vi.mock('@moonshot-ai/app-client/client', async (importOriginal) => {
   clientState.goalMode = vue.ref(false);
   clientState.planArmed = vue.ref(false);
   clientState.environment = vue.ref('local');
-  clientState.visibleWorkspace = vue.ref<{ hostId?: string } | null>(null);
   return {
     ...actual,
     useKimiWebClient: () => ({
       activeSessionId: clientState.activeSessionId!,
-      activeWorkspaceId: vue.ref('ws-1'),
-      visibleWorkspace: clientState.visibleWorkspace!,
       activity: clientState.activity!,
       working: clientState.working!,
       activeSessionEnvironment: clientState.environment!,
       isStartingFirstPrompt: vue.ref(false),
       inFlight: vue.ref(false),
       queued: vue.ref([]),
-      searchFiles: async (query: string) => clientState.searchFiles?.(query) ?? [],
       sessionMentionCandidates: vue.ref([]),
       searchSessionMentions: vi.fn(async () => []),
       uploadImage: vi.fn(),
@@ -413,11 +408,15 @@ describe('Composer running send mode and first-time steer tip', () => {
 
   it('shows the host model setup pill and gates submit when the ready SSH host has no models', async () => {
     const { hostsStore } = await import('@moonshot-ai/app-client/stores');
+    const { showOnlyWorkspace } = await import('@moonshot-ai/app-client/testing');
+    const { initClientApi } = await import('../../app-client/src/client/api');
+    const hostApi = createFakeKimiWebApi({ listModels: async () => [], getConfig: async () => ({ providers: {} }) } as never);
+    initClientApi(createFakeKimiWebApi({ deviceApi: () => hostApi } as never));
     const { setDraft, submits, dialogs } = await mountFreshComposer('en');
     hostsStore().loaded = true;
     hostsStore().byId = { devbox: { id: 'devbox', host: 'dev.example.test', name: 'Build box', status: 'ready' } };
     hostsStore().accounts = { devbox: { status: 'signedOut', modelsReady: false } };
-    clientState.visibleWorkspace!.value = { hostId: 'devbox' };
+    showOnlyWorkspace('ws-1', { hostId: 'devbox' });
     await nextTick();
 
     const input = host.querySelector('[aria-label="Message input"]')!;
@@ -564,6 +563,12 @@ describe('Composer mention menu while file results are pending', () => {
         resolveSearch = resolve;
       });
     };
+    const { initClientApi } = await import('../../app-client/src/client/api');
+    initClientApi(createFakeKimiWebApi({
+      suggestFiles: async (_workspaceId: string, input: { query: string }) => ({ items: await clientState.searchFiles!(input.query) }),
+    } as never));
+    const { showOnlyWorkspace } = await import('@moonshot-ai/app-client/testing');
+    showOnlyWorkspace('ws-1');
     const { setDraft, steers } = await mountFreshComposer('en');
     clientState.activity!.value = 'running';
     clientState.working!.value = true;

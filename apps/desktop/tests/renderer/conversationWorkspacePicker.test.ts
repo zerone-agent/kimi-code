@@ -5,7 +5,7 @@ import { createKimiI18n } from '@moonshot-ai/app-i18n';
 import { IconResolverKey } from '@moonshot-ai/app-ui';
 import type { AppHost, AppWorkspace, WorkspaceGitBranches } from '@moonshot-ai/app-core/api';
 import { isPurePreviewFile } from '@moonshot-ai/app-core/lib';
-import type { ApprovalBlock, ChatTurn, WorkspaceView } from '@moonshot-ai/app-core/client/types';
+import type { ApprovalBlock, ChatTurn } from '@moonshot-ai/app-core/client/types';
 import { ModelDisplayKey, SubagentEffortKey } from '@moonshot-ai/app-client/contracts';
 import { panelApiKey, type PanelApi, type PanelTabType } from '@moonshot-ai/app-client/panel';
 import { hostsStore, workspacesStore } from '@moonshot-ai/app-client/stores';
@@ -13,9 +13,6 @@ import { useNewSessionEnvironment } from '@moonshot-ai/app-client/composables';
 import { initClientApi } from '../../../../packages/app-client/src/client/api';
 import { createFakeKimiWebApi } from '../../../../packages/app-client/src/testing/fakeKimiWebApi';
 
-const mockWorkspacesView = ref<WorkspaceView[]>([]);
-const mockActiveWorkspaceId = ref<string | null>(null);
-const mockVisibleWorkspace = ref<WorkspaceView | null>(null);
 const mockEnvironment = ref<'local' | 'worktree' | 'settingUp' | 'invalid'>('local');
 const mockTrustReadPending = ref(false);
 const mockTrustGate = vi.fn(() => true);
@@ -52,11 +49,8 @@ vi.mock('@moonshot-ai/app-client/client', () => ({
     loadingMoreMessages: ref(false),
     historyWindowState: ref({ startIndex: 0, totalCount: 0 }),
     sessionPlans: ref([]),
-    workspacesView: mockWorkspacesView,
-    activeWorkspaceId: mockActiveWorkspaceId,
     draftEntry: ref('newChat'),
     draftEntryNonce: ref(0),
-    visibleWorkspace: mockVisibleWorkspace,
     status: ref({ cwd: '/work/local', modelId: 'k2', contextUsage: 0, tokenUsage: { input: 0, output: 0 } }),
     activeTurnError: ref(null),
     activeTurnRetry: ref(null),
@@ -83,6 +77,7 @@ vi.mock('@moonshot-ai/app-client/composables', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@moonshot-ai/app-client/composables')>();
   return {
     ...actual,
+    useApprovalActions: () => ({ respondApproval: mockRespondApproval }),
     useComposerAutoFocus: vi.fn(),
     useWorkspaceTrust: () => ({
       trustDenied: ref(false),
@@ -173,9 +168,6 @@ beforeEach(() => {
   initClientApi(createFakeKimiWebApi());
   document.elementFromPoint = () => null;
   vi.stubGlobal('ResizeObserver', class { observe(): void {} unobserve(): void {} disconnect(): void {} });
-  mockWorkspacesView.value = [];
-  mockActiveWorkspaceId.value = null;
-  mockVisibleWorkspace.value = null;
   mockEnvironment.value = 'local';
   mockTrustReadPending.value = false;
   mockTrustGate.mockReset().mockReturnValue(true);
@@ -189,6 +181,7 @@ beforeEach(() => {
   mockUnqueue.mockReset().mockResolvedValue(true);
   mockToast.mockReset();
   workspacesStore().workspaces = [];
+  workspacesStore().storedActiveWorkspaceId = null;
   useNewSessionEnvironment().reset();
   hostsStore().byId = {};
   hostsStore().loaded = true;
@@ -262,7 +255,7 @@ it('uses the regular conversation layout for a desktop workbench session', () =>
 
 it('lists only workbench projects and searches by name without exposing paths', async () => {
   showProjects();
-  mockActiveWorkspaceId.value = remoteWs.id;
+  workspacesStore().storedActiveWorkspaceId = remoteWs.id;
   const selectWorkbench = vi.fn();
   const { el } = mountPane(DesktopConversationPane, {
     workbenchOptions: [
@@ -316,10 +309,9 @@ it('switches pending approval shortcuts with the active main view', async () => 
   expect(mockRespondApproval).toHaveBeenCalledExactlyOnceWith('pending', { decision: 'approved', scope: 'session' });
 });
 
-const localWs: WorkspaceView = { id: 'ws-local', name: 'local-app', root: '/Users/me/local-app', shortPath: '~/local-app', additionalDirs: [], sessionCount: 1 };
-const remoteWs: WorkspaceView = { id: 'ws-remote', name: 'trainer', root: '/home/ubuntu/trainer', shortPath: '/home/ubuntu/trainer', hostId: 'host-gpu', additionalDirs: [], sessionCount: 1 };
+const localWs: AppWorkspace = { id: 'ws-local', name: 'local-app', root: '/Users/me/local-app', kind: 'managed', additionalDirs: [], sessionCount: 1 };
+const remoteWs: AppWorkspace = { id: 'ws-remote', name: 'trainer', root: '/home/ubuntu/trainer', kind: 'managed', hostId: 'host-gpu', additionalDirs: [], sessionCount: 1 };
 
-const registeredLocalWs: AppWorkspace = { id: 'ws-local', name: 'local-app', root: '/Users/me/local-app', kind: 'managed', additionalDirs: [], sessionCount: 1 };
 const repo: WorkspaceGitBranches = {
   isRepo: true,
   remotes: ['origin'],
@@ -329,16 +321,15 @@ const repo: WorkspaceGitBranches = {
 };
 
 function showProjects(): void {
-  mockWorkspacesView.value = [localWs, remoteWs];
-  mockActiveWorkspaceId.value = 'ws-local';
-  mockVisibleWorkspace.value = localWs;
+  workspacesStore().workspaceSortMode = 'manual';
+  workspacesStore().workspaceOrder = [localWs.id, remoteWs.id];
+  workspacesStore().workspaces = [localWs, remoteWs];
+  workspacesStore().storedActiveWorkspaceId = 'ws-local';
 }
 
 function showLocalProject(): void {
-  mockWorkspacesView.value = [localWs];
-  mockActiveWorkspaceId.value = 'ws-local';
-  mockVisibleWorkspace.value = localWs;
-  workspacesStore().workspaces = [registeredLocalWs];
+  workspacesStore().workspaces = [localWs];
+  workspacesStore().storedActiveWorkspaceId = 'ws-local';
 }
 
 function pressEscape(): void {
@@ -377,13 +368,14 @@ it('uses the standard composer Add menu in Work without a materials count', asyn
 });
 
 it.each([undefined, false, true])('updates the role and recommendations when switching securities workspaces with retired flag %s', async (enabled) => {
+  hostsStore().byId = { 'host-gpu': sshHost('host-gpu') };
   showProjects();
   mockExperimentalFlags.value = enabled === undefined ? {} : { securities_workspace: enabled };
-  mockWorkspacesView.value = [{ ...localWs, name: '投顾工作台' }, { ...remoteWs, name: '投研工作台' }];
+  workspacesStore().workspaces = [{ ...localWs, name: '投顾工作台' }, { ...remoteWs, name: '投研工作台' }];
   const { el } = mountPane(DesktopConversationPane);
   await nextTick();
   expect(el.querySelector('.home-rec-grid')?.textContent).toContain('智能客户回访');
-  mockActiveWorkspaceId.value = remoteWs.id;
+  workspacesStore().storedActiveWorkspaceId = remoteWs.id;
   await nextTick();
   expect(el.querySelector('.home-rec-grid')?.textContent).toContain('研究报告检查');
   expect(el.querySelector('.home-rec-grid')?.textContent).not.toContain('智能客户回访');
@@ -548,8 +540,8 @@ describe.each([['desktop', DesktopConversationPane]])('%s ConversationPane proje
   ])('shows host recovery beside the empty composer and blocks submission when the active host becomes $state', async ({ host: update, message, reconnect }) => {
     hostsStore().byId = { 'host-gpu': sshHost('host-gpu', { name: 'GPU 开发机' }) };
     showProjects();
-    mockActiveWorkspaceId.value = remoteWs.id;
-    mockVisibleWorkspace.value = remoteWs;
+    workspacesStore().storedActiveWorkspaceId = remoteWs.id;
+    workspacesStore().workspaces = [remoteWs];
     const { el, onSubmit } = mountPane(Pane);
     await nextTick();
     expect(el.querySelector('.host-notice')).toBeNull();

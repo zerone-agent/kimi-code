@@ -1,13 +1,5 @@
 
-import type {
-  AppConfig,
-  AppAdvisorTaskBinding,
-  AppSession,
-  GitStatusEntry,
-  KimiClientState,
-  ThinkingLevel,
-} from '@moonshot-ai/app-core/api';
-import type { HostedChatSection, MainView } from '@moonshot-ai/app-core/lib';
+import type { AppAdvisorTaskBinding } from '@moonshot-ai/app-core/api';
 import type { ComposerDocumentSnapshot } from '@moonshot-ai/app-composer/model';
 
 export type { GitStatusEntry } from '@moonshot-ai/app-core/api';
@@ -63,48 +55,3 @@ export type ManagedMembership = 'member' | 'free' | null;
 
 export type { MainView } from '@moonshot-ai/app-core/lib';
 export type SidebarArea = 'work' | 'chat';
-
-export interface ExtendedState extends KimiClientState {
-  sessionStatusSettledBySession: Record<string, true>;
-  unavailableModelBySession: Record<string, string>;
-  serverVersion: string;
-  dangerousBypassAuth: boolean;
-  backend: 'v1' | 'v2';
-  experimentalFlags: Record<string, boolean>;
-  webTitle: string;
-  workspaceName: string;
-  thinking: ThinkingLevel | undefined;
-  draftThinkingExplicit: boolean;
-  thinkingBySession: Record<string, ThinkingLevel>;
-  pendingThinkingBySession: Record<string, number>;
-  planModeBySession: Record<string, boolean>;
-  planArmedBySession: Record<string, boolean>;
-  pendingPlanBySession: Record<string, number>;
-  swarmModeBySession: Record<string, boolean>;
-  pendingSwarmBySession: Record<string, number>;
-  towerModeBySession: Record<string, boolean>;
-  pendingTowerBySession: Record<string, number>;
-  goalModeBySession: Record<string, boolean>;
-  loading: boolean;
-  sessionLoading: boolean;
-  gitStatusBySession: Record<string, GitStatusEntry>;
-  availableOpenInApps: string[];
-  config: AppConfig | null;
-  sessionsFullyLoaded: boolean;
-  flatSessionsNextPageToken: string | null;
-  flatSessionsHasMore: boolean;
-  flatSessionsLoading: boolean;
-  flatSessionsLoadingMore: boolean;
-  flatSessionsSeeded: boolean;
-  doneSessions: AppSession[];
-  doneSessionsNextPageToken: string | null;
-  doneSessionsHasMore: boolean;
-  doneSessionsLoading: boolean;
-  doneSessionsLoadingMore: boolean;
-  doneSessionsSeeded: boolean;
-  mainView: MainView;
-  hostedChatId?: string;
-  hostedChatSection?: HostedChatSection;
-  taskCenterTarget: import('@moonshot-ai/app-core/lib').TaskCenterPage | null;
-  dashboardTarget: import('@moonshot-ai/app-core/lib').DashboardTarget | null;
-}

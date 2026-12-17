@@ -30,9 +30,9 @@ import { Forked } from '#/session/agentLifecycle/forked';
 import { IEventDispatcher } from '#/state/eventDispatcher';
 
 import { IEventBus } from '#/app/event/eventBus';
-import { restoredWaitDeliveries } from '#/agent/task/completionRestore';
-import { IAgentTaskService } from '#/agent/task/task';
-import { taskNotificationId } from '#/agent/task/taskOutput';
+import { restoredWaitDeliveries } from '#/features/task/agent/completionRestore';
+import { IAgentTaskService } from '#/features/task/agent/task';
+import { taskNotificationId } from '#/features/task/agent/taskOutput';
 import { TurnEnded, TurnPrompt } from '#/agent/loop/turnOps';
 import type { WireRecord } from '#/wire/record';
 import { IWireService } from '#/wire/wire';

@@ -10,9 +10,9 @@ import { PermissionRecordApprovalResult } from '#/agent/permissionRules/permissi
 import { InteractionRequestEvent, InteractionResolvedEvent } from '#/features/interaction/interactionOps';
 import type { ContentPart } from '@moonshot-ai/core/llm/message';
 import type { TurnEnded } from '#/agent/loop/turnOps';
-import { TaskStarted } from '#/agent/task/taskOps';
-import { taskNotificationId } from '#/agent/task/taskOutput';
-import { IAgentTaskService } from '#/agent/task/task';
+import { TaskStarted } from '#/features/task/agent/taskOps';
+import { taskNotificationId } from '#/features/task/agent/taskOutput';
+import { IAgentTaskService } from '#/features/task/agent/task';
 import { PermissionApprovalRequested, PermissionApprovalResolved } from '#/agent/toolApproval/toolApprovalService';
 import { IEventBus } from '#/app/event/eventBus';
 import { IMarketCardService } from '#/app/marketCards/marketCardService';

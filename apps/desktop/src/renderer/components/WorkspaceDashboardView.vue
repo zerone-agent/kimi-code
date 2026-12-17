@@ -2,7 +2,7 @@
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import type { AppMarketArtifactKind } from '@moonshot-ai/app-core/api';
 import { isMacosDesktop, type DashboardTarget } from '@moonshot-ai/app-core/lib';
-import { useKimiWebClient } from '@moonshot-ai/app-client/client';
+import { useKimiWebClient, useWorkbenchClient } from '@moonshot-ai/app-client/client';
 import { useWorkspaceViews, useDashboardHost, useMarketDashboard } from '@moonshot-ai/app-client/composables';
 import { workspacesStore } from '@moonshot-ai/app-client/stores';
 import { CustomDashboard, DashboardHtmlWidget, MarketCardDetail, WorkspaceDashboard } from '@moonshot-ai/app-components';
@@ -11,6 +11,7 @@ import { useKimiI18n } from '@moonshot-ai/app-i18n';
 const props = defineProps<{ mobile?: boolean; project?: { workspaceId: string | null; cardId?: string } }>();
 const emit = defineEmits<{ selectCard: [cardId?: string] }>();
 const client = useKimiWebClient();
+const workbenchClient = useWorkbenchClient();
 const workspaces = workspacesStore();
 const { workspacesView, visibleWorkspaceIds } = useWorkspaceViews();
 const { t } = useKimiI18n();
@@ -18,7 +19,7 @@ const projectMode = computed(() => props.project !== undefined);
 const active = computed(() => projectMode.value ? (client.mainView.value !== 'dashboard' && client.mainView.value !== 'taskCenter') : client.mainView.value === 'dashboard');
 const target = computed<DashboardTarget | null>(() => {
   if (!active.value) return null;
-  if (!projectMode.value) return client.dashboardTarget.value;
+  if (!projectMode.value) return workbenchClient.dashboardTarget.value;
   const workspaceId = props.project?.workspaceId;
   if (!workspaceId) return null;
   return props.project?.cardId ? { kind: 'detail', workspaceId, cardId: props.project.cardId } : { kind: 'overview' };
@@ -27,8 +28,8 @@ function openDashboard(workspaceId?: string, cardId?: string) {
   if (projectMode.value) {
     if (workspaceId && workspaceId !== props.project?.workspaceId) return;
     emit('selectCard', cardId);
-  } else if (workspaceId && cardId) client.openDashboard(workspaceId, cardId);
-  else client.openDashboard();
+  } else if (workspaceId && cardId) workbenchClient.openDashboard(workspaceId, cardId);
+  else workbenchClient.openDashboard();
 }
 const overview = computed(() => target.value?.kind === 'overview');
 const showAllBoards = ref(false);

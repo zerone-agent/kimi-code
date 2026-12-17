@@ -1,4 +1,4 @@
-import { IAgentTaskLifecycleBridge } from '#/agent/task/taskLifecycle';
+import { IAgentTaskLifecycleBridge } from '#/features/task/agent/taskLifecycle';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -7,12 +7,12 @@ import { call, held, httpError, say } from '@moonshot-ai/testkit/model';
 import { expect, test as base, vi } from 'vitest';
 
 import { IAgentLoopService } from '#/agent/loop/loop';
-import { IAgentTaskOutputService } from '#/agent/task/taskOutput';
-import { IAgentTaskService } from '#/agent/task/task';
+import { IAgentTaskOutputService } from '#/features/task/agent/taskOutput';
+import { IAgentTaskService } from '#/features/task/agent/task';
 import { StorageError, StorageErrors } from '#/persistence/interface/storage';
 import { IAgentMediaResolverService } from '#/agent/media/mediaResolver';
 import { ISessionMediaStore } from '#/agent/media/sessionMediaStore';
-import { mcpResultToToolResultData } from '#/agent/mcp/output';
+import { mcpResultToToolResultData } from '#/features/mcp/agent/output';
 import { IAgentToolRegistryService } from '#/agent/toolRegistry/toolRegistry';
 import { shapeTool } from '../../harness/toolResultShapes';
 import { IWireService } from '#/wire/wire';

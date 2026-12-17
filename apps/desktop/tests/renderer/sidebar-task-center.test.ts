@@ -8,6 +8,7 @@ const experimentalFlags = ref<Record<string, boolean>>({});
 const openCapabilities = vi.fn();
 vi.mock('@moonshot-ai/app-client/client', () => ({
   useKimiWebClient: () => ({ mainView, experimentalFlags, openCapabilities, sessions: ref([]), flatSessions: ref([]), doneSessions: ref([]), backend: ref('local'), hostedChatId: ref(undefined), hostedChatSection: ref(undefined) }),
+  useWorkbenchClient: () => ({ openCapabilities, hostedChatId: ref(undefined), hostedChatSection: ref(undefined) }),
 }));
 vi.mock('@moonshot-ai/app-client/stores', () => ({
   sessionViewsStore: () => ({ sessionsForView: [], pinnedSessions: [], pendingBySession: {}, unreadBySession: {}, workspaceGroups: [] }),

@@ -1,19 +1,23 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { DisposableStore, toDisposable } from '#/_base/di/lifecycle';
-import { type CollectionView } from '#/_base/di/collection';
+import { type CollectionToken, type CollectionView } from '#/_base/di/collection';
 import { SyncDescriptor } from '#/_base/di/descriptors';
 import { createDecorator } from '#/_base/di/instantiation';
+import { type InstantiationService } from '#/_base/di/instantiationService';
 import { Service } from '#/_base/di/service';
 import { LifecycleScope } from '#/app/scopes';
 import {
   ScopeActivation,
   createAppScope,
+  type Scope,
   type ScopeSeed,
   type ScopedServiceAdder,
 } from '#/_base/di/scope';
-import { createServices } from '#/_base/di/test';
+import { createScopedTestHost, createServices } from '#/_base/di/test';
 import { IEventBus } from '#/app/event/eventBus';
+import { IFeatureManager } from '#/app/feature/featureManager';
+import { FeatureManagerService } from '#/app/feature/featureManagerService';
 import { IFlagService } from '#/app/flag/flag';
 import { Emitter, Event } from '#/_base/event';
 import { IAgentLoopService } from '#/agent/loop/loop';
@@ -34,6 +38,7 @@ import { builtinToolContributions } from '#/app/composition/builtinTools';
 import { IAgentToolRegistryService } from '#/agent/toolRegistry/toolRegistry';
 import { AgentToolRegistryService } from '#/agent/toolRegistry/toolRegistryService';
 import { SELECT_TOOLS_TOOL_NAME } from '#/features/toolSelect/toolSelect';
+import { SubagentFeature } from '#/features/subagent/subagentFeature';
 import { toolSelectKey } from '#/features/toolSelect/toolSelectOps';
 import { ISessionContext, makeSessionContext } from '#/session/sessionContext/sessionContext';
 import { ISessionToolPolicyGate } from '#/session/sessionToolPolicyGate/sessionToolPolicyGate';
@@ -132,6 +137,26 @@ class CollectionProbe extends Service {
   ) {
     super();
   }
+}
+
+function collectionViewOf<T>(scope: Scope, token: CollectionToken<T>): CollectionView<T> {
+  return (scope.instantiation as InstantiationService).fiberHost.collectionView(token);
+}
+
+function subagentToolContributions(): readonly AgentToolContribution[] {
+  const host = createScopedTestHost([], {
+    app: (add) => {
+      add(
+        IFeatureManager,
+        new SyncDescriptor(FeatureManagerService, [[SubagentFeature]]),
+        ScopeActivation.OnScopeCreated,
+        'feature',
+      );
+    },
+  });
+  const items = [...collectionViewOf(host.app, AgentToolContribution).items];
+  host.dispose();
+  return items;
 }
 
 describe('AgentToolActivationService', () => {
@@ -286,7 +311,7 @@ describe('AgentToolActivationService', () => {
 
   it('declares the environment requirements used by every static environment-bound tool', () => {
     const requirements = Object.fromEntries(
-      builtinToolContributions.map((contribution) => [
+      [...builtinToolContributions, ...subagentToolContributions()].map((contribution) => [
         contribution.options.name,
         contribution.options.requiredEnvironmentCapabilities,
       ]),
@@ -305,7 +330,7 @@ describe('AgentToolActivationService', () => {
 
   it('registers contributed tools regardless of environment capabilities', async () => {
     environmentData.capabilities.delete('fs');
-    const agentOptions = builtinToolContributions.find((record) => record.options.name === 'Agent')!.options;
+    const agentOptions = subagentToolContributions().find((record) => record.options.name === 'Agent')!.options;
     contributions.push({ id: IAlphaTool, ctor: AlphaTool, options: {
       name: 'Alpha',
       requiredEnvironmentCapabilities: ['fs'],
@@ -324,7 +349,7 @@ describe('AgentToolActivationService', () => {
   });
 
   it('keeps Agent registered with the same identity when process availability changes', async () => {
-    const agentOptions = builtinToolContributions.find((record) => record.options.name === 'Agent')!.options;
+    const agentOptions = subagentToolContributions().find((record) => record.options.name === 'Agent')!.options;
     contributions.push({ id: IAgentStubTool, ctor: AgentStubTool, options: agentOptions });
     const ix = createActivationHost();
     const registry = ix.get(IAgentToolRegistryService);
@@ -682,7 +707,7 @@ describe('AgentToolActivationService', () => {
     });
 
     it('feeds every built-in contribution through the App-scope assembly unchanged', async () => {
-      expect(builtinToolContributions).toHaveLength(23);
+      expect(builtinToolContributions).toHaveLength(18);
       expect(builtinToolContributions.map(tool => tool.options.name)).toEqual(expect.arrayContaining([
         'CreateMarketCard', 'RefreshMarketCard', 'EditDashboard', 'EditCustomWorkbench', 'RunCustomWorkbench',
         'FindAdvisorClients', 'FindAdvisorVisits', 'SubmitAdvisorRecap', 'ArchiveAdvisorVisit',

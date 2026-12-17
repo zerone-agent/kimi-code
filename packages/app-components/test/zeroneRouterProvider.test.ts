@@ -21,7 +21,7 @@ const fakes = vi.hoisted(() => ({
   },
 }));
 
-vi.mock('@moonshot-ai/app-client/client', () => ({ useKimiWebClient: () => fakes.client }));
+vi.mock('@moonshot-ai/app-client/client', () => ({ useKimiWebClient: () => fakes.client, useWorkbenchClient: () => fakes.client }));
 vi.mock('../src/settings/AddProviderPage.vue', () => ({ default: { render: () => null } }));
 vi.mock('../src/settings/ProviderBrandIcon.vue', () => ({ default: { render: () => null } }));
 vi.mock('../src/settings/ProviderForm.vue', () => ({

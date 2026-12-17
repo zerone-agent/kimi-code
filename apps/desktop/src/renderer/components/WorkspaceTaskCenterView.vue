@@ -3,7 +3,7 @@ import { useWorkspaceViews } from '@moonshot-ai/app-client/composables';
 import { computed, reactive } from 'vue';
 import type { TaskSessionSource } from '@moonshot-ai/app-core/api';
 import { isMacosDesktop } from '@moonshot-ai/app-core/lib';
-import { useKimiWebClient } from '@moonshot-ai/app-client/client';
+import { useKimiWebClient, useWorkbenchClient } from '@moonshot-ai/app-client/client';
 import { workspacesStore } from '@moonshot-ai/app-client/stores';
 import { useKimiI18n } from '@moonshot-ai/app-i18n';
 import { Button, Icon } from '@moonshot-ai/app-ui';
@@ -15,9 +15,10 @@ const emit = defineEmits<{
   addWorkspace: [];
 }>();
 const client = useKimiWebClient();
+const workbenchClient = useWorkbenchClient();
 const { workspacesView, workspaceById } = useWorkspaceViews();
 const { t } = useKimiI18n();
-const target = client.taskCenterTarget;
+const target = workbenchClient.taskCenterTarget;
 const missing = computed(() => target.value && 'workspaceId' in target.value && !workspaceById.value.has(target.value.workspaceId));
 const emptyProjects = reactive(new Set<string>());
 const allProjectsEmpty = computed(() => workspacesView.value.every(project => emptyProjects.has(project.id)));
@@ -38,7 +39,7 @@ function updateProjectEmpty(id: string, empty: boolean): void {
         </header>
         <p v-if="!target" class="page-message" role="alert">{{ t('workspace.taskCenter.invalid') }}</p>
         <template v-else>
-          <p v-if="missing" class="page-message" role="alert">{{ t('workspace.taskCenter.missing') }} <Button variant="text" @click="client.openTaskCenter()">{{ t('workspace.taskCenter.back') }}</Button></p>
+          <p v-if="missing" class="page-message" role="alert">{{ t('workspace.taskCenter.missing') }} <Button variant="text" @click="workbenchClient.openTaskCenter()">{{ t('workspace.taskCenter.back') }}</Button></p>
           <div v-if="!workspacesView.length" class="empty-projects">
             <Icon name="folder-tree" size="lg" />
             <h2>{{ t('workspace.taskCenter.noProjects') }}</h2>

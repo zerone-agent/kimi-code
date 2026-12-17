@@ -1,30 +1,31 @@
 // @vitest-environment jsdom
-import { beforeEach, afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
-import { computed, createSSRApp, h, ref } from 'vue';
+import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
+import { computed, nextTick, createSSRApp, h, ref } from 'vue';
 
 import { renderToString } from 'vue/server-renderer';
 import { createKimiI18n } from '@moonshot-ai/app-i18n';
 import MobileTopBar from '../../../../packages/app-components/src/mobile/MobileTopBar.vue';
 import { DaemonApiError, type AppSession } from '@moonshot-ai/app-core/api';
-import type { HostedChatSection } from '@moonshot-ai/app-core/lib';
-import { filesStore, promptStore, sessionsStore, warningsStore, workspacesStore } from '@moonshot-ai/app-client/stores';
+import { configStore, filesStore, promptStore, sessionListStore, sessionShellStore, sessionsStore, warningsStore, workspacesStore } from '@moonshot-ai/app-client/stores';
 import {
   resetKimiClientDeps,
   setKimiClientDeps, initClientApi, resetClientApi, getClientApi,
 } from '@moonshot-ai/app-client/client';
-import { createFakeKimiWebApi, createWorkspaceRig } from '@moonshot-ai/app-client/testing';
+import { checkOperationFailures, createFakeKimiWebApi, createWorkspaceRig } from '@moonshot-ai/app-client/testing';
 import { useWorkspaceViews } from '@moonshot-ai/app-client/composables';
 
 
 beforeEach(() => {
+  checkOperationFailures(warningsStore());
   sessionsStore().setSessions([]);
   sessionsStore().setActiveSessionId(undefined);
   warningsStore().resetWarnings();
   setKimiClientDeps({ t: (key) => key });
-});
-afterEach(() => {
-  resetClientApi();
-  resetKimiClientDeps();
+  onTestFinished(async () => {
+    await nextTick();
+    resetClientApi();
+    resetKimiClientDeps();
+  });
 });
 
 function startAt(initialPath: string) {
@@ -123,42 +124,16 @@ function createState({ initialPath = '/', sessions = [], activeSessionId }: Setu
     })),
   } as never));
 
-  const rawState = {
-    mainView: 'chat' as import('@moonshot-ai/app-client/client').MainView,
-    hostedChatId: undefined as string | undefined,
-    hostedChatSection: undefined as HostedChatSection | undefined,
-    get sessions() {
-      return sessionsStore().sessions;
-    },
-    set sessions(next: AppSession[]) {
-      sessionsStore().setSessions(next);
-    },
-    get activeSessionId() {
-      return sessionsStore().activeSessionId;
-    },
-    set activeSessionId(next: string | undefined) {
-      sessionsStore().setActiveSessionId(next);
-    },
-    activeWorkspaceId: sessions.length > 0 ? 'ws1' : null,
-    sessionLoading: false,
-    loading: false,
-    goalBySession: {} as Record<string, unknown>,
-    workspaces: [] as Array<Record<string, unknown>>,
-    sessionsHasMoreByWorkspace: {} as Record<string, boolean>,
-    sessionsCursorByWorkspace: {} as Record<string, string | undefined>,
-    sessionsInitialCountByWorkspace: {} as Record<string, number>,
-    sessionsFullyLoaded: false,
-    flatSessionsSeeded: false,
-    flatSessionsNextPageToken: null as string | null,
-    flatSessionsHasMore: true,
-    gitStatusBySession: {} as Record<string, unknown>,
-    config: null,
-    serverVersion: '',
-    availableOpenInApps: [] as string[],
-    dangerousBypassAuth: false,
-    experimentalFlags: {} as Record<string, boolean>,
-    backend: 'v1',
-  };
+  sessionShellStore().mainView = 'chat';
+  sessionShellStore().hostedChatSection = undefined;
+  sessionShellStore().hostedChatId = undefined;
+  sessionShellStore().dashboardTarget = null;
+  sessionShellStore().taskCenterTarget = null;
+  sessionShellStore().sessionLoading = false;
+  sessionShellStore().loading = false;
+  sessionListStore().flatSessionsSeeded = false;
+  sessionListStore().flatSessionsNextPageToken = null;
+  sessionListStore().flatSessionsHasMore = true;
   sessionsStore().setSessions([...sessions]);
   sessionsStore().setActiveSessionId(activeSessionId);
   const deps = {
@@ -172,22 +147,22 @@ function createState({ initialPath = '/', sessions = [], activeSessionId }: Setu
     pushOperationFailure: vi.fn(),
     notify: vi.fn(),
     activity: computed(() => ({})),
-    setSessions: (next: typeof rawState.sessions) => {
-      rawState.sessions = next;
+    setSessions: (next: AppSession[]) => {
+      sessionsStore().setSessions(next);
     },
     updateSession: vi.fn(),
-    upsertSessionSorted: (s: (typeof rawState.sessions)[number]) => {
-      rawState.sessions = [s, ...rawState.sessions.filter((x) => x.id !== s.id)];
+    upsertSessionSorted: (s: AppSession) => {
+      sessionsStore().setSessions([s, ...sessionsStore().sessions.filter((x) => x.id !== s.id)]);
     },
-    appendSession: (s: (typeof rawState.sessions)[number]) => {
-      rawState.sessions = [...rawState.sessions, s];
+    appendSession: (s: AppSession) => {
+      sessionsStore().setSessions([...sessionsStore().sessions, s]);
     },
     forgetSession: (id: string) => {
-      rawState.sessions = rawState.sessions.filter((s) => s.id !== id);
+      sessionsStore().setSessions(sessionsStore().sessions.filter((s) => s.id !== id));
     },
     unpinSessions: vi.fn(),
     setActiveSessionId: (id: string | undefined) => {
-      rawState.activeSessionId = id;
+      sessionsStore().setActiveSessionId(id);
     },
     updateSessionMessages: vi.fn(),
     nextOptimisticMsgId: vi.fn().mockReturnValue('tmp'),
@@ -211,9 +186,9 @@ function createState({ initialPath = '/', sessions = [], activeSessionId }: Setu
     fileDiffTexts: ref(null),
     fileDiffEmptyFile: ref(false),
   };
-  const ws = createWorkspaceRig(rawState as never, deps as never);
+  const ws = createWorkspaceRig(deps as never);
   onTestFinished(() => ws.sessionRouter().options.history.destroy());
-  return { rawState, url, ws };
+  return { url, ws, rawState: sessionShellStore() };
 }
 
 async function createBoundState(options: SetupOptions) {
@@ -226,25 +201,25 @@ describe('mainView ↔ URL binding (session admin page)', () => {
   it.each([undefined, false, true])('opens the securities catalog with retired flag %s and supports history back to chat', async (enabled) => {
     useWorkspaces('ws1');
     const { rawState, ws, url } = await createBoundState({ sessions: [pooledSession('a')], activeSessionId: 'a', initialPath: '/sessions/a' });
-    rawState.experimentalFlags = enabled === undefined ? {} : { securities_workspace: enabled };
+    configStore().experimentalFlags = enabled === undefined ? {} : { securities_workspace: enabled };
     ws.openCapabilities();
     expect(rawState.mainView).toBe('capabilities');
     expect(url.path()).toBe('/capabilities');
-    expect(rawState.activeSessionId).toBe('a');
+    expect(sessionsStore().activeSessionId).toBe('a');
     await goBack();
     await vi.waitFor(() => expect(rawState.mainView).toBe('chat'));
-    expect(rawState.activeSessionId).toBe('a');
+    expect(sessionsStore().activeSessionId).toBe('a');
     await goForward();
     await vi.waitFor(() => expect(rawState.mainView).toBe('capabilities'));
   });
 
   it.each([undefined, false, true])('restores the securities catalog deep link with retired flag %s without selecting a recent chat', async (enabled) => {
     const { rawState, ws } = createState({ initialPath: '/capabilities', sessions: [pooledSession('a')] });
-    rawState.experimentalFlags = enabled === undefined ? {} : { securities_workspace: enabled };
+    configStore().experimentalFlags = enabled === undefined ? {} : { securities_workspace: enabled };
     await ws.load();
     await ws.bindSessionRoute();
     expect(rawState.mainView).toBe('capabilities');
-    expect(rawState.activeSessionId).toBeUndefined();
+    expect(sessionsStore().activeSessionId).toBeUndefined();
   });
 
   it('restores a remote dashboard on boot and keeps rc query parameters on navigation', async () => {
@@ -253,7 +228,7 @@ describe('mainView ↔ URL binding (session admin page)', () => {
     await ws.load();
     await ws.bindSessionRoute();
     expect(rawState.mainView).toBe('dashboard');
-    expect(rawState.activeSessionId).toBeUndefined();
+    expect(sessionsStore().activeSessionId).toBeUndefined();
     ws.openDashboard('other', 'card');
     expect(`${window.location.pathname}${window.location.search}`).toBe('/devices/device-a/dashboard/workspaces/other/cards/card?rc=1&from=test');
     await goBack();
@@ -277,9 +252,9 @@ describe('mainView ↔ URL binding (session admin page)', () => {
     ws.openDashboard();
     finish(session);
     await selected;
-    await vi.waitFor(() => expect(rawState.sessions.some(item => item.id === 'late')).toBe(true));
+    await vi.waitFor(() => expect(sessionsStore().sessions.some(item => item.id === 'late')).toBe(true));
     expect(rawState.mainView).toBe('dashboard');
-    expect(rawState.activeSessionId).toBeUndefined();
+    expect(sessionsStore().activeSessionId).toBeUndefined();
     expect(url.path()).toBe('/dashboard');
   });
 
@@ -330,7 +305,7 @@ describe('mainView ↔ URL binding (session admin page)', () => {
     expect(useWorkspaceViews().visibleWorkspace.value?.id).toBe('A');
     await traverse(-2);
     await vi.waitFor(() => expect(rawState.mainView).toBe('chat'));
-    expect(rawState.activeSessionId).toBe(id);
+    expect(sessionsStore().activeSessionId).toBe(id);
     const label = id === 'same' ? 'Project A' : 'Project C';
     expect(useWorkspaceViews().visibleWorkspace.value?.name).toBe(label);
     const top = createSSRApp({ render: () => h(MobileTopBar, { workspace: useWorkspaceViews().visibleWorkspace.value, sessionTitle: 'title-' + id }) });
@@ -345,12 +320,12 @@ describe('mainView ↔ URL binding (session admin page)', () => {
     const { rawState, ws } = createState({ sessions: [pooledSession('old')], activeSessionId: 'old' });
     ws.openDashboard('other', 'card');
     expect(rawState.mainView).toBe('dashboard');
-    expect(rawState.activeSessionId).toBe('old');
+    expect(sessionsStore().activeSessionId).toBe('old');
     expect(window.location.pathname).toBe('/dashboard/workspaces/other/cards/card');
   });
 
   it('openSessionAdmin flips the main view and pushes /admin/sessions; idempotent', () => {
-    const { rawState, url, ws } = createState({
+    const { url, ws } = createState({
       initialPath: '/sessions/s1',
       sessions: [pooledSession('s1')],
       activeSessionId: 's1',
@@ -358,7 +333,7 @@ describe('mainView ↔ URL binding (session admin page)', () => {
 
     ws.openSessionAdmin();
 
-    expect(rawState.mainView).toBe('sessionAdmin');
+    expect(sessionShellStore().mainView).toBe('sessionAdmin');
     expect(url.path()).toBe('/admin/sessions');
     expect(url.added()).toBe(1);
 
@@ -367,7 +342,7 @@ describe('mainView ↔ URL binding (session admin page)', () => {
   });
 
   it('closeSessionAdmin returns to the chat view and restores the session URL', () => {
-    const { rawState, url, ws } = createState({
+    const { url, ws } = createState({
       initialPath: '/sessions/s1',
       sessions: [pooledSession('s1')],
       activeSessionId: 's1',
@@ -376,7 +351,7 @@ describe('mainView ↔ URL binding (session admin page)', () => {
 
     ws.closeSessionAdmin();
 
-    expect(rawState.mainView).toBe('chat');
+    expect(sessionShellStore().mainView).toBe('chat');
     expect(url.path()).toBe('/sessions/s1');
     expect(url.added()).toBe(2);
 
@@ -385,17 +360,17 @@ describe('mainView ↔ URL binding (session admin page)', () => {
   });
 
   it("closeSessionAdmin falls back to '/' when no session is active", () => {
-    const { rawState, url, ws } = createState();
+    const { url, ws } = createState();
     ws.openSessionAdmin();
 
     ws.closeSessionAdmin();
 
-    expect(rawState.mainView).toBe('chat');
+    expect(sessionShellStore().mainView).toBe('chat');
     expect(url.path()).toBe('/');
   });
 
   it('suspends session-URL writes while the admin page is open', () => {
-    const { rawState, url, ws } = createState({
+    const { url, ws } = createState({
       initialPath: '/sessions/s1',
       sessions: [pooledSession('s1'), pooledSession('s2')],
       activeSessionId: 's1',
@@ -407,13 +382,13 @@ describe('mainView ↔ URL binding (session admin page)', () => {
     expect(url.path()).toBe('/admin/sessions');
     expect(url.added()).toBe(1);
 
-    rawState.activeSessionId = 's2';
+    sessionsStore().setActiveSessionId('s2');
     ws.closeSessionAdmin();
     expect(url.path()).toBe('/sessions/s2');
   });
 
   it('selectSession (user navigation) leaves the admin page and pushes the session URL', async () => {
-    const { rawState, url, ws } = createState({
+    const { url, ws } = createState({
       initialPath: '/sessions/s1',
       sessions: [pooledSession('s1'), pooledSession('s2')],
       activeSessionId: 's1',
@@ -422,14 +397,14 @@ describe('mainView ↔ URL binding (session admin page)', () => {
 
     await ws.selectSession('s2');
 
-    expect(rawState.mainView).toBe('chat');
-    expect(rawState.activeSessionId).toBe('s2');
+    expect(sessionShellStore().mainView).toBe('chat');
+    expect(sessionsStore().activeSessionId).toBe('s2');
     expect(url.path()).toBe('/sessions/s2');
     expect(url.added()).toBe(2);
   });
 
   it("selectSession with urlMode 'none'/'replace' keeps the admin page open", async () => {
-    const { rawState, url, ws } = createState({
+    const { url, ws } = createState({
       initialPath: '/sessions/s1',
       sessions: [pooledSession('s1'), pooledSession('s2')],
       activeSessionId: 's1',
@@ -437,19 +412,19 @@ describe('mainView ↔ URL binding (session admin page)', () => {
     ws.openSessionAdmin();
 
     await ws.selectSession('s2', { urlMode: 'none', skipTrack: true });
-    expect(rawState.mainView).toBe('sessionAdmin');
-    expect(rawState.activeSessionId).toBe('s2');
+    expect(sessionShellStore().mainView).toBe('sessionAdmin');
+    expect(sessionsStore().activeSessionId).toBe('s2');
     expect(url.path()).toBe('/admin/sessions');
 
     await ws.selectSession('s1', { urlMode: 'replace', skipTrack: true });
-    expect(rawState.mainView).toBe('sessionAdmin');
-    expect(rawState.activeSessionId).toBe('s1');
+    expect(sessionShellStore().mainView).toBe('sessionAdmin');
+    expect(sessionsStore().activeSessionId).toBe('s1');
     expect(url.path()).toBe('/admin/sessions');
     expect(url.added()).toBe(1);
   });
 
   it('going back to /admin/sessions reopens the admin page, session untouched', async () => {
-    const { rawState, url, ws } = await createBoundState({
+    const { url, ws } = await createBoundState({
       initialPath: '/sessions/s1',
       sessions: [pooledSession('s1')],
       activeSessionId: 's1',
@@ -459,13 +434,13 @@ describe('mainView ↔ URL binding (session admin page)', () => {
 
     await goBack();
 
-    await vi.waitFor(() => expect(rawState.mainView).toBe('sessionAdmin'));
-    expect(rawState.activeSessionId).toBe('s1');
+    await vi.waitFor(() => expect(sessionShellStore().mainView).toBe('sessionAdmin'));
+    expect(sessionsStore().activeSessionId).toBe('s1');
     expect(url.path()).toBe('/admin/sessions');
   });
 
   it('going back out of the admin page restores the chat view and selects the landed session', async () => {
-    const { rawState, ws } = await createBoundState({
+    const { ws } = await createBoundState({
       initialPath: '/sessions/s1',
       sessions: [pooledSession('s1'), pooledSession('s2')],
       activeSessionId: 's1',
@@ -475,12 +450,12 @@ describe('mainView ↔ URL binding (session admin page)', () => {
 
     await goBack();
 
-    await vi.waitFor(() => expect(rawState.activeSessionId).toBe('s1'));
-    expect(rawState.mainView).toBe('chat');
+    await vi.waitFor(() => expect(sessionsStore().activeSessionId).toBe('s1'));
+    expect(sessionShellStore().mainView).toBe('chat');
   });
 
   it("going back out of the admin page to '/' clears the active session", async () => {
-    const { rawState, ws } = await createBoundState({
+    const { ws } = await createBoundState({
       sessions: [pooledSession('s1')],
       activeSessionId: 's1',
     });
@@ -488,14 +463,14 @@ describe('mainView ↔ URL binding (session admin page)', () => {
 
     await goBack();
 
-    await vi.waitFor(() => expect(rawState.mainView).toBe('chat'));
-    expect(rawState.activeSessionId).toBeUndefined();
+    await vi.waitFor(() => expect(sessionShellStore().mainView).toBe('chat'));
+    expect(sessionsStore().activeSessionId).toBeUndefined();
   });
 });
 
 describe('back and forward between sessions', () => {
   it('keeps the remote control query and goes back to the device link it was opened from', async () => {
-    const { rawState, ws } = await createBoundState({
+    const { ws } = await createBoundState({
       initialPath: '/devices/dev-1/sessions/s1?rc=1&from=kimi_code_desktop',
       sessions: [pooledSession('s1'), pooledSession('s2')],
       activeSessionId: 's1',
@@ -505,12 +480,12 @@ describe('back and forward between sessions', () => {
     expect(`${window.location.pathname}${window.location.search}`).toBe('/devices/dev-1/sessions/s2?rc=1&from=kimi_code_desktop');
     await goBack();
 
-    await vi.waitFor(() => expect(rawState.activeSessionId).toBe('s1'));
+    await vi.waitFor(() => expect(sessionsStore().activeSessionId).toBe('s1'));
     expect(window.location.pathname).toBe('/devices/dev-1/sessions/s1');
   });
 
   it('stays put until a session that is not in the list has loaded, then takes the same step', async () => {
-    const { rawState, url, ws } = await createBoundState({
+    const { url, ws } = await createBoundState({
       initialPath: '/sessions/s1',
       sessions: [pooledSession('s1')],
       activeSessionId: 's1',
@@ -522,16 +497,16 @@ describe('back and forward between sessions', () => {
     await goBack();
 
     await vi.waitFor(() => expect(url.path()).toBe('/sessions/s1'));
-    expect(rawState.activeSessionId).toBe('s1');
+    expect(sessionsStore().activeSessionId).toBe('s1');
     fetch.resolve(pooledSession('s9'));
-    await vi.waitFor(() => expect(rawState.activeSessionId).toBe('s9'));
+    await vi.waitFor(() => expect(sessionsStore().activeSessionId).toBe('s9'));
     expect(url.path()).toBe('/sessions/s9');
     expect(url.added()).toBe(2);
   });
 
   it('opens a session behind an older history entry that carries no step position', async () => {
     window.history.pushState(null, '', '/sessions/s9');
-    const { rawState, url } = await createBoundState({
+    const { url } = await createBoundState({
       initialPath: '/sessions/s1',
       sessions: [pooledSession('s1')],
       activeSessionId: 's1',
@@ -541,7 +516,7 @@ describe('back and forward between sessions', () => {
     await goBack();
     fetch.resolve(pooledSession('s9'));
 
-    await vi.waitFor(() => expect(rawState.activeSessionId).toBe('s9'));
+    await vi.waitFor(() => expect(sessionsStore().activeSessionId).toBe('s9'));
     expect(url.path()).toBe('/sessions/s9');
   });
 
@@ -550,7 +525,7 @@ describe('back and forward between sessions', () => {
     ['cannot be loaded right now', new Error('network down'), 'sessions.openFailed'],
   ])('warns and keeps the address on the shown session when the session behind an older entry %s', async (_name, failure, warning) => {
     window.history.pushState(null, '', '/sessions/s9');
-    const { rawState, url } = await createBoundState({
+    const { url } = await createBoundState({
       initialPath: '/sessions/s1',
       sessions: [pooledSession('s1')],
       activeSessionId: 's1',
@@ -561,12 +536,12 @@ describe('back and forward between sessions', () => {
 
     await vi.waitFor(() => expect(warningsStore().warnings).toEqual([expect.objectContaining({ title: warning })]));
     await vi.waitFor(() => expect(url.path()).toBe('/sessions/s1'));
-    expect(rawState.activeSessionId).toBe('s1');
+    expect(sessionsStore().activeSessionId).toBe('s1');
   });
 
   it('still reaches the session behind an older entry later after another session took over its load', async () => {
     window.history.pushState(null, '', '/sessions/s9');
-    const { rawState, url, ws } = await createBoundState({
+    const { url, ws } = await createBoundState({
       initialPath: '/sessions/s1',
       sessions: [pooledSession('s1'), pooledSession('s2')],
       activeSessionId: 's1',
@@ -577,17 +552,17 @@ describe('back and forward between sessions', () => {
     await vi.waitFor(() => expect(getSession).toHaveBeenCalledWith('s9', undefined));
     await ws.selectSession('s2');
     fetch.resolve(pooledSession('s9'));
-    await vi.waitFor(() => expect(rawState.sessions.some((s) => s.id === 's9')).toBe(true));
-    expect(rawState.activeSessionId).toBe('s2');
+    await vi.waitFor(() => expect(sessionsStore().sessions.some((s) => s.id === 's9')).toBe(true));
+    expect(sessionsStore().activeSessionId).toBe('s2');
 
     await goBack();
 
-    await vi.waitFor(() => expect(rawState.activeSessionId).toBe('s9'));
+    await vi.waitFor(() => expect(sessionsStore().activeSessionId).toBe('s9'));
     expect(url.path()).toBe('/sessions/s9');
   });
 
   it('drops a step that is still loading its session when another unloaded session is opened', async () => {
-    const { rawState, url, ws } = await createBoundState({
+    const { url, ws } = await createBoundState({
       initialPath: '/sessions/s1',
       sessions: [pooledSession('s1')],
       activeSessionId: 's1',
@@ -602,17 +577,17 @@ describe('back and forward between sessions', () => {
     const go = vi.spyOn(ws.sessionRouter(), 'go');
 
     step.resolve(pooledSession('s9'));
-    await vi.waitFor(() => expect(rawState.sessions.some((s) => s.id === 's9')).toBe(true));
+    await vi.waitFor(() => expect(sessionsStore().sessions.some((s) => s.id === 's9')).toBe(true));
     expect(go).not.toHaveBeenCalled();
     open.resolve(pooledSession('s7'));
     await opening;
 
-    expect(rawState.activeSessionId).toBe('s7');
+    expect(sessionsStore().activeSessionId).toBe('s7');
     expect(url.path()).toBe('/sessions/s7');
   });
 
   it('replaces the entry of a session that no longer exists with the most recent session', async () => {
-    const { rawState, url, ws } = await createBoundState({
+    const { url, ws } = await createBoundState({
       initialPath: '/sessions/s1',
       sessions: [pooledSession('s1'), pooledSession('s2')],
       activeSessionId: 's2',
@@ -624,7 +599,7 @@ describe('back and forward between sessions', () => {
 
     await goBack();
 
-    await vi.waitFor(() => expect(rawState.activeSessionId).toBe('s1'));
+    await vi.waitFor(() => expect(sessionsStore().activeSessionId).toBe('s1'));
     expect(url.path()).toBe('/sessions/s1');
     expect(url.added()).toBe(2);
     expect(warningsStore().warnings).toEqual([expect.objectContaining({ title: 'sessions.notFound' })]);
@@ -632,7 +607,7 @@ describe('back and forward between sessions', () => {
 
   it('records the project of the draft that replaces a gone session when no session is left', async () => {
     useWorkspaces('ws1');
-    const { rawState, url, ws } = await createBoundState({
+    const { url, ws } = await createBoundState({
       initialPath: '/sessions/s1',
       sessions: [pooledSession('s1', 'ws1')],
       activeSessionId: 's1',
@@ -645,13 +620,13 @@ describe('back and forward between sessions', () => {
 
     await goBack();
 
-    await vi.waitFor(() => expect(rawState.activeSessionId).toBeUndefined());
+    await vi.waitFor(() => expect(sessionsStore().activeSessionId).toBeUndefined());
     expect(url.path()).toBe('/');
     expect(window.history.state).toMatchObject({ draftWorkspaceId: 'ws1' });
   });
 
   it('stays where it was and warns when the session cannot be loaded right now', async () => {
-    const { rawState, url, ws } = await createBoundState({
+    const { url, ws } = await createBoundState({
       initialPath: '/sessions/s1',
       sessions: [pooledSession('s1')],
       activeSessionId: 's1',
@@ -663,7 +638,7 @@ describe('back and forward between sessions', () => {
 
     await vi.waitFor(() => expect(warningsStore().warnings).toEqual([expect.objectContaining({ title: 'sessions.openFailed' })]));
     expect(url.path()).toBe('/sessions/s1');
-    expect(rawState.activeSessionId).toBe('s1');
+    expect(sessionsStore().activeSessionId).toBe('s1');
   });
 
   it.each([
@@ -672,7 +647,7 @@ describe('back and forward between sessions', () => {
     ['selecting the session on screen', async (ws: ReturnType<typeof createState>['ws']) => ws.selectSession('s1'), 's1'],
     ['opening the project of the session on screen', async (ws: ReturnType<typeof createState>['ws']) => ws.openWorkspace('ws1'), 's1'],
   ])('drops a step that is still loading its session when %s takes over', async (_name, takeOver, landed) => {
-    const { rawState, url, ws } = await createBoundState({
+    const { url, ws } = await createBoundState({
       initialPath: '/sessions/s1',
       sessions: [pooledSession('s1'), pooledSession('s2')],
       activeSessionId: 's1',
@@ -686,10 +661,10 @@ describe('back and forward between sessions', () => {
     await goBack();
     await vi.waitFor(() => expect(url.path()).toBe('/sessions/s1'));
     await takeOver(ws);
-    await vi.waitFor(() => expect(rawState.activeSessionId).toBe(landed));
+    await vi.waitFor(() => expect(sessionsStore().activeSessionId).toBe(landed));
     const go = vi.spyOn(ws.sessionRouter(), 'go');
     fetch.resolve(pooledSession('s9'));
-    await vi.waitFor(() => expect(rawState.sessions.some((s) => s.id === 's9')).toBe(true));
+    await vi.waitFor(() => expect(sessionsStore().sessions.some((s) => s.id === 's9')).toBe(true));
 
     expect(go).not.toHaveBeenCalled();
     expect(url.path()).toBe(`/sessions/${landed}`);
@@ -697,34 +672,34 @@ describe('back and forward between sessions', () => {
   });
 
   it('going back to the draft drops a session that is still loading and closes its file diff', async () => {
-    const { rawState, url, ws } = await createBoundState({ sessions: [pooledSession('s1')] });
+    const { url, ws } = await createBoundState({ sessions: [pooledSession('s1')] });
     await ws.selectSession('s1');
-    rawState.sessionLoading = true;
+    sessionShellStore().sessionLoading = true;
     filesStore().selectedDiffPath = 'src/a.ts';
     const fetch = deferSessionFetch();
     const selecting = ws.selectSession('s9');
 
     await goBack();
-    await vi.waitFor(() => expect(rawState.activeSessionId).toBeUndefined());
+    await vi.waitFor(() => expect(sessionsStore().activeSessionId).toBeUndefined());
     fetch.resolve(pooledSession('s9'));
     await selecting;
 
-    expect(rawState.activeSessionId).toBeUndefined();
+    expect(sessionsStore().activeSessionId).toBeUndefined();
     expect(url.path()).toBe('/');
-    expect(rawState.sessionLoading).toBe(false);
+    expect(sessionShellStore().sessionLoading).toBe(false);
     expect(filesStore().selectedDiffPath).toBeNull();
   });
 
   it('going back to a draft restores the project and entry it was last shown with', async () => {
     useWorkspaces('ws1', 'ws2');
-    const { rawState, url, ws } = await createBoundState({
+    const { url, ws } = await createBoundState({
       initialPath: '/sessions/s1',
       sessions: [pooledSession('s1', 'ws1'), pooledSession('s2', 'ws2')],
       activeSessionId: 's1',
     });
     workspacesStore().selectWorkspace('ws2');
     promptStore().setDraftEntry('workspace');
-    rawState.activeSessionId = undefined;
+    sessionsStore().setActiveSessionId(undefined);
     ws.writeSessionUrl(undefined, 'push');
     promptStore().setDraftEntry('newChat');
     ws.writeSessionUrl(undefined, 'push');
@@ -734,7 +709,7 @@ describe('back and forward between sessions', () => {
 
     await goBack();
 
-    await vi.waitFor(() => expect(rawState.activeSessionId).toBeUndefined());
+    await vi.waitFor(() => expect(sessionsStore().activeSessionId).toBeUndefined());
     const { activeWorkspaceId } = useWorkspaceViews();
     expect(activeWorkspaceId.value).toBe('ws2');
     expect(promptStore().draftEntry).toBe('newChat');
@@ -752,18 +727,18 @@ describe('leaving the current session', () => {
     ['a new chat is opened', async (ws: ReturnType<typeof createState>['ws']) => { ws.openNewSessionDraft(); }, 1],
   ])('when %s, it ends the session load, closes its file diff and shows the draft', async (_name, leave, added) => {
     useWorkspaces('ws1', 'ws2');
-    const { rawState, url, ws } = createState({
+    const { url, ws } = createState({
       initialPath: '/sessions/s1',
       sessions: [pooledSession('s1', 'ws1')],
       activeSessionId: 's1',
     });
-    rawState.sessionLoading = true;
+    sessionShellStore().sessionLoading = true;
     filesStore().selectedDiffPath = 'src/a.ts';
 
     await leave(ws);
 
-    expect(rawState.activeSessionId).toBeUndefined();
-    expect(rawState.sessionLoading).toBe(false);
+    expect(sessionsStore().activeSessionId).toBeUndefined();
+    expect(sessionShellStore().sessionLoading).toBe(false);
     expect(filesStore().selectedDiffPath).toBeNull();
     expect(url.path()).toBe('/');
     expect(url.added()).toBe(added);
@@ -782,7 +757,7 @@ describe('load() deep links', () => {
 
     expect(rawState.mainView).toBe('hostedChat');
     expect(rawState.hostedChatId).toBe(id);
-    expect(rawState.activeSessionId).toBeUndefined();
+    expect(sessionsStore().activeSessionId).toBeUndefined();
     expect(url.path()).toBe(initialPath);
     expect(url.added()).toBe(0);
   });
@@ -799,43 +774,43 @@ describe('load() deep links', () => {
   });
 
   it('load() deep link /admin/sessions: opens the admin page, auto-selects in the background, keeps the URL', async () => {
-    const { rawState, url, ws } = createState({
+    const { url, ws } = createState({
       initialPath: '/admin/sessions',
       sessions: [pooledSession('s1'), pooledSession('s2')],
     });
 
     await ws.load();
 
-    expect(rawState.mainView).toBe('sessionAdmin');
-    expect(rawState.activeSessionId).toBe('s1');
+    expect(sessionShellStore().mainView).toBe('sessionAdmin');
+    expect(sessionsStore().activeSessionId).toBe('s1');
     expect(url.path()).toBe('/admin/sessions');
     expect(url.added()).toBe(0);
   });
 
   it('load() deep link /sessions/<id> still opens that session (regression)', async () => {
-    const { rawState, url, ws } = createState({
+    const { url, ws } = createState({
       initialPath: '/sessions/s2',
       sessions: [pooledSession('s1'), pooledSession('s2')],
     });
 
     await ws.load();
 
-    expect(rawState.mainView).toBe('chat');
-    expect(rawState.activeSessionId).toBe('s2');
+    expect(sessionShellStore().mainView).toBe('chat');
+    expect(sessionsStore().activeSessionId).toBe('s2');
     expect(url.path()).toBe('/sessions/s2');
     expect(url.added()).toBe(0);
   });
 
   it("load() '/' auto-selects the most-recent session with a URL replace (regression)", async () => {
-    const { rawState, url, ws } = createState({
+    const { url, ws } = createState({
       initialPath: '/',
       sessions: [pooledSession('s1'), pooledSession('s2')],
     });
 
     await ws.load();
 
-    expect(rawState.mainView).toBe('chat');
-    expect(rawState.activeSessionId).toBe('s1');
+    expect(sessionShellStore().mainView).toBe('chat');
+    expect(sessionsStore().activeSessionId).toBe('s1');
     expect(url.path()).toBe('/sessions/s1');
     expect(url.added()).toBe(0);
   });
@@ -853,7 +828,7 @@ it('switches between Work and Chat while keeping the Work session and Chat desti
   expect(url.path()).toBe('/hosted-chats/plugins');
   ws.switchSidebarArea('work');
   expect(rawState.mainView).toBe('chat');
-  expect(rawState.activeSessionId).toBe('s1');
+  expect(sessionsStore().activeSessionId).toBe('s1');
   expect(url.path()).toBe('/sessions/s1');
   ws.switchSidebarArea('chat');
   expect(rawState.hostedChatSection).toBe('plugins');
@@ -879,7 +854,7 @@ it.each([{ sessions: [] }, { sessions: [pooledSession('available')] }])('restore
   await ws.load();
   expect(rawState.mainView).toBe('taskCenter');
   expect(rawState).toHaveProperty('taskCenterTarget', { kind: 'overview' });
-  expect(rawState.activeSessionId).toBeUndefined();
+  expect(sessionsStore().activeSessionId).toBeUndefined();
   expect(url.path()).toBe('/tasks');
   expect(url.added()).toBe(0);
 });
@@ -889,7 +864,7 @@ it('keeps an invalid overview deep link out of chat on boot', async () => {
   await ws.load();
   expect(rawState.mainView).toBe('taskCenter');
   expect(rawState).toHaveProperty('taskCenterTarget', null);
-  expect(rawState.activeSessionId).toBeUndefined();
+  expect(sessionsStore().activeSessionId).toBeUndefined();
   expect(url.path()).toBe('/tasks/unknown');
 });
 
@@ -925,7 +900,7 @@ it('restores task details on boot and preserves relay prefix on navigation and p
   await ws.load();
   await ws.bindSessionRoute();
   expect(rawState.mainView).toBe('taskCenter');
-  expect(rawState.activeSessionId).toBeUndefined();
+  expect(sessionsStore().activeSessionId).toBeUndefined();
   ws.openTaskCenter({ workspaceId: 'ws', sessionId: 's', taskId: 't', executionId: 'run' });
   expect(window.location.pathname + window.location.search).toBe(prefix + '/workspaces/ws/tasks/s/t/run?rc=1');
   await goBack();
@@ -942,14 +917,14 @@ it('keeps a task deep link when boot discovers the previous chat has been delete
   await ws.load();
   await ws.bindSessionRoute();
   expect(rawState.mainView).toBe('taskCenter');
-  expect(rawState.activeSessionId).toBeUndefined();
+  expect(sessionsStore().activeSessionId).toBeUndefined();
   expect(url.path()).toBe(path);
   expect(url.added()).toBe(0);
   await ws.selectSession('available');
   ws.openTaskCenter({ workspaceId: 'other' });
   await goBack();
   await vi.waitFor(() => expect(rawState.mainView).toBe('chat'));
-  expect(rawState.activeSessionId).toBe('available');
+  expect(sessionsStore().activeSessionId).toBe('available');
 });
 
 it.each(['ssh/a', null])('restores the selected task host from history (%s)', async expectedHostId => {
@@ -975,7 +950,7 @@ it.each(['reload', 'history'])('checks the stored task conversation source befor
   await vi.waitFor(() => expect(warningsStore().warnings).toEqual([expect.objectContaining({ title: 'workspace.taskCenter.sourceChanged' })]));
   expect(rawState.mainView).toBe('taskCenter');
   expect(rawState).toHaveProperty('taskCenterTarget', { workspaceId: source.workspaceId, expectedHostId: source.expectedHostId });
-  expect(rawState.activeSessionId).toBeUndefined();
+  expect(sessionsStore().activeSessionId).toBeUndefined();
   expect(vi.mocked(getClientApi().getSession).mock.calls.filter(([id]) => id === 'shared')).toEqual([]);
 });
 
@@ -987,7 +962,7 @@ it.each(['reload', 'history'])('records and revalidates the source when reopenin
   Object.assign(getClientApi(), { prepareTaskSource });
   ws.openTaskCenter({ workspaceId: row.workspaceId, expectedHostId: null });
   await ws.openTaskConversation(source, true);
-  expect(rawState.activeSessionId).toBe(row.id);
+  expect(sessionsStore().activeSessionId).toBe(row.id);
   expect(window.history.state).toMatchObject({ taskSource: source });
   ws.openSessionAdmin();
   ws.closeSessionAdmin();
@@ -1014,7 +989,7 @@ it('keeps a damaged task source history marker out of chat on boot', async () =>
   await ws.load();
   expect(rawState.mainView).toBe('taskCenter');
   expect(rawState).toHaveProperty('taskCenterTarget', null);
-  expect(rawState.activeSessionId).toBeUndefined();
+  expect(sessionsStore().activeSessionId).toBeUndefined();
 });
 
 it('keeps a blocked chat out of the active workspace and session manager return paths', async () => {
@@ -1046,15 +1021,15 @@ it('returning from a task source conversation to a draft clears the source marke
   ws.openNewSessionDraft();
   expect(url.path()).toBe('/');
   expect(rawState.mainView).toBe('chat');
-  expect(rawState.activeSessionId).toBeUndefined();
+  expect(sessionsStore().activeSessionId).toBeUndefined();
   expect(window.history.state.taskSource).toBeUndefined();
 
   await goBack();
-  await vi.waitFor(() => expect(rawState.activeSessionId).toBe(row.id));
+  await vi.waitFor(() => expect(sessionsStore().activeSessionId).toBe(row.id));
   expect(window.history.state).toMatchObject({ taskSource: source });
   expect(prepareTaskSource.mock.calls).toEqual([[source], [source]]);
   await goForward();
-  await vi.waitFor(() => expect(rawState.activeSessionId).toBeUndefined());
+  await vi.waitFor(() => expect(sessionsStore().activeSessionId).toBeUndefined());
   expect(url.path()).toBe('/');
   expect(window.history.state.taskSource).toBeUndefined();
 });
@@ -1070,5 +1045,5 @@ it('a failed history lookup for an unknown chat preserves the task center', asyn
   expect(url.path()).toBe(taskPath);
   expect(rawState.mainView).toBe('taskCenter');
   expect(rawState).toHaveProperty('taskCenterTarget', target);
-  expect(rawState.activeSessionId).toBeUndefined();
+  expect(sessionsStore().activeSessionId).toBeUndefined();
 });

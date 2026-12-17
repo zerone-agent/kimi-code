@@ -3,7 +3,7 @@ import { computed, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import type { AppProvider } from '@moonshot-ai/app-core/api';
 import { formatTokens, providerModelRows, ZERONE_ROUTER_DASHBOARD_URL, ZERONE_ROUTER_NAME } from '@moonshot-ai/app-core/lib';
-import { useKimiWebClient } from '@moonshot-ai/app-client/client';
+import { useKimiWebClient, useWorkbenchClient } from '@moonshot-ai/app-client/client';
 import { Badge, Button, Icon, IconButton, Input, Link } from '@moonshot-ai/app-ui';
 
 const props = defineProps<{
@@ -19,6 +19,7 @@ const emit = defineEmits<{
 
 const { t } = useI18n();
 const client = useKimiWebClient();
+const workbenchClient = useWorkbenchClient();
 const apiKey = ref('');
 const pending = ref<'connect' | 'refresh' | 'disconnect' | null>(null);
 const error = ref('');
@@ -36,7 +37,7 @@ async function connect(): Promise<void> {
   pending.value = 'connect';
   error.value = '';
   try {
-    const failure = await client.connectZeroneRouter(key);
+    const failure = await workbenchClient.connectZeroneRouter(key);
     if (failure !== null) {
       error.value = failure;
       return;
@@ -55,7 +56,7 @@ async function refreshModels(): Promise<void> {
   pending.value = 'refresh';
   error.value = '';
   try {
-    if (await client.refreshProvider(props.provider.id)) {
+    if (await workbenchClient.refreshProvider(props.provider.id)) {
       client.notify({ severity: 'success', title: t('providers.refreshModelsDone') });
     } else {
       error.value = t('providers.refreshModelsFailed');

@@ -4,7 +4,7 @@ import { useI18n } from 'vue-i18n';
 import type { FileData, FilePreviewRequest } from '@moonshot-ai/app-core/client';
 import { isAbsoluteLocalPath, resolveLocalPath } from '@moonshot-ai/app-core/lib';
 import { useKimiWebClient } from '@moonshot-ai/app-client/client';
-import { useWorkspaceViews, useFilePreview, type PanelTab, type usePanelTabs } from '@moonshot-ai/app-client/composables';
+import { useDeviceFs, useWorkspaceFiles, useFileDiffs, useWorkspaceViews, useFilePreview, type PanelTab, type usePanelTabs } from '@moonshot-ai/app-client/composables';
 import { workspacesStore } from '@moonshot-ai/app-client/stores';
 import { FilePreviewPanel, useFileStaleness } from '@moonshot-ai/app-components';
 import { filePreviewPanelProps } from './panelAdapters';
@@ -18,15 +18,18 @@ const props = defineProps<{
 const emit = defineEmits<{ fileChange: [file: FileData | null] }>();
 const client = useKimiWebClient();
 const { t } = useI18n();
-const { activePanelRoot: cwd } = useWorkspaceViews();
+const { getFsHome } = useDeviceFs();
+const files = useWorkspaceFiles();
+const { readFileContent } = useFileDiffs();
+const { visibleWorkspace, activePanelRoot: cwd } = useWorkspaceViews();
 const filePreview = useFilePreview({
   client: {
-    ...client,
+    ...files,
     status: computed(() => ({ ...client.status.value, cwd: cwd.value })),
-    getFsHome: () => client.getFsHome(client.visibleWorkspace.value?.hostId),
+    getFsHome: () => getFsHome(visibleWorkspace.value?.hostId),
     readFileContent: (path) => client.activeSessionId.value
-      ? client.readFileContent(path)
-      : client.readHostFileContent(isAbsoluteLocalPath(path) ? path : resolveLocalPath(cwd.value, path)),
+      ? readFileContent(path)
+      : files.readHostFileContent(isAbsoluteLocalPath(path) ? path : resolveLocalPath(cwd.value, path)),
   },
   t: (key, params) => params === undefined ? t(key) : t(key, params),
 });

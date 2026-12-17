@@ -3,7 +3,7 @@ import { computed, onMounted, onUnmounted, provide, ref, shallowRef, watch } fro
 import type { AppSession, AppWorkspaceTaskResultRef, TaskSessionSource } from '@moonshot-ai/app-core/api';
 import type { TaskCenterTarget } from '@moonshot-ai/app-core/lib';
 import { ResolveImageKey } from '@moonshot-ai/app-core/contracts';
-import { useKimiWebClient } from '@moonshot-ai/app-client/client';
+import { useKimiWebClient, useWorkbenchClient } from '@moonshot-ai/app-client/client';
 import { OpenWithDefaultAppKey } from '@moonshot-ai/app-client/contracts';
 import { useWorkspaceViews, taskSessionPages, canRunWorkspaceTask, useTaskHostCapability, useTaskResultPreview, useTaskSessionNames, useWorkspaceTasks } from '@moonshot-ai/app-client/composables';
 import { connectionStore, hostsStore, sessionsStore, formatTime, workspacesStore } from '@moonshot-ai/app-client/stores';
@@ -19,6 +19,7 @@ const emit = defineEmits<{
   emptyChange: [empty: boolean];
 }>();
 const client = useKimiWebClient();
+const workbenchClient = useWorkbenchClient();
 const projects = workspacesStore();
 const { workspaceById } = useWorkspaceViews();
 const i18n = useKimiI18n();
@@ -27,7 +28,7 @@ const project = computed(() => workspaceById.value.get(props.workspaceId));
 const projectHostId = computed(() => project.value?.hostId ?? null);
 const selected = computed(() => {
   if (props.dialogTarget) return props.dialogTarget;
-  const page = client.taskCenterTarget.value;
+  const page = workbenchClient.taskCenterTarget.value;
   return page && 'workspaceId' in page && page.workspaceId === props.workspaceId ? page : undefined;
 });
 const target = computed<TaskCenterTarget>(() => selected.value ?? { workspaceId: props.workspaceId, expectedHostId: projectHostId.value });
@@ -39,23 +40,23 @@ watch(target, (next, previous) => {
   }
 }, { flush: 'post' });
 watch([target, project], ([page, workspace]) => {
-  if (!props.dialogTarget && page && workspace && page.expectedHostId === undefined) client.openTaskCenter({ ...page, expectedHostId: workspace.hostId ?? null }, 'replace');
+  if (!props.dialogTarget && page && workspace && page.expectedHostId === undefined) workbenchClient.openTaskCenter({ ...page, expectedHostId: workspace.hostId ?? null }, 'replace');
 }, { immediate: true, flush: 'sync' });
 const hostId = computed(() => target.value?.expectedHostId ?? undefined);
 const hostName = computed(() => hostId.value ? hostsStore().hostLabel(hostId.value, t) : '');
 const hostChanged = computed(() => !!project.value && project.value.hostId !== hostId.value);
 function selectWorkspace(workspaceId: string) {
   const workspace = workspaceById.value.get(workspaceId);
-  if (workspace) client.openTaskCenter({ workspaceId, expectedHostId: workspace.hostId ?? null });
+  if (workspace) workbenchClient.openTaskCenter({ workspaceId, expectedHostId: workspace.hostId ?? null });
 }
 function openTarget(page: TaskCenterTarget) {
   const next = { ...page, expectedHostId: target.value.expectedHostId };
   if (props.dialogTarget) emit('open', next);
-  else client.openTaskCenter(next);
+  else workbenchClient.openTaskCenter(next);
 }
 function closeDetail() {
   if (props.dialogTarget) emit('close');
-  else client.openTaskCenter();
+  else workbenchClient.openTaskCenter();
 }
 const connected = computed(() => connectionStore().connection === 'connected' && ['local', 'ready'].includes(hostsStore().displayState(hostId.value)));
 const visible = ref(!document.hidden);

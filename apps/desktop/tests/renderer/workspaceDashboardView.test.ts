@@ -24,7 +24,7 @@ vi.mock('@moonshot-ai/app-client/composables', async (importOriginal) => ({
   ...await importOriginal<typeof import('@moonshot-ai/app-client/composables')>(),
   useWorkspaceViews: () => ({ workspacesView: projectRows, visibleWorkspaceIds: available }),
 }));
-vi.mock('@moonshot-ai/app-client/client', () => ({ useKimiWebClient: () => client }));
+vi.mock('@moonshot-ai/app-client/client', () => ({ useKimiWebClient: () => client, useWorkbenchClient: () => client }));
 vi.mock('@moonshot-ai/app-client/stores', () => ({ workspacesStore: () => ({
   get visibleWorkspaceIds() { return available.value; },
   get workspacesView() { return projectRows.value; },

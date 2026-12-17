@@ -32,7 +32,7 @@ import type { WorkspaceView } from '../types';
 import { hasCustomTitleBar, hasDesktopBridge, isLinuxDesktop, isMacosDesktop } from '@moonshot-ai/app-core/lib';
 import { useSessionMentions } from '@moonshot-ai/app-core/composables';
 import { resolvedBindingKeys, shortcutTooltip } from '../composables/useShortcuts';
-import { useKimiWebClient, type SidebarArea } from '@moonshot-ai/app-client/client';
+import { useKimiWebClient, useWorkbenchClient, type SidebarArea } from '@moonshot-ai/app-client/client';
 import { sessionViewsStore, sessionsStore, workspacesStore } from '@moonshot-ai/app-client/stores';
 import { track } from '@moonshot-ai/app-client/contracts';
 import type { SessionCreatedSource } from '../../shared/track-events';
@@ -107,6 +107,7 @@ const emit = defineEmits<{
 }>();
 
 const client = useKimiWebClient();
+const workbenchClient = useWorkbenchClient();
 const visibleMainView = computed(() => workbenchState.active ? 'workbench' : client.mainView.value);
 const workbenchEntryCurrent = computed(() => visibleMainView.value === 'workbench' && (workbenchState.selecting || !activeWorkbenchSession()));
 const showHostedChat = computed(() => visibleMainView.value === 'hostedChat');
@@ -314,8 +315,8 @@ async function chooseBackend(name: BackendName): Promise<void> {
       <div class="sidebar-content">
         <HostedChatNavigation
           v-if="showHostedChat"
-          :session-id="client.hostedChatId.value"
-          :section="client.hostedChatSection.value"
+          :session-id="workbenchClient.hostedChatId.value"
+          :section="workbenchClient.hostedChatSection.value"
           @open-session="emit('openHostedChat', $event)"
           @open-section="emit('openHostedChatSection', $event)"
         />
@@ -335,7 +336,7 @@ async function chooseBackend(name: BackendName): Promise<void> {
           <button class="dashboard-entry" type="button" :aria-current="visibleMainView === 'taskCenter' ? 'page' : undefined" @click="emit('openTaskCenter')">
             <SecuritiesIcon name="checklist" /><span>{{ t('workspace.taskCenter.title') }}</span>
           </button>
-          <button class="dashboard-entry plugin-entry" type="button" :aria-current="visibleMainView === 'capabilities' ? 'page' : undefined" @click="workbenchState.active = false; client.openCapabilities()">
+          <button class="dashboard-entry plugin-entry" type="button" :aria-current="visibleMainView === 'capabilities' ? 'page' : undefined" @click="workbenchState.active = false; workbenchClient.openCapabilities()">
             <SecuritiesIcon name="apps" /><span>插件</span>
           </button>
           <button class="dashboard-entry" type="button" :aria-current="visibleMainView === 'dashboard' ? 'page' : undefined" @click="emit('openDashboard')">

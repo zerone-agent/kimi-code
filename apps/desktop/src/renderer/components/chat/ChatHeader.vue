@@ -39,8 +39,8 @@ const emit = defineEmits<{
 }>();
 
 const sessionId = computed(() => client.activeSessionId.value);
-const workspaceName = computed(() => client.visibleWorkspace.value?.name);
-const { activePanelRoot: panelRoot, isLocalWorkspace } = useWorkspaceViews();
+const { visibleWorkspace, activePanelRoot: panelRoot, isLocalWorkspace } = useWorkspaceViews();
+const workspaceName = computed(() => visibleWorkspace.value?.name);
 const { activeSessionTitle: sessionTitle, activeSessionPinned: pinned } = useSessionViews();
 const archived = client.activeSessionArchived;
 const debugContextShortcutKeys = computed(() => resolvedBindingKeys('toggleDebugContext'));

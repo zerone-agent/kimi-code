@@ -2,12 +2,7 @@ import { parseDashboardTabPayload } from '@moonshot-ai/app-client/panel';
 import type { ComposerDocumentSnapshot } from '@moonshot-ai/app-composer/model';
 
 import type { Ref } from 'vue';
-import type {
-  ChatTurn,
-  DiffFullTexts,
-  DiffViewLine,
-  FilePreviewRequest,
-} from '@moonshot-ai/app-core/client';
+import type { ChatTurn, FilePreviewRequest } from '@moonshot-ai/app-core/client';
 import type { useFilePreview, usePanelTabs } from '@moonshot-ai/app-client/composables';
 import type { PanelTab } from '@moonshot-ai/app-client/composables';
 import type {
@@ -21,27 +16,16 @@ import type {
 import type { PromptAttachment, SideChatTurnError } from '@moonshot-ai/app-client/client';
 import type { OpenMediaRequest } from '../../types';
 import { pathRelativeTo, resolveLocalPath } from '@moonshot-ai/app-core/lib';
-import { useWorkspaceTrust, useWorkspaceViews } from '@moonshot-ai/app-client/composables';
+import { useFileDiffs, useWorkspaceTrust, useWorkspaceViews } from '@moonshot-ai/app-client/composables';
 import { filesStore, workspacesStore } from '@moonshot-ai/app-client/stores';
 import { focusAfterTabClose } from './tabCloseFocus';
 
 export interface PanelAdapterClient {
   activeSessionId: Ref<string | null>;
-  activeWorkspaceId: Ref<string | null>;
   status: Ref<{ cwd: string }>;
   turns: Ref<ChatTurn[]>;
   changes: Ref<{ path: string; status: string }[]>;
   gitInfo: Ref<{ branch: string; ahead: number; behind: number } | null>;
-  fileDiff: Ref<DiffViewLine[]>;
-  fileDiffTexts: Ref<DiffFullTexts | null>;
-  fileDiffEmptyFile: Ref<boolean>;
-  selectedDiffPath: Ref<string | null>;
-  fileDiffLoading: Ref<boolean>;
-  fileDiffLoadedSeq: Ref<number>;
-  fileDiffLoadStartedSeq: Ref<number>;
-  fileDiffRefreshing: Ref<boolean>;
-  clearFileDiff: () => void;
-  loadFileDiff: (path: string, opts?: { preserveCurrent?: boolean; root?: string }) => Promise<void>;
   sideChatTurnsOf: (agentId: string) => ChatTurn[];
   sideChatSendingOf: (agentId: string) => boolean;
   sideChatRunningOf: (agentId: string) => boolean;
@@ -65,14 +49,14 @@ export interface FilePanelAdapterCtx extends Pick<PanelAdapterCtx, 'panel' | 'cl
 
 export function filePreviewPanelProps(tab: PanelTab, ctx: FilePanelAdapterCtx) {
   const { panel, client, filePreview } = ctx;
-  const { activePanelRoots } = useWorkspaceViews();
+  const { activeWorkspaceId, activePanelRoots } = useWorkspaceViews();
   const closeThis = () => {
     panel.closeTab(tab.id);
     focusAfterTabClose();
   };
   const payload = tab.payload as FileTabPayload;
   const sessionId = client.activeSessionId.value || null;
-  const workspaceId = client.activeWorkspaceId.value;
+  const workspaceId = activeWorkspaceId.value;
   const { root: panelRoot, roots } = activePanelRoots.value;
   const root = filesStore().resolveFileTreeRoot(workspaceId, roots, panelRoot);
   return {
@@ -118,7 +102,8 @@ export function filePreviewPanelProps(tab: PanelTab, ctx: FilePanelAdapterCtx) {
 
 export function panelTabProps(tab: PanelTab, ctx: PanelAdapterCtx): Record<string, unknown> | null {
   const { panel, client } = ctx;
-  const { activePanelRoots, visibleWorkspaceIds } = useWorkspaceViews();
+  const { loadFileDiff } = useFileDiffs();
+  const { activeWorkspaceId, activePanelRoots, visibleWorkspaceIds } = useWorkspaceViews();
   const closeThis = () => {
     panel.closeTab(tab.id);
     focusAfterTabClose();
@@ -126,12 +111,12 @@ export function panelTabProps(tab: PanelTab, ctx: PanelAdapterCtx): Record<strin
 
   switch (tab.type) {
     case 'dashboard': {
-      const workspaceId = client.activeWorkspaceId.value;
+      const workspaceId = activeWorkspaceId.value;
       const payload = parseDashboardTabPayload(tab.payload);
       return {
         project: { workspaceId, ...(payload?.workspaceId === workspaceId && payload.cardId ? { cardId: payload.cardId } : {}) },
         onSelectCard: (cardId?: string) => {
-          if (!workspaceId || client.activeWorkspaceId.value !== workspaceId || !visibleWorkspaceIds.value.has(workspaceId)) return;
+          if (!workspaceId || activeWorkspaceId.value !== workspaceId || !visibleWorkspaceIds.value.has(workspaceId)) return;
           panel.updateTabPayload(tab.id, { workspaceId, ...(cardId ? { cardId } : {}) });
         },
       };
@@ -154,13 +139,13 @@ export function panelTabProps(tab: PanelTab, ctx: PanelAdapterCtx): Record<strin
         changes,
         gitInfo,
         roots,
-        fileDiff: client.fileDiff.value,
-        fullTexts: client.fileDiffTexts.value,
-        emptyFile: client.fileDiffEmptyFile.value,
-        selectedDiffPath: client.selectedDiffPath.value,
-        fileDiffLoading: client.fileDiffLoading.value,
+        fileDiff: filesStore().fileDiffLines,
+        fullTexts: filesStore().fileDiffTexts,
+        emptyFile: filesStore().fileDiffEmptyFile,
+        selectedDiffPath: filesStore().selectedDiffPath,
+        fileDiffLoading: filesStore().fileDiffLoading,
         stale: ctx.diffStale.value,
-        refreshing: client.fileDiffRefreshing.value,
+        refreshing: filesStore().fileDiffRefreshing,
         cwd: root ?? panelRoot,
         onSelectRoot: (nextRoot: string) => panel.openDiffDetail(nextRoot),
         onOpen: (path: string) => void panel.selectDiffFile(path, root),
@@ -168,11 +153,11 @@ export function panelTabProps(tab: PanelTab, ctx: PanelAdapterCtx): Record<strin
         onBack: () => {
           panel.detailDiffMode.value = 'list';
           panel.detailDiffPath.value = null;
-          client.clearFileDiff();
+          filesStore().clearFileDiff();
         },
         onRefresh: () => {
-          const path = client.selectedDiffPath.value;
-          if (path) void client.loadFileDiff(path, root === undefined ? { preserveCurrent: true } : { preserveCurrent: true, root });
+          const path = filesStore().selectedDiffPath;
+          if (path) void loadFileDiff(path, root === undefined ? { preserveCurrent: true } : { preserveCurrent: true, root });
         },
       };
     }

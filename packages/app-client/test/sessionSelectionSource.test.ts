@@ -7,6 +7,7 @@ import { createFakeKimiWebApi } from '../src/testing/fakeKimiWebApi';
 import { resetKimiClientDeps, setKimiClientDeps } from '../src/client/deps';
 import { createSessionSelection } from '../src/client/sessionSelection';
 import { noopProductTracker, setProductTracker } from '../src/contracts';
+import { sessionShellStore } from '../src/stores/sessionShell';
 import { sessionsStore } from '../src/stores/sessions';
 import { warningsStore } from '../src/stores/warnings';
 import { workspacesStore } from '../src/stores/workspaces';
@@ -52,7 +53,7 @@ function createWorkspaceState(
   getSession: (sessionId: string) => Promise<AppSession>,
   whenMainConversationLoaded?: (sessionId: string) => Promise<void>,
 ) {
-  const state = { sessionLoading: false };
+  sessionShellStore().sessionLoading = false;
   initClientApi(createFakeKimiWebApi({
     getSession,
     getGitStatus: vi.fn().mockRejectedValue(new Error('not needed')),
@@ -69,13 +70,9 @@ function createWorkspaceState(
     whenMainConversationLoaded,
     markSessionStatusSettled: vi.fn(),
     writeSessionUrl: vi.fn(),
-    setMainView: vi.fn(),
-    setSessionLoading: (loading) => {
-      state.sessionLoading = loading;
-    },
   });
 
-  return { ...selection, state };
+  return selection;
 }
 
 describe('session selection source', () => {
@@ -300,7 +297,7 @@ describe('session selection source', () => {
       );
       await workspace.selectSession('a', { urlMode: 'none' });
       expect(sessionsStore().activeSessionId).toBe('a');
-      expect(workspace.state.sessionLoading).toBe(true);
+      expect(sessionShellStore().sessionLoading).toBe(true);
 
       const selectB = workspace.selectSession('b', { urlMode: 'none' });
       if (order === 'before') {
@@ -313,11 +310,11 @@ describe('session selection source', () => {
       await selectB;
       expect(sessionsStore().activeSessionId).toBe('a');
       if (order === 'after') {
-        expect(workspace.state.sessionLoading).toBe(true);
+        expect(sessionShellStore().sessionLoading).toBe(true);
         baseline.resolve();
         await Promise.resolve();
       }
-      expect(workspace.state.sessionLoading).toBe(false);
+      expect(sessionShellStore().sessionLoading).toBe(false);
     });
   });
 
@@ -336,18 +333,18 @@ describe('session selection source', () => {
     await workspace.selectSession('a', { urlMode: 'none' });
     expect(baseline.mock.calls.map(([id]) => id)).toEqual(['a', 'b', 'a']);
     expect(sessionsStore().activeSessionId).toBe('a');
-    expect(workspace.state.sessionLoading).toBe(true);
+    expect(sessionShellStore().sessionLoading).toBe(true);
 
     if (outcome === 'resolve') oldA.resolve();
     else oldA.reject(new Error('Old baseline failed'));
     await Promise.resolve();
-    expect(workspace.state.sessionLoading).toBe(true);
+    expect(sessionShellStore().sessionLoading).toBe(true);
     b.resolve();
     await Promise.resolve();
-    expect(workspace.state.sessionLoading).toBe(true);
+    expect(sessionShellStore().sessionLoading).toBe(true);
     currentA.resolve();
     await Promise.resolve();
-    expect(workspace.state.sessionLoading).toBe(false);
+    expect(sessionShellStore().sessionLoading).toBe(false);
   });
 
   it('skips an already aborted session fetch even if the API ignores cancellation', async () => {

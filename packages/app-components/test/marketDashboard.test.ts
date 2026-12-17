@@ -3,7 +3,7 @@ import { createApp, createSSRApp, h, nextTick } from 'vue';
 import { renderToString } from 'vue/server-renderer';
 import { expect, it, vi } from 'vitest';
 import type { AppMarketCard } from '@moonshot-ai/app-core/api';
-import { initClientApi, resetClientApi, resetKimiClientDeps, setKimiClientDeps } from '@moonshot-ai/app-client/client';
+import { startKimiClient, initClientApi, resetClientApi, resetKimiClientDeps, setKimiClientDeps } from '@moonshot-ai/app-client/client';
 import { useAppDialogs } from '@moonshot-ai/app-client/composables';
 import { createFakeKimiWebApi } from '@moonshot-ai/app-client/testing';
 import { createKimiI18n } from '@moonshot-ai/app-i18n';
@@ -39,6 +39,7 @@ vi.mock('../src/FilePreview.vue', () => ({
 it('keeps the table and price evidence on the successful run and opens the latest empty attempt separately', async () => {
   initClientApi(createFakeKimiWebApi());
   setKimiClientDeps({ t: key => key });
+  const stop = startKimiClient();
   const { anyOverlayOpen, showOnboarding } = useAppDialogs();
   showOnboarding.value = false;
   const card = { cardId: 'card', workspaceId: 'workspace', lastAttempt: { runId: 'empty', state: 'empty', requestedDate: '2026-12-08' },
@@ -87,6 +88,7 @@ it('keeps the table and price evidence on the successful run and opens the lates
   } finally {
     app.unmount();
     host.remove();
+    stop();
     resetClientApi();
     resetKimiClientDeps();
   }

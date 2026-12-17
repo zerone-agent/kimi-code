@@ -4,11 +4,11 @@ import { lstat, open, readdir, realpath } from 'node:fs/promises';
 import { isAbsolute, join } from 'node:path';
 import { abortable } from '#/_base/utils/abort';
 import { MANAGED_PLUGIN_MCP_SOURCE_ID } from '#/app/managedPolicy/managedPolicy';
-import type { IPluginService } from '#/app/plugin/plugin';
+import type { IPluginService } from '#/features/plugin/app/plugin';
 import type { MCPToolResult } from '#/mcpCore/types';
 import type { IProjectMcpService } from '#/project/projectMcp/projectMcp';
 import type { IProjectInstanceManager } from '#/project/projectInstance/projectInstanceManager';
-import { arbitrateMcpSources } from '#/session/mcp/mcpSource';
+import { arbitrateMcpSources } from '#/features/mcp/session/mcpSource';
 
 const serverName = 'plugin-kimi-datasource:data';
 const pluginId = 'kimi-datasource';

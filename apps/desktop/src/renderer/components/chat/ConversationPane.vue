@@ -7,7 +7,7 @@ import type { QuestionResponse } from '../../api/types';
 import { useSidebarTabs } from '@moonshot-ai/app-core/composables';
 import { ChatPane, JumpToBottomPill, ErrorBoundary, Composer, WorkspaceTrustDialog, WorkspaceRecentSessions, ConversationToc, type ConversationTocItem, CreateEnvironmentPicker, CreateSourceBranchPicker, turnHasOutput, turnTocTitle } from '@moonshot-ai/app-components';
 import { HostNotice, resolveCompactPhase, WorkspaceIcon } from '@moonshot-ai/app-components/support';
-import { hostsStore, sessionRuntimeStore } from '@moonshot-ai/app-client/stores';
+import { hostsStore, sessionRuntimeStore, workspacesStore } from '@moonshot-ai/app-client/stores';
 import ChatHeader from './ChatHeader.vue';
 import ViewToggles from './ViewToggles.vue';
 import ChatDock from './ChatDock.vue';
@@ -43,9 +43,9 @@ import { osGlobalFailures, resolvedBindingKeys } from '../../composables/useShor
 import { OpenShortcutSettingsKey } from '../../lib/shortcutSettings';
 import type { AttachmentEntry } from '@moonshot-ai/app-composer/features/attachment';
 import { FetchTurnFileChangesKey, ModelDisplayKey, ResolveAgentModelKey, ResolveAgentTaskIdKey, ResolveAgentTaskStateKey, ResolveDetachableTaskKey, SubagentEffortKey } from '@moonshot-ai/app-client/contracts';
-import { sessionObservationOptions, toast, turnFileChangesFetcher, useKimiWebClient } from '@moonshot-ai/app-client/client';
+import { sessionObservationOptions, toast, turnFileChangesFetcher, useKimiWebClient, useWorkbenchClient } from '@moonshot-ai/app-client/client';
 import { track } from '../../lib/track';
-import { useComposerAutoFocus, useDebugContextOverlay, useEscInterrupt, usePlugins, useWorkspaceTrust, useWorkspaceViews, useAppDialogs } from '@moonshot-ai/app-client/composables';
+import { useApprovalActions, useComposerAutoFocus, useDebugContextOverlay, useEscInterrupt, usePlugins, useWorkspaceTrust, useWorkspaceViews, useAppDialogs } from '@moonshot-ai/app-client/composables';
 import { restoreSendDraftAtOrigin, seedEntriesForTurnAttachments, type SelectionActionPayload } from '@moonshot-ai/app-client/lib';
 import { panelApiKey } from '@moonshot-ai/app-client/panel';
 import type {
@@ -160,8 +160,9 @@ const recommendations = computed(() => {
 });
 const brandedHome = computed(() => workbenchHome.value || securitiesHome.value);
 const securitiesRoleLabel = computed(() => securitiesRoles.find(item => item.id === securities.role.value)?.title);
-const securitiesSelection = computed(() => securities.selectedByWorkspace.value[client.activeWorkspaceId.value ?? '']);
+const securitiesSelection = computed(() => securities.selectedByWorkspace.value[activeWorkspaceId.value ?? '']);
 const securitiesContextOpen = ref(false);
+const { respondQuestion, respondApproval } = useApprovalActions();
 const { anyOverlayOpen } = useAppDialogs();
 const panelApi = inject(panelApiKey, undefined);
 const chatActive = computed(() => (props.mainView ?? 'chat') === 'chat');
@@ -195,13 +196,22 @@ const pendingCompaction = client.pendingCompaction;
 const compactPhase = computed(() => resolveCompactPhase(compaction.value, pendingCompaction?.value));
 const hasMoreMessages = client.hasMoreMessages;
 const loadingMore = client.loadingMoreMessages;
-const workspaces = computed(() => client.workspacesView.value.filter(ws => !props.workbenchWorkspaceIds?.has(ws.id)));
-const activeWorkspaceId = client.activeWorkspaceId;
+const {
+  workspacesView,
+  activeWorkspaceId,
+  visibleWorkspace,
+  activePanelRoots: panelRoots,
+} = useWorkspaceViews();
+const workspaces = computed(() => workspacesView.value.filter(ws => !props.workbenchWorkspaceIds?.has(ws.id)));
 const draftEntry = client.draftEntry;
-const workspaceName = computed(() => client.visibleWorkspace.value?.name);
-const activeHostId = computed(() => client.visibleWorkspace.value?.hostId);
+const workspaceName = computed(() => visibleWorkspace.value?.name);
+// A disabled host disappears from the available selection. Keep the draft on its original host.
+const activeHostId = computed(() => {
+  const selected = workspacesStore().storedActiveWorkspaceId;
+  const workspace = workspacesView.value.find(ws => ws.id === selected);
+  return workspace ? workspace.hostId : visibleWorkspace.value?.hostId;
+});
 const hostBlocked = computed(() => hostsStore().blocked(activeHostId.value));
-const { activePanelRoots: panelRoots } = useWorkspaceViews();
 const sessionWorktree = client.activeSessionWorktree;
 const interruptible = computed(
   () => props.working === true || client.activeSessionEnvironment.value === 'settingUp',
@@ -209,7 +219,7 @@ const interruptible = computed(
 const turnError = computed(() => client.activeTurnError.value ?? null);
 const turnRetry = computed(() => client.activeTurnRetry.value ?? null);
 const turnEnd = client.activeTurnEnd;
-const recentSessions = computed(() => client.recentSessionsForWorkspace(client.activeWorkspaceId.value));
+const recentSessions = computed(() => client.recentSessionsForWorkspace(activeWorkspaceId.value));
 
 const {
   trustDenied,
@@ -395,7 +405,7 @@ const workHome = computed(() => securitiesHome.value && isEmptyDraft.value && !s
 const composerExtraAddItems = computed(() =>
   securitiesHome.value
     ? [
-        { label: '添加插件', icon: 'apps-add' as const, action: () => client.openCapabilities() },
+        { label: '添加插件', icon: 'apps-add' as const, action: () => useWorkbenchClient().openCapabilities() },
         ...(workHome.value ? [{ label: '添加共享资料', action: () => sharedMaterials.value?.open() }] : []),
       ]
     : []
@@ -439,7 +449,7 @@ function insertSecuritiesPrompt(title: string, text: string, materials = '', ski
     : skillName ? `/skill:${skillName}` : '';
   const prompt = skillReference && text ? `${skillReference} ${text}` : skillReference || text;
   if (!emptyComposerRef.value?.insertPrompt?.(prompt, 'replace')) return false;
-  securities.selectCapability(client.activeWorkspaceId.value ?? '', title, materials);
+  securities.selectCapability(activeWorkspaceId.value ?? '', title, materials);
   return true;
 }
 
@@ -499,7 +509,7 @@ function isComposerEmpty(): boolean {
 
 function clearComposerAfterDispatch(expectedSnapshot?: ComposerDocumentSnapshot): void {
   (dockedComposerRef.value ?? emptyComposerRef.value)?.clearAfterDispatch(expectedSnapshot);
-  securities.clearCapability(client.activeWorkspaceId.value ?? '');
+  securities.clearCapability(activeWorkspaceId.value ?? '');
 }
 
 const backgroundTasks = computed(() => tasks.value.filter((t) => t.runInBackground === true));
@@ -871,7 +881,7 @@ function handleCancelScheduledCompact(): void {
 
 function handleQuestionAnswer(qid: string, resp: QuestionResponse): void {
   followAfterUserAction();
-  void client.respondQuestion(qid, resp);
+  void respondQuestion(qid, resp);
 }
 
 function handleApproval(
@@ -879,7 +889,7 @@ function handleApproval(
   response: { decision: 'approved' | 'rejected' | 'cancelled'; scope?: 'session'; feedback?: string } | undefined,
 ): void {
   if (!id || !response) return;
-  void client.respondApproval(id, response);
+  void respondApproval(id, response);
 }
 
 const interruptedTurnId = computed<string | null>(() => {
@@ -1001,7 +1011,7 @@ watch(uiDocument, (doc, _previous, onCleanup) => {
 }, { immediate: true, flush: 'post' });
 
 async function locateTaskRecord(sessionId: string, target: { turnNumber?: number; toolId?: string }, current: () => boolean): Promise<boolean> {
-  const turnId = await client.findTaskTurn(sessionId, target, current);
+  const turnId = await useWorkbenchClient().findTaskTurn(sessionId, target, current);
   await nextTick();
   if (!turnId || !current()) return false;
   const row = turns.value.findLast(turn => turn.conversationTurnIds?.includes(turnId)
@@ -1286,7 +1296,7 @@ defineExpose({ revealWorkbenchTurn, loadComposerForEdit, prependComposerTaskProm
                 </div>
                 <div class="context-actions">
                   <button type="button" @click="securitiesContextOpen = false; emit('addWorkspace')"><Icon name="folder-plus" aria-hidden="true" />新建项目</button>
-                  <button type="button" @click="securitiesContextOpen = false; client.openCapabilities()"><SecuritiesIcon name="apps" />插件</button>
+                  <button type="button" @click="securitiesContextOpen = false; useWorkbenchClient().openCapabilities()"><SecuritiesIcon name="apps" />插件</button>
                   <button type="button" @click="securitiesContextOpen = false; activeWorkspaceId ? emit('openWorkspaceFiles') : emit('addWorkspace')"><Icon name="file-text" aria-hidden="true" />资料库</button>
                 </div>
                 <div class="mode-switch" aria-label="对话模式" role="group">
