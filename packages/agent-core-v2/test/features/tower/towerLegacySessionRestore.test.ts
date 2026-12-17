@@ -117,7 +117,11 @@ describe('Tower legacy session restore (pre-TowerExec frozen tool allowlist)', (
         const toolNames = requests[0]!.view.tools.map((tool) => tool.name);
         expect(toolNames).toContain('TowerExec');
         expect(toolNames).not.toContain('TowerInit');
-        expect(requests[0]!.view.messages.map((message) => message.text).join('\n')).not.toContain('<tools_added>');
+        // The released fixture predates the fork's market tools. TowerExec must migrate into the request itself.
+        const messages = requests[0]!.view.messages.map((message) => message.text).join('\n');
+        expect(messages.match(/<tools_added>[\s\S]*?<\/tools_added>/g)).toEqual([
+          '<tools_added>\nCreateMarketCard\nRefreshMarketCard\n</tools_added>',
+        ]);
         expect(
           requests[1]!.view.messages.some(
             (message) =>
